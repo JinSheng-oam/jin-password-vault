@@ -6,7 +6,8 @@ const nodeSource = {
     return !props.isInput
   },
   beginDrag (props, monitor, component) {
-    return { id: props.id }
+    const ids = props.selectedKeys && props.selectedKeys.includes(props.id) ? props.selectedKeys : [props.id]
+    return { id: props.id, ids }
   }
 }
 
@@ -17,8 +18,9 @@ const nodeTarget = {
       if (source.account.groupId === props.groupId) return false
       return true
     }
-    if (props.id.indexOf(source.id) === 0) return false
-    if (source.id.substr(0, source.id.lastIndexOf('-')) === props.id) return false
+    const sourceIds = source.ids || [source.id]
+    if (sourceIds.some(id => props.id === id || props.id.indexOf(id + '-') === 0)) return false
+    if (sourceIds.length === 1 && source.id.substr(0, source.id.lastIndexOf('-')) === props.id) return false
     if (props.deep > 6) return false
     return true
   },
@@ -28,10 +30,10 @@ const nodeTarget = {
     const targetKey = props.id
     const source = monitor.getItem()
     if (source.account) {
-      props.append(source.account, targetKey)
+      props.append(source.accounts || source.account, targetKey)
       return
     }
-    const sourceKey = source.id
+    const sourceKey = source.ids || source.id
     props.move(sourceKey, targetKey)
   }
 }

@@ -1,16 +1,6 @@
 import React from 'react'
-import FormGroup from '@mui/material/FormGroup'
-import FormControlLabel from '@mui/material/FormControlLabel'
-import Checkbox from '@mui/material/Checkbox'
-import TextField from '@mui/material/TextField'
-import IconButton from '@mui/material/IconButton'
-import Slider from '@mui/material/Slider'
-import Tooltip from '@mui/material/Tooltip'
-import InputAdornment from '@mui/material/InputAdornment'
-import TextFormatIcon from '@mui/icons-material/TextFormat'
-import GolfCourseIcon from '@mui/icons-material/GolfCourse'
-import VpnKeyIcon from '@mui/icons-material/VpnKey'
-import ReplayIcon from '@mui/icons-material/Replay'
+import { Button, Checkbox, Input, Slider, Tooltip } from 'antd'
+import { FontSizeOutlined, KeyOutlined, ReloadOutlined, VerticalAlignMiddleOutlined } from '@ant-design/icons'
 
 export default class RandomPassword extends React.Component {
   defaultSpecialCharacters = '!@#$%^&*()_+-=,.<>?/\\|[]{}:;"\'`~'
@@ -22,6 +12,7 @@ export default class RandomPassword extends React.Component {
     if (charTypes) {
       try {
         charTypes = JSON.parse(charTypes)
+        if (!Array.isArray(charTypes) || charTypes.length === 0) throw new Error('invalid char types')
       } catch (e) {
         charTypes = ['0-9', 'a-z', 'A-Z', '*']
       }
@@ -87,16 +78,38 @@ export default class RandomPassword extends React.Component {
 
   generateRandom = () => {
     const charTypes = this.state.charTypes
-    let sourceStr = ''
-    sourceStr += charTypes.includes('A-Z') ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' : ''
-    sourceStr += charTypes.includes('a-z') ? 'abcdefghijklmnopqrstuvwxyz' : ''
-    sourceStr += charTypes.includes('0-9') ? '0123456789' : ''
-    sourceStr += charTypes.includes('*') ? this.state.specialCharacters : ''
-    let passwordValue = ''
-    for (var i = 0; i < this.state.lengthValue; i++) {
-      passwordValue += sourceStr.charAt(Math.floor(Math.random() * sourceStr.length))
+    const sources = [
+      charTypes.includes('A-Z') ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' : '',
+      charTypes.includes('a-z') ? 'abcdefghijklmnopqrstuvwxyz' : '',
+      charTypes.includes('0-9') ? '0123456789' : '',
+      charTypes.includes('*') ? this.state.specialCharacters : ''
+    ].filter(Boolean)
+    if (sources.length === 0) return this.setState({ passwordValue: '' })
+    const sourceStr = sources.join('')
+    const passwordChars = sources
+      .slice(0, this.state.lengthValue)
+      .map(source => source[this.secureRandomIndex(source.length)])
+    while (passwordChars.length < this.state.lengthValue) {
+      passwordChars.push(sourceStr[this.secureRandomIndex(sourceStr.length)])
     }
-    this.setState({ passwordValue })
+    for (let i = passwordChars.length - 1; i > 0; i--) {
+      const targetIndex = this.secureRandomIndex(i + 1)
+      const current = passwordChars[i]
+      passwordChars[i] = passwordChars[targetIndex]
+      passwordChars[targetIndex] = current
+    }
+    this.setState({ passwordValue: passwordChars.join('') })
+  }
+
+  secureRandomIndex = (length) => {
+    if (length <= 1) return 0
+    const range = 0x100000000
+    const limit = range - (range % length)
+    const values = new Uint32Array(1)
+    do {
+      window.crypto.getRandomValues(values)
+    } while (values[0] >= limit)
+    return values[0] % length
   }
 
   handleReplay = () => {
@@ -120,59 +133,39 @@ export default class RandomPassword extends React.Component {
     return (
       <div className='random-password'>
         <div>
-          <div className='random-password-label'><TextFormatIcon /><span>包含字符</span></div>
-          <div>
-            <FormGroup row>
-              <FormControlLabel
-                control={<Checkbox checked={charTypes.includes('0-9')} onChange={this.handleCharChange} value='0-9' color='primary' />}
-                label='0-9'
-              />
-              <FormControlLabel
-                control={<Checkbox checked={charTypes.includes('a-z')} onChange={this.handleCharChange} value='a-z' color='primary' />}
-                label='a-z'
-              />
-              <FormControlLabel
-                control={<Checkbox checked={charTypes.includes('A-Z')} onChange={this.handleCharChange} value='A-Z' color='primary' />}
-                label='A-Z'
-              />
-              <FormControlLabel
-                control={<Checkbox checked={charTypes.includes('*')} onChange={this.handleCharChange} value='*' color='primary' />}
-                label={<TextField variant='standard' style={{ width: 240 }} disabled={!charTypes.includes('*')} value={specialCharacters} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} />}
-              />
-            </FormGroup>
+          <div className='random-password-label'><FontSizeOutlined /><span>包含字符</span></div>
+          <div className='random-password-checks'>
+            <Checkbox checked={charTypes.includes('0-9')} onChange={this.handleCharChange} value='0-9'>0-9</Checkbox>
+            <Checkbox checked={charTypes.includes('a-z')} onChange={this.handleCharChange} value='a-z'>a-z</Checkbox>
+            <Checkbox checked={charTypes.includes('A-Z')} onChange={this.handleCharChange} value='A-Z'>A-Z</Checkbox>
+            <div className='random-password-special'>
+              <Checkbox checked={charTypes.includes('*')} onChange={this.handleCharChange} value='*'>特殊字符</Checkbox>
+              <Input value={specialCharacters} disabled={!charTypes.includes('*')} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} />
+            </div>
           </div>
         </div>
         <div>
-          <div className='random-password-label'><GolfCourseIcon /><span>密码长度</span></div>
+          <div className='random-password-label'><VerticalAlignMiddleOutlined /><span>密码长度</span></div>
           <div className='random-password-length-box'>
             <div>
-              <Slider min={1} max={256} valueLabelDisplay='auto' value={lengthValue} onChange={this.handleLengthChange} />
+              <Slider min={1} max={256} tooltip={{ open: true }} value={lengthValue} onChange={this.handleLengthChange} />
             </div>
             <div>
-              <TextField variant='outlined' hiddenLabel type='number' size='small' value={lengthValue} onChange={this.handleLengthChange} InputLabelProps={{ shrink: true }} fullWidth />
+              <Input type='number' value={lengthValue} onChange={this.handleLengthChange} />
             </div>
           </div>
         </div>
         <div>
-          <div className='random-password-label'><VpnKeyIcon /><span>生成的随机密码</span></div>
+          <div className='random-password-label'><KeyOutlined /><span>生成的随机密码</span></div>
           <div>
-            <TextField
-              fullWidth
-              hiddenLabel
+            <Input
               onChange={this.handlePasswordChange}
               value={passwordValue}
-              variant='outlined'
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position='end'>
-                    <Tooltip title='重新生成' placement='top'>
-                      <IconButton onClick={this.handleReplay} color='primary'>
-                        <ReplayIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </InputAdornment>
-                )
-              }}
+              suffix={(
+                <Tooltip title='重新生成'>
+                  <Button type='text' icon={<ReloadOutlined />} onClick={this.handleReplay} />
+                </Tooltip>
+              )}
             />
           </div>
         </div>

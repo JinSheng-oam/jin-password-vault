@@ -1,40 +1,7 @@
 import React from 'react'
 import Passwords from './Passwords'
 import Random from './Random'
-import { createTheme, ThemeProvider } from '@mui/material/styles'
-
-const themeDic = {
-  light: createTheme({
-    typography: {
-      fontFamily: 'system-ui'
-    },
-    palette: {
-      mode: 'light'
-    },
-    components: {
-      MuiButton: {
-        defaultProps: {
-          disableFocusRipple: true
-        }
-      }
-    }
-  }),
-  dark: createTheme({
-    typography: {
-      fontFamily: 'system-ui'
-    },
-    palette: {
-      mode: 'dark'
-    },
-    components: {
-      MuiButton: {
-        defaultProps: {
-          disableFocusRipple: true
-        }
-      }
-    }
-  })
-}
+import { ConfigProvider, theme as antdTheme } from 'antd'
 
 export default class App extends React.Component {
   state = {
@@ -59,8 +26,14 @@ export default class App extends React.Component {
 
   render () {
     const { code, theme } = this.state
-    if (code === 'passwords') return <ThemeProvider theme={themeDic[theme]}><Passwords /></ThemeProvider>
-    if (code === 'random') return <ThemeProvider theme={themeDic[theme]}><Random /></ThemeProvider>
+    const providerTheme = {
+      token: {
+        fontFamily: 'system-ui, "PingFang SC", "Helvetica Neue", "Microsoft Yahei", sans-serif'
+      },
+      algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm
+    }
+    if (code === 'passwords') return <ConfigProvider theme={providerTheme}><Passwords /></ConfigProvider>
+    if (code === 'random') return <ConfigProvider theme={providerTheme}><Random /></ConfigProvider>
     return false
   }
 }

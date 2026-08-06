@@ -13,6 +13,10 @@ html, body {
   height: 100%;
 }
 
+.ant-message {
+  z-index: 3000;
+}
+
 @doorBgColor: #f5f5f5;
 .door-body {
   display: flex;
@@ -39,9 +43,18 @@ html, body {
     display: flex;
     background-color:#fff;
     width: 360px;
+    min-height: 50px;
     border-radius: 28px;
     border: 1px solid #999;
     position: relative;
+    overflow: hidden;
+    .ant-input-password {
+      flex: 1;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      padding-left: 20px;
+    }
     input {
       flex: 1;
       height: 48px;
@@ -132,8 +145,9 @@ html, body {
   height: 100%;
   background-color: @doorBgColor;
   text-align: center;
-  padding-top: 50px;
+  padding: 20px 0;
   box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .reset-doing {
@@ -152,15 +166,19 @@ html, body {
 }
 
 .setting-container {
-  position: absolute;
+  position: relative;
   width: 360px;
-  left: 50%;
-  top: 50%;
-  margin-left: -180px;
-  transform: translateY(-50%);
+  margin: 0 auto;
   & > div {
     // padding: 10px 0;
     height: 80px;
+  }
+  .setting-field-help {
+    min-height: 20px;
+    padding-top: 6px;
+    color: #999;
+    font-size: 12px;
+    text-align: left;
   }
   .reset-btns {
     display: flex;
@@ -175,11 +193,298 @@ html, body {
     font-size: 12px;
     width: 100%;
   }
+  .setting-danger-zone {
+    height: auto;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #eee;
+    text-align: left;
+    .setting-danger-title {
+      padding-bottom: 10px;
+      color: #cf1322;
+      font-weight: 600;
+    }
+  }
+  .setting-cloud-zone {
+    height: auto;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #eee;
+    text-align: left;
+    .setting-cloud-title {
+      padding-bottom: 10px;
+      font-weight: 600;
+    }
+    .setting-cloud-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 8px;
+    }
+    .setting-cloud-actions {
+      display: flex;
+      gap: 8px;
+      padding-top: 10px;
+      & > button {
+        flex: 1;
+      }
+    }
+    .setting-field-error {
+      color: #cf1322;
+    }
+  }
+}
+
+.setting-container-wide {
+  width: min(760px, calc(100% - 32px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  text-align: left;
+  & > div {
+    height: auto;
+  }
+  .setting-panel {
+    background-color: #fff;
+    border: 1px solid #e8e8e8;
+    border-radius: 12px;
+    padding: 16px;
+    box-sizing: border-box;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+  }
+  .setting-panel-title {
+    padding-bottom: 14px;
+    color: #1f2937;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .setting-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    .setting-panel-title {
+      padding-bottom: 0;
+    }
+  }
+  .setting-field {
+    padding-bottom: 10px;
+  }
+  .setting-field-label {
+    padding-bottom: 6px;
+    color: #555;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .setting-password-panel {
+    grid-column: 1;
+    .setting-panel-title {
+      padding-bottom: 10px;
+    }
+    .setting-panel-header {
+      padding-bottom: 6px;
+    }
+    .setting-field {
+      padding-bottom: 4px;
+    }
+    .setting-field-label {
+      padding-bottom: 4px;
+    }
+    .ant-input-affix-wrapper-lg {
+      padding-top: 4px;
+      padding-bottom: 4px;
+    }
+    .ant-input-lg {
+      font-size: 14px;
+    }
+    .setting-field-help {
+      min-height: 12px;
+      padding-top: 2px;
+    }
+    .reset-btns {
+      padding-top: 0;
+    }
+    .setting-remark {
+      padding-top: 6px;
+    }
+  }
+  .setting-cloud-zone {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+    padding-top: 16px;
+    border-top: 0;
+  }
+  .setting-danger-zone {
+    grid-column: 1;
+    margin-top: 0;
+    padding-top: 16px;
+    border-top: 0;
+  }
+  .reset-btns {
+    padding-top: 2px;
+    gap: 10px;
+    & > button {
+      width: auto;
+      flex: 1;
+      min-height: 38px;
+    }
+  }
+  .setting-remark {
+    padding: 10px 0 0;
+    line-height: 1.5;
+  }
+  .setting-cloud-row {
+    padding-top: 0;
+  }
+  .setting-cloud-actions {
+    padding-top: 12px;
+  }
+  .setting-sync-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 2px;
+    padding: 12px;
+    border-radius: 10px;
+    background: #f5f9ff;
+    border: 1px solid #d9e8ff;
+  }
+  .setting-sync-title {
+    color: #1f2937;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .setting-sync-desc {
+    padding-top: 4px;
+    color: #6b7280;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .setting-sync-interval {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 10px;
+    color: #555;
+    font-size: 12px;
+    .ant-input-number-group-wrapper {
+      width: 150px;
+    }
+  }
+  .setting-restore-preview {
+    color: #4b5563;
+    line-height: 1.6;
+  }
+  .setting-restore-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 10px;
+    background-color: #f8fafc;
+    border: 1px solid #e5e7eb;
+    & > div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    span {
+      color: #6b7280;
+      font-size: 12px;
+    }
+    strong {
+      color: #111827;
+      font-size: 13px;
+    }
+  }
+}
+
+.setting-danger-mode {
+  .setting-danger-mode-warning {
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    border: 1px solid #ffccc7;
+    border-radius: 8px;
+    background: #fff2f0;
+    color: #a8071a;
+    line-height: 1.6;
+  }
+  .setting-danger-mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 14px;
+    color: #374151;
+    font-weight: 500;
+  }
+}
+
+.setting-restore-preview {
+  color: #4b5563;
+  line-height: 1.6;
+}
+
+.setting-restore-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1px solid #e5e7eb;
+  & > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  span {
+    color: #6b7280;
+    font-size: 12px;
+  }
+  strong {
+    color: #111827;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 720px) {
+  .setting-container-wide {
+    width: calc(100% - 24px);
+    grid-template-columns: 1fr;
+    .setting-password-panel,
+    .setting-cloud-zone,
+    .setting-danger-zone {
+      grid-column: auto;
+      grid-row: auto;
+    }
+    .setting-cloud-row {
+      grid-template-columns: 1fr;
+    }
+  }
 }
 
 .random-password {
   & > div {
     padding-bottom: 20px;
+  }
+  .random-password-checks {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .random-password-special {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    .ant-input {
+      width: 240px;
+    }
   }
   .random-password-label {
     display: flex;
@@ -254,6 +559,9 @@ html, body {
     .door-input {
       background-color: rgba(255, 255, 255, 0.3);
       // border-color: transparent;
+      .ant-input-password {
+        background-color: transparent;
+      }
       input {
         color: #fff;
         &::-webkit-input-placeholder{
@@ -276,5 +584,51 @@ html, body {
   }
   .random-body {
     color: #fff;
+  }
+  .setting-container {
+    .setting-field-help {
+      color: #ccc;
+    }
+    .setting-danger-zone {
+      border-color: #555;
+    }
+    .setting-cloud-zone {
+      border-color: #555;
+    }
+  }
+  .setting-container-wide {
+    .setting-panel {
+      background-color: #3a3b3d;
+      border-color: #555;
+      box-shadow: none;
+    }
+    .setting-panel-title,
+    .setting-sync-title {
+      color: #f5f5f5;
+    }
+    .setting-field-label,
+    .setting-sync-interval {
+      color: #d6d6d6;
+    }
+    .setting-sync-card {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: #555;
+    }
+    .setting-sync-desc {
+      color: #c8c8c8;
+    }
+    .setting-restore-preview {
+      color: #ddd;
+    }
+    .setting-restore-stats {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: #555;
+      span {
+        color: #c8c8c8;
+      }
+      strong {
+        color: #fff;
+      }
+    }
   }
 }

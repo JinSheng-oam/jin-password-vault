@@ -5,7 +5,8 @@ import { DropTarget } from 'react-dnd'
 const boxTarget = {
   canDrop (props, monitor) {
     const source = monitor.getItem()
-    if (source.index === props.index - 1) return false
+    if (source.indexes && source.indexes.every(index => index >= props.index - source.indexes.length)) return false
+    if (!source.indexes && source.index === props.index - 1) return false
     return true
   },
   drop (props, monitor, component) {
@@ -14,7 +15,7 @@ const boxTarget = {
       return
     }
     const source = monitor.getItem()
-    props.onMove(source.index, props.index - 1)
+    props.onMove(source.indexes || source.index, props.index)
   }
 }
 

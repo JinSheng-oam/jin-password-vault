@@ -1,6 +1,5 @@
 import React from 'react'
-import Button from '@mui/material/Button'
-import TextField from '@mui/material/TextField'
+import { Button, Input } from 'antd'
 import zxcvbn from 'zxcvbn'
 
 export default class Setting extends React.Component {
@@ -53,32 +52,28 @@ export default class Setting extends React.Component {
         <h2>请先设置开门密码</h2>
         <div className='setting-container'>
           <div>
-            <TextField
-              error={password && score < 2}
-              variant='standard'
+            <Input.Password
               autoFocus
-              type='password'
-              fullWidth
-              label='开门密码'
+              status={password && score < 2 ? 'error' : ''}
+              placeholder='开门密码'
               value={password}
               onChange={this.handlePasswordChange}
-              helperText={password ? this.scoreWords[score] : ''}
+              size='large'
             />
+            <div className='setting-field-help'>{password ? this.scoreWords[score] : ''}</div>
           </div>
           <div>
-            <TextField
-              error={confirmPasswordVerifyFail}
-              variant='standard'
-              type='password'
-              fullWidth
-              label='确认开门密码'
+            <Input.Password
+              status={confirmPasswordVerifyFail ? 'error' : ''}
+              placeholder='确认开门密码'
               value={confirmPassword}
               onChange={this.handleConfirmPasswordChange}
-              helperText={confirmPasswordVerifyFail ? '密码不一致' : ''}
+              size='large'
             />
+            <div className='setting-field-help'>{confirmPasswordVerifyFail ? '密码不一致' : ''}</div>
           </div>
           <div>
-            <Button onClick={this.handleOkClick} disabled={!password || !confirmPassword || score < 2 || confirmPasswordVerifyFail} fullWidth color='primary' size='large' variant='contained'>确认</Button>
+            <Button onClick={this.handleOkClick} disabled={!password || !confirmPassword || score < 2 || confirmPasswordVerifyFail} block type='primary' size='large'>确认</Button>
             <div className='setting-remark'>开门密码用于验证进入及加密数据，忘记开门密码无法找回</div>
           </div>
         </div>

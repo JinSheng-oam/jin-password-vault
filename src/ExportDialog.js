@@ -1,14 +1,6 @@
 import React from 'react'
-import Button from '@mui/material/Button'
-import TextField from '@mui/material/TextField'
-import Dialog from '@mui/material/Dialog'
-import DialogActions from '@mui/material/DialogActions'
-import DialogContent from '@mui/material/DialogContent'
-import DialogContentText from '@mui/material/DialogContentText'
-import DialogTitle from '@mui/material/DialogTitle'
-import FormControlLabel from '@mui/material/FormControlLabel'
-import Checkbox from '@mui/material/Checkbox'
-import DescriptionIcon from '@mui/icons-material/Description'
+import { Button, Checkbox, Input, Modal } from 'antd'
+import { FileTextOutlined } from '@ant-design/icons'
 
 export default class ExportDialog extends React.Component {
   state = {
@@ -85,31 +77,29 @@ export default class ExportDialog extends React.Component {
     if (!data) return false
     const { open, password, subChecked } = this.state
     return (
-      <Dialog open={open} onClose={this.handleClose}>
-        <DialogTitle>明文帐号数据导出</DialogTitle>
-        <DialogContent className='export-dialog-content'>
-          <DialogContentText>
-            导出「{data.group.name}」帐号数据
-          </DialogContentText>
-          <TextField
+      <Modal
+        open={open}
+        onCancel={this.handleClose}
+        title='明文帐号数据导出'
+        footer={[
+          <Button key='cancel' onClick={this.handleClose}>取消</Button>,
+          <Button key='ok' disabled={!password} icon={<FileTextOutlined />} type='primary' onClick={this.handleExport}>
+            导出 TXT
+          </Button>
+        ]}
+      >
+        <div className='export-dialog-content'>
+          <div className='export-dialog-text'>导出「{data.group.name}」帐号数据</div>
+          <Input.Password
             autoFocus
             value={password}
             onChange={this.handlePasswordChange}
-            type='password'
-            size='small'
-            variant='outlined'
-            hiddenLabel
             placeholder='开门密码'
-            fullWidth
+            size='large'
           />
-          <FormControlLabel onChange={this.handleSubCheckeckChange} checked={subChecked} control={<Checkbox />} label='包含子分组帐号数据' />
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={!password} startIcon={<DescriptionIcon />} onClick={this.handleExport} color='primary'>
-            导出 TXT
-          </Button>
-        </DialogActions>
-      </Dialog>
+          <Checkbox onChange={this.handleSubCheckeckChange} checked={subChecked}>包含子分组帐号数据</Checkbox>
+        </div>
+      </Modal>
     )
   }
 }

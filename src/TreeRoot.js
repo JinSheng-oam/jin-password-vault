@@ -5,7 +5,8 @@ import { DropTarget } from 'react-dnd'
 const nodeTarget = {
   canDrop (props, monitor) {
     const source = monitor.getItem()
-    if (source.id.indexOf('-') === -1) return false
+    const sourceIds = source.ids || [source.id]
+    if (sourceIds.every(id => id.indexOf('-') === -1)) return false
     return true
   },
   drop (props, monitor, component) {
@@ -13,7 +14,8 @@ const nodeTarget = {
     if (monitor.didDrop()) {
       return
     }
-    props.move(monitor.getItem().id, '')
+    const source = monitor.getItem()
+    props.move(source.ids || source.id, '')
   }
 }
 

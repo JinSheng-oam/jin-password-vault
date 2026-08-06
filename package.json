@@ -1,13 +1,17 @@
 {
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "webpack -w",
-    "build": "webpack --mode production"
+    "build": "webpack --mode production",
+    "test": "node --test scripts/smoke-test.js",
+    "lint": "eslint src public/preload.js scripts webpack.config.js",
+    "check": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {
-    "@emotion/react": "^11.6.0",
-    "@emotion/styled": "^11.6.0",
-    "@mui/icons-material": "^5.1.1",
-    "@mui/material": "^5.1.1",
+    "@ant-design/icons": "^5.6.1",
+    "antd": "^5.29.3",
     "react": "^17.0.2",
     "react-dnd": "^14.0.4",
     "react-dnd-html5-backend": "^14.0.2",
@@ -17,17 +21,20 @@
   "devDependencies": {
     "@babel/cli": "^7.16.0",
     "@babel/core": "^7.16.0",
+    "@babel/eslint-parser": "^7.29.7",
     "@babel/plugin-proposal-class-properties": "^7.16.0",
     "@babel/plugin-proposal-decorators": "^7.16.4",
     "@babel/preset-env": "^7.16.4",
     "@babel/preset-react": "^7.16.0",
     "babel-loader": "^8.2.3",
-    "babel-plugin-import": "^1.13.3",
-    "copy-webpack-plugin": "^9.1.0",
+    "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^6.5.1",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
     "less": "^4.1.2",
     "less-loader": "^10.2.0",
     "style-loader": "^3.3.1",
+    "terser-webpack-plugin": "^5.4.0",
     "utools-api-types": "^2.3.0",
     "webpack": "^5.64.1",
     "webpack-cli": "^4.9.1"

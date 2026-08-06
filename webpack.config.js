@@ -1,6 +1,7 @@
 const path = require('path')
 const outputPath = path.join(__dirname, 'dist')
 const CopyWebpackPlugin = require('copy-webpack-plugin')
+const TerserPlugin = require('terser-webpack-plugin')
 
 module.exports = {
   target: 'web',
@@ -18,6 +19,11 @@ module.exports = {
   performance: {
     hints: false
   },
+  optimization: {
+    minimizer: [
+      new TerserPlugin({ exclude: /(?:^|[\\/])preload\.js$|bcrypt[\\/].*\.js$/ })
+    ]
+  },
   module: {
     rules: [
       {
@@ -29,9 +35,7 @@ module.exports = {
             presets: [['@babel/preset-env', { targets: { chrome: 91 } }], '@babel/preset-react'],
             plugins: [
               ['@babel/plugin-proposal-decorators', { legacy: true }],
-              '@babel/plugin-proposal-class-properties',
-              ['import', { libraryName: '@mui/material', libraryDirectory: 'esm', camel2DashComponentName: false }, 'material'],
-              ['import', { libraryName: '@mui/icons-material', libraryDirectory: 'esm', camel2DashComponentName: false }, 'icons']
+              '@babel/plugin-proposal-class-properties'
             ]
           }
         }

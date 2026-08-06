@@ -1,16 +1,28 @@
 import React from 'react'
+import { Button, Tooltip } from 'antd'
+import { LoginOutlined } from '@ant-design/icons'
 import { DragSource, DropTarget } from 'react-dnd'
 
 const boxSource = {
   beginDrag (props, monitor, component) {
-    return { account: props.data.account, index: props.index }
+    const dragIndexes = props.selectedIndexes && props.selectedIndexes.includes(props.index) ? props.selectedIndexes : [props.index]
+    const dragAccounts = dragIndexes
+      .map(index => props.accountList && props.accountList[index])
+      .filter(Boolean)
+    return {
+      account: props.data.account,
+      accounts: dragAccounts,
+      index: props.index,
+      indexes: dragIndexes
+    }
   }
 }
 
 const boxTarget = {
   canDrop (props, monitor) {
     const source = monitor.getItem()
-    if (props.index - source.index === 1 || props.index === source.index) return false
+    if (source.indexes && source.indexes.includes(props.index)) return false
+    if (!source.indexes && (props.index - source.index === 1 || props.index === source.index)) return false
     return true
   },
   drop (props, monitor, component) {
@@ -18,11 +30,7 @@ const boxTarget = {
       return
     }
     const source = monitor.getItem()
-    if (source.index < props.index) {
-      props.onMove(source.index, props.index - 1)
-    } else {
-      props.onMove(source.index, props.index)
-    }
+    props.onMove(source.indexes || source.index, props.index)
   }
 }
 
@@ -36,14 +44,34 @@ const boxTarget = {
   isDragging: monitor.isDragging()
 }))
 class AccountItem extends React.Component {
+  handleAutofill = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (this.props.onAutofill) this.props.onAutofill(this.props.data.account)
+  }
+
   render () {
     const { isDragging, isOver, canDrop, connectDropTarget, connectDragSource, data, isSelected } = this.props
     return connectDropTarget(connectDragSource(
       <div style={{ opacity: isDragging ? 0 : 1 }} className='account-item'>
         {(isOver && canDrop) && <div className='account-item-sort' />}
         <div className={'account-item-body' + (isSelected ? ' account-item-selected' : '')}>
-          <div id={data.account._id + '_title'}>{data.title}</div>
-          <div className='account-item-username' id={data.account._id + '_username'}>{data.username}</div>
+          <div className='account-item-content'>
+            <div id={data.account._id + '_title'}>{data.title}</div>
+            <div className='account-item-username' id={data.account._id + '_username'}>{data.username}</div>
+          </div>
+          <Tooltip title='自动填充账号'>
+            <Button
+              className='account-item-autofill'
+              type='text'
+              icon={<LoginOutlined />}
+              onClick={this.handleAutofill}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+              }}
+            />
+          </Tooltip>
         </div>
       </div>))
   }

@@ -7,6 +7,25 @@ import AccountArea from './AccountArea'
 import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
+import AIImportDialog from './AIImportDialog'
+import Reset from './Reset'
+
+const getSavedWebdavSyncStatus = () => {
+  const status = window.localStorage.getItem('webdavBackup.lastStatus') || 'idle'
+  const lastSyncAt = window.localStorage.getItem('webdavBackup.lastSyncAt') || ''
+  const lastError = window.localStorage.getItem('webdavBackup.lastError') || ''
+  if (status === 'success' && lastSyncAt) return { status, text: '已同步 ' + lastSyncAt }
+  if (status === 'error' && lastError) return { status, text: '同步失败' }
+  return { status: 'idle', text: '' }
+}
+
+const getSecureSetting = (key) => {
+  try {
+    return window.services.getSecureSetting(key) || ''
+  } catch (error) {
+    return ''
+  }
+}
 
 class Home extends React.Component {
   state = {
@@ -14,7 +33,10 @@ class Home extends React.Component {
     sortedGroup: [],
     searchKey: '',
     snackbarMessage: { key: 0, type: 'info', body: '' },
-    exportData: null
+    exportData: null,
+    aiImportOpen: false,
+    settingOpen: false,
+    webdavSyncStatus: getSavedWebdavSyncStatus()
   }
 
   handleDetectLive = () => {
@@ -92,6 +114,7 @@ class Home extends React.Component {
     window.utools.setSubInput(({ text }) => {
       this.setState({ searchKey: text })
     }, '标题/用户名搜索')
+    this.startWebdavAutoSync()
   }
 
   componentWillUnmount () {
@@ -111,6 +134,7 @@ class Home extends React.Component {
       }
     }
     this.handleClearDetectLiveTimeout()
+    this.stopWebdavAutoSync()
     window.removeEventListener('blur', this.handleDetectLive)
     window.removeEventListener('focus', this.handleClearDetectLiveTimeout)
   }
@@ -121,6 +145,74 @@ class Home extends React.Component {
 
   alertDbError = () => {
     this.showMessage('数据写入错误，保存失败', 'error')
+  }
+
+  getWebdavAutoSyncConfig = () => {
+    const enabled = window.localStorage.getItem('webdavBackup.autoSync') === '1'
+    const url = window.localStorage.getItem('webdavBackup.url') || ''
+    const username = getSecureSetting('webdavUsername')
+    const password = getSecureSetting('webdavPassword')
+    const rawInterval = parseInt(window.localStorage.getItem('webdavBackup.intervalMinutes') || '30', 10)
+    const rawRetentionCount = parseInt(window.localStorage.getItem('webdavBackup.retentionCount') || '10', 10)
+    const intervalMinutes = Number.isNaN(rawInterval) ? 30 : Math.max(5, rawInterval)
+    const retentionCount = Number.isNaN(rawRetentionCount) ? 10 : Math.max(1, Math.min(100, rawRetentionCount))
+    return { enabled, url, username, password, intervalMinutes, retentionCount }
+  }
+
+  startWebdavAutoSync = () => {
+    const config = this.getWebdavAutoSyncConfig()
+    if (!config.enabled || !config.url) return
+    this.webdavAutoSyncDelayTimer = setTimeout(this.runWebdavAutoSync, 5000)
+    this.webdavAutoSyncTimer = setInterval(this.runWebdavAutoSync, config.intervalMinutes * 60 * 1000)
+  }
+
+  stopWebdavAutoSync = () => {
+    if (this.webdavAutoSyncDelayTimer) {
+      clearTimeout(this.webdavAutoSyncDelayTimer)
+      this.webdavAutoSyncDelayTimer = null
+    }
+    if (this.webdavAutoSyncTimer) {
+      clearInterval(this.webdavAutoSyncTimer)
+      this.webdavAutoSyncTimer = null
+    }
+  }
+
+  runWebdavAutoSync = async () => {
+    const config = this.getWebdavAutoSyncConfig()
+    if (!config.enabled || !config.url || this.webdavAutoSyncing) return
+    this.webdavAutoSyncing = true
+    try {
+      await window.services.backupToWebdav({
+        url: config.url,
+        username: config.username,
+        password: config.password,
+        retentionCount: config.retentionCount
+      })
+      this.markWebdavSyncSuccess()
+      this.webdavAutoSyncErrorShown = false
+    } catch (error) {
+      this.markWebdavSyncError(error)
+      if (!this.webdavAutoSyncErrorShown) {
+        this.webdavAutoSyncErrorShown = true
+        this.showMessage('云备份自动同步失败：' + (error.message || '未知错误'), 'error')
+      }
+    } finally {
+      this.webdavAutoSyncing = false
+    }
+  }
+
+  markWebdavSyncSuccess = () => {
+    const lastSyncAt = new Date().toLocaleString('zh-CN')
+    window.localStorage.setItem('webdavBackup.lastStatus', 'success')
+    window.localStorage.setItem('webdavBackup.lastSyncAt', lastSyncAt)
+    window.localStorage.removeItem('webdavBackup.lastError')
+    this.setState({ webdavSyncStatus: { status: 'success', text: '已同步 ' + lastSyncAt } })
+  }
+
+  markWebdavSyncError = (error) => {
+    window.localStorage.setItem('webdavBackup.lastStatus', 'error')
+    window.localStorage.setItem('webdavBackup.lastError', error.message || '未知错误')
+    this.setState({ webdavSyncStatus: { status: 'error', text: '同步失败' } })
   }
 
   handleGroupUpdate = (node) => {
@@ -208,7 +300,7 @@ class Home extends React.Component {
         account._rev = newdoc._rev
         const retry = window.utools.db.put(account)
         if (retry.ok) {
-          account._rev = result.retry
+          account._rev = retry.rev
         } else {
           this.alertDbError()
         }
@@ -263,8 +355,153 @@ class Home extends React.Component {
     this.setState({ exportData: { group: node } })
   }
 
+  handleOpenAiImport = () => {
+    this.setState({ aiImportOpen: true })
+  }
+
+  handleCloseAiImport = () => {
+    this.setState({ aiImportOpen: false })
+  }
+
+  handleOpenSettings = () => {
+    window.utools.subInputBlur()
+    this.setState({ settingOpen: true })
+  }
+
+  handleCloseSettings = () => {
+    this.stopWebdavAutoSync()
+    this.setState({ settingOpen: false }, this.startWebdavAutoSync)
+  }
+
+  sortGroups = (groups) => {
+    return groups.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN', { sensitivity: 'accent' }))
+  }
+
+  buildDocId = (prefix, index = 0) => {
+    return prefix + '/' + Date.now() + '-' + index + '-' + Math.random().toString(16).slice(2, 8)
+  }
+
+  ensureAiGroupPath = (path) => {
+    const normalizedPath = (path && path.length > 0 ? path : ['AI 导入'])
+      .map(name => (name || '').trim())
+      .filter(Boolean)
+    const { groupTree, groupIds } = this.state
+    let nodes = groupTree
+    let parentNode = null
+    let currentNode = null
+    let createdCount = 0
+
+    normalizedPath.forEach((name, index) => {
+      currentNode = nodes.find(item => item.name === name)
+      if (!currentNode) {
+        const result = window.utools.db.put({
+          _id: this.buildDocId('group', index),
+          name,
+          parentId: parentNode ? parentNode._id : ''
+        })
+        if (!result.ok) throw new Error('AI 导入时创建分组失败')
+        currentNode = {
+          _id: result.id,
+          _rev: result.rev,
+          name,
+          parentId: parentNode ? parentNode._id : ''
+        }
+        nodes.push(currentNode)
+        this.sortGroups(nodes)
+        groupIds.push(currentNode._id)
+        createdCount++
+      }
+      if (index < normalizedPath.length - 1) {
+        if (!currentNode.childs) currentNode.childs = []
+        nodes = currentNode.childs
+      }
+      parentNode = currentNode
+    })
+
+    return { node: currentNode, createdCount }
+  }
+
+  importAccountFromAi = (accountDraft, index, group2Accounts, decryptAccountDic) => {
+    const ensured = this.ensureAiGroupPath(accountDraft.group_path)
+    const targetGroupId = ensured.node._id
+    const nextSort = targetGroupId in group2Accounts ? group2Accounts[targetGroupId][group2Accounts[targetGroupId].length - 1].sort + 1 : 0
+    const title = (accountDraft.title || '').trim()
+    const username = (accountDraft.username || '').trim()
+    const password = (accountDraft.password || '').trim()
+    const link = (accountDraft.link || '').trim()
+    const remark = (accountDraft.remark || '').trim()
+    const keyIV = this.props.keyIV
+    const newAccount = {
+      _id: this.buildDocId('account', index),
+      groupId: targetGroupId,
+      createAt: Date.now(),
+      sort: nextSort
+    }
+    if (title) newAccount.title = window.services.encryptValue(keyIV, title)
+    if (username) newAccount.username = window.services.encryptValue(keyIV, username)
+    if (password) newAccount.password = window.services.encryptValue(keyIV, password)
+    if (link) newAccount.link = window.services.encryptValue(keyIV, link)
+    if (remark) newAccount.remark = window.services.encryptValue(keyIV, remark)
+    const result = window.utools.db.put(newAccount)
+    if (!result.ok) throw new Error('AI 导入时创建帐号失败')
+    newAccount._id = result.id
+    newAccount._rev = result.rev
+    if (targetGroupId in group2Accounts) {
+      group2Accounts[targetGroupId].push(newAccount)
+    } else {
+      group2Accounts[targetGroupId] = [newAccount]
+    }
+    decryptAccountDic[newAccount._id] = {
+      account: newAccount,
+      title,
+      username
+    }
+    return { account: newAccount, groupId: targetGroupId, createdGroups: ensured.createdCount }
+  }
+
+  handleAiImport = async (aiResult) => {
+    const group2Accounts = { ...this.state.group2Accounts }
+    const decryptAccountDic = { ...this.state.decryptAccountDic }
+    const importedGroupIds = []
+    let createdGroups = 0
+    let createdAccounts = 0
+
+    if (aiResult.groups && aiResult.groups.length > 0) {
+      aiResult.groups.forEach(group => {
+        const ensured = this.ensureAiGroupPath(group.path)
+        if (ensured.node && !importedGroupIds.includes(ensured.node._id)) {
+          importedGroupIds.push(ensured.node._id)
+        }
+        createdGroups += ensured.createdCount
+      })
+    }
+
+    const validAccounts = (aiResult.accounts || []).filter(item => {
+      return [item.title, item.username, item.password, item.link, item.remark].some(value => String(value || '').trim())
+    })
+
+    validAccounts.forEach((accountDraft, index) => {
+      const imported = this.importAccountFromAi(accountDraft, index, group2Accounts, decryptAccountDic)
+      createdGroups += imported.createdGroups
+      createdAccounts++
+      if (!importedGroupIds.includes(imported.groupId)) importedGroupIds.push(imported.groupId)
+    })
+
+    this.setState({
+      groupTree: [...this.state.groupTree],
+      groupIds: [...this.state.groupIds],
+      group2Accounts,
+      decryptAccountDic,
+      selectedGroupId: importedGroupIds[0] || this.state.selectedGroupId,
+      aiImportOpen: false
+    })
+
+    const groupMessage = createdGroups > 0 ? ('，新增分组 ' + createdGroups + ' 个') : ''
+    this.showMessage('AI 导入完成，新增帐号 ' + createdAccounts + ' 条' + groupMessage, 'success')
+  }
+
   render () {
-    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData } = this.state
+    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, aiImportOpen, settingOpen } = this.state
     if (!group2Accounts) {
       return (
         <div className='home-loading'>
@@ -276,53 +513,74 @@ class Home extends React.Component {
         </div>
       )
     }
+    if (settingOpen) {
+      return (
+        <Reset
+          onCancel={this.handleCloseSettings}
+          onOut={this.handleCloseSettings}
+          onPasswordChanged={this.props.onOut}
+          onClearData={this.props.onClearData}
+          onRestoreData={this.props.onRestoreData}
+          onWebdavSyncSuccess={this.markWebdavSyncSuccess}
+          onWebdavSyncError={this.markWebdavSyncError}
+        />
+      )
+    }
     return (
       <div className='home'>
-        {searchKey ? (
-          <Search
-            keyIV={this.props.keyIV}
-            onAccountUpdate={this.handleAccountUpdate}
-            groupTree={groupTree}
-            group2Accounts={group2Accounts}
-            decryptAccountDic={decryptAccountDic}
-            searchKey={this.state.searchKey}
-          />
-        ) : (
-          <DndProvider backend={HTML5Backend}>
-            <div className='home-body'>
-              <div>
-                {
-                  groupTree && (
-                    <Tree
-                      onUpdate={this.handleGroupUpdate}
-                      onDelete={this.handleGroupDelete}
-                      onCreate={this.handleGroupCreate}
-                      onExport={this.handleExport}
-                      onAppend={this.handleAccountGroupChange}
-                      onMove={this.handleGroupMove}
-                      onSelect={this.handleGroupSelect}
-                      groupIds={groupIds}
-                      group2Accounts={group2Accounts}
-                      groupTree={groupTree}
-                    />)
-                }
-              </div>
-              <div>
-                <AccountArea
-                  keyIV={this.props.keyIV}
-                  decryptAccountDic={decryptAccountDic}
-                  data={selectedGroupId ? group2Accounts[selectedGroupId] : null}
-                  onCreate={this.handleAccountCreate}
-                  onUpdate={this.handleAccountUpdate}
-                  onDelete={this.handleAccountDelete}
-                  sortedGroup={sortedGroup}
-                />
-              </div>
-            </div>
-          </DndProvider>
-        )}
+        {
+          searchKey
+            ? (
+              <Search
+                keyIV={this.props.keyIV}
+                onAccountUpdate={this.handleAccountUpdate}
+                groupTree={groupTree}
+                group2Accounts={group2Accounts}
+                decryptAccountDic={decryptAccountDic}
+                searchKey={this.state.searchKey}
+              />
+              )
+            : (
+              <DndProvider backend={HTML5Backend}>
+                <div className='home-body'>
+                  <div>
+                    {
+                      groupTree && (
+                        <Tree
+                          onUpdate={this.handleGroupUpdate}
+                          onDelete={this.handleGroupDelete}
+                          onCreate={this.handleGroupCreate}
+                          onExport={this.handleExport}
+                          onAiImport={this.handleOpenAiImport}
+                          onAppend={this.handleAccountGroupChange}
+                          onMove={this.handleGroupMove}
+                          onSelect={this.handleGroupSelect}
+                          groupIds={groupIds}
+                          group2Accounts={group2Accounts}
+                          groupTree={groupTree}
+                        />)
+                    }
+                  </div>
+                  <div>
+                    <AccountArea
+                      keyIV={this.props.keyIV}
+                      decryptAccountDic={decryptAccountDic}
+                      data={selectedGroupId ? group2Accounts[selectedGroupId] : null}
+                      onCreate={this.handleAccountCreate}
+                      onUpdate={this.handleAccountUpdate}
+                      onDelete={this.handleAccountDelete}
+                      onOpenSettings={this.handleOpenSettings}
+                      webdavSyncStatus={this.state.webdavSyncStatus}
+                      sortedGroup={sortedGroup}
+                    />
+                  </div>
+                </div>
+              </DndProvider>
+              )
+        }
         <SnackbarMessage message={snackbarMessage} />
         <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
+        <AIImportDialog open={aiImportOpen} onClose={this.handleCloseAiImport} onImport={this.handleAiImport} />
       </div>
     )
   }
