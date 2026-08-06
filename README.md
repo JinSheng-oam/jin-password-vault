@@ -67,3 +67,18 @@ npm run check
 ## 许可证
 
 本项目沿用仓库中的 [LICENSE](LICENSE) 文件。
+
+## 上游来源与二次开发
+
+本项目基于 [uTools-Labs/utools-upassword](https://github.com/uTools-Labs/utools-upassword) 进行二次开发和功能改版。
+
+在原项目基础上增加或优化了：
+
+- AI 智能导入与外部 AI 提示词
+- Edge / Chrome 浏览器密码导入
+- 自动填充与密码复制策略
+- AES-256-GCM 数据加密和旧数据迁移
+- WebDAV 自动备份、历史版本和恢复预览
+- 密码历史、重复密码检查和界面交互
+
+本仓库不是 uTools-Labs 官方仓库。原项目版权和 MIT License 请见 [LICENSE](LICENSE)。
