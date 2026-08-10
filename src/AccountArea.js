@@ -45,7 +45,7 @@ export default class AccountArea extends React.Component {
     let selectedIndex = window.localStorage.getItem('accountContent.selectedIndex')
     if (selectedIndex) {
       selectedIndex = parseInt(selectedIndex, 10)
-      setTimeout(() => {
+      this.restoreSelectionTimer = setTimeout(() => {
         if (this.props.data && selectedIndex < this.props.data.length) {
           this.setState({ selectedIndex })
         }
@@ -55,12 +55,18 @@ export default class AccountArea extends React.Component {
   }
 
   componentWillUnmount () {
+    if (this.restoreSelectionTimer) clearTimeout(this.restoreSelectionTimer)
+    if (this.focusTitleTimer) clearTimeout(this.focusTitleTimer)
     window.localStorage.setItem('accountContent.selectedIndex', this.state.selectedIndex)
     window.removeEventListener('keydown', this.keydownAction)
   }
 
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
     if (nextProps.data) {
+      if (nextProps.data.length === 0) {
+        this.setState({ selectedIndex: 0, selectedIndexes: [] })
+        return
+      }
       if (this.props.data === nextProps.data && (Date.now() - nextProps.data[nextProps.data.length - 1].createAt < 100)) {
         this.setState({ selectedIndex: nextProps.data.length - 1, selectedIndexes: [nextProps.data.length - 1] })
         return
@@ -91,7 +97,7 @@ export default class AccountArea extends React.Component {
 
   handleCreate = () => {
     this.props.onCreate()
-    setTimeout(() => {
+    this.focusTitleTimer = setTimeout(() => {
       const titleInput = document.querySelector('#accountFormTitle')
       if (titleInput) titleInput.focus()
     }, 50)
@@ -155,16 +161,16 @@ export default class AccountArea extends React.Component {
     try {
       return window.services.decryptValue(this.props.keyIV, account[field])
     } catch (error) {
-      return account[field]
+      throw new Error('账号数据无法解密，已停止自动填充')
     }
   }
 
   handleAutofillAccount = async (account) => {
     if (!account) return
-    const username = this.getPlainAccountValue(account, 'username')
-    const password = this.getPlainAccountValue(account, 'password')
-    if (!username && !password) return
     try {
+      const username = this.getPlainAccountValue(account, 'username')
+      const password = this.getPlainAccountValue(account, 'password')
+      if (!username && !password) return
       await window.services.autofillCredential({
         username,
         password,
@@ -176,7 +182,7 @@ export default class AccountArea extends React.Component {
   }
 
   render () {
-    const { keyIV, data, onUpdate, decryptAccountDic, webdavSyncStatus } = this.props
+    const { keyIV, data, onUpdate, decryptAccountDic } = this.props
     const { selectedIndex, selectedIndexes, showDeleteConfirm } = this.state
     if (data === null) {
       return (
@@ -202,8 +208,8 @@ export default class AccountArea extends React.Component {
                   <AccountRoot onMove={this.handleMoveSort} index={accountList.length}>
                   {
                     accountList.map((a, i) => (
-                      <div key={i} onClick={(e) => this.handleSelect(i, e)}>
-                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} key={a._id} data={decryptAccountDic[a._id]} />
+                      <div key={a._id} onClick={(e) => this.handleSelect(i, e)}>
+                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} data={decryptAccountDic[a._id]} />
                       </div>))
                   }
                   </AccountRoot>)

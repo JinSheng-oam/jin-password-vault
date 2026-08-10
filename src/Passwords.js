@@ -30,7 +30,8 @@ export default class Passwords extends React.Component {
     }
     this.state = {
       hadKey: Boolean(window.utools.db.get('bcryptpass')),
-      keyIV: getDangerousNoPasswordKeyIV()
+      keyIV: getDangerousNoPasswordKeyIV(),
+      initializationError: ''
     }
   }
 
@@ -55,30 +56,26 @@ export default class Passwords extends React.Component {
   }
 
   handleSetBcryptPass = (passText) => {
-    const isOk = window.services.setBcryptPass(passText)
-    if (!isOk) return
-    // 插入基本数据
-    const newGroup = window.utools.db.put({ _id: 'group/' + Date.now(), name: '默认分组', parentId: '' })
-    if (newGroup.ok) {
-      const keyiv = window.services.verifyPassword(passText)
-      const newAccount = {
-        _id: 'account/' + Date.now(),
-        title: window.services.encryptValue(keyiv, '默认标题'),
-        username: window.services.encryptValue(keyiv, '默认用户名'),
-        groupId: newGroup.id,
-        createAt: Date.now(),
-        sort: 0
-      }
-      window.utools.db.put(newAccount)
+    try {
+      window.services.initializeVault(passText)
+      this.setState({ hadKey: true, keyIV: '', initializationError: '' })
+    } catch (error) {
+      console.error('[密码管理][初始化失败]', error)
+      this.setState({ initializationError: error.message || '初始化密码库失败' })
     }
-    this.setState({ hadKey: true, keyIV: '' })
   }
 
   handleClearData = () => {
-    window.services.clearAllPasswordData()
-    clearDangerousNoPassword()
-    window.utools.removeSubInput()
-    this.setState({ hadKey: false, keyIV: '' })
+    try {
+      window.services.clearAllPasswordData()
+      clearDangerousNoPassword()
+      window.utools.removeSubInput()
+      this.setState({ hadKey: false, keyIV: '', initializationError: '' })
+      return true
+    } catch (error) {
+      console.error('[密码管理][清空失败]', error)
+      return false
+    }
   }
 
   handleRestoreData = () => {
@@ -88,8 +85,8 @@ export default class Passwords extends React.Component {
   }
 
   render () {
-    const { hadKey, keyIV } = this.state
-    if (!hadKey) return <Setting onSet={this.handleSetBcryptPass} />
+    const { hadKey, keyIV, initializationError } = this.state
+    if (!hadKey) return <Setting onSet={this.handleSetBcryptPass} errorMessage={initializationError} />
     if (!keyIV) return <Door onVerify={this.handleVerify} />
     return <Home keyIV={keyIV} onOut={this.handleOut} onClearData={this.handleClearData} onRestoreData={this.handleRestoreData} />
   }

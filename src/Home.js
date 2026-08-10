@@ -90,14 +90,16 @@ class Home extends React.Component {
             try {
               decryptAccountDic[account._id].title = window.services.decryptValue(keyiv, account.title)
             } catch (e) {
-              decryptAccountDic[account._id].title = account.title
+              decryptAccountDic[account._id].title = '数据无法解密'
+              decryptAccountDic[account._id].decryptError = true
             }
           }
           if (account.username) {
             try {
               decryptAccountDic[account._id].username = window.services.decryptValue(keyiv, account.username)
             } catch (e) {
-              decryptAccountDic[account._id].username = account.username
+              decryptAccountDic[account._id].username = ''
+              decryptAccountDic[account._id].decryptError = true
             }
           }
         }
@@ -221,22 +223,26 @@ class Home extends React.Component {
     const result = window.utools.db.put(group)
     if (result.ok) {
       node._rev = result.rev
+      return true
     } else {
       this.alertDbError()
+      return false
     }
   }
 
   handleGroupCreate = (node, parentNode) => {
     const result = window.utools.db.put({
-      _id: 'group/' + Date.now(),
+      _id: this.buildDocId('group'),
       name: node.name,
       parentId: parentNode ? parentNode._id : ''
     })
     if (result.ok) {
       node._id = result.id
       node._rev = result.rev
+      return true
     } else {
       this.alertDbError()
+      return false
     }
   }
 
@@ -244,16 +250,23 @@ class Home extends React.Component {
     const result = window.utools.db.remove(node)
     if (result.error) {
       this.alertDbError()
+      return false
     }
+    return true
   }
 
   handleGroupMove = (sourceNode, targeNode) => {
+    const previousParentId = sourceNode.parentId
     if (targeNode) {
       sourceNode.parentId = targeNode._id
     } else {
       sourceNode.parentId = ''
     }
-    this.handleGroupUpdate(sourceNode)
+    if (!this.handleGroupUpdate(sourceNode)) {
+      sourceNode.parentId = previousParentId
+      return false
+    }
+    return true
   }
 
   handleGroupSelect = (node) => {
@@ -265,7 +278,7 @@ class Home extends React.Component {
     if (!selectedGroupId) return
     const dateNow = Date.now()
     const newAccount = {
-      _id: 'account/' + dateNow,
+      _id: this.buildDocId('account'),
       groupId: selectedGroupId,
       createAt: dateNow
     }
@@ -294,29 +307,40 @@ class Home extends React.Component {
     const result = window.utools.db.put(account)
     if (result.ok) {
       account._rev = result.rev
+      return true
     } else {
       if (result.error && result.name === 'conflict') { // 修改冲突
         const newdoc = window.utools.db.get(account._id)
+        if (!newdoc || !newdoc._rev) {
+          this.alertDbError()
+          return false
+        }
         account._rev = newdoc._rev
         const retry = window.utools.db.put(account)
         if (retry.ok) {
           account._rev = retry.rev
+          return true
         } else {
           this.alertDbError()
+          return false
         }
       } else {
         this.alertDbError()
+        return false
       }
     }
   }
 
   handleAccountDelete = (account) => {
     const { group2Accounts, decryptAccountDic } = this.state
+    const groupAccounts = group2Accounts[account.groupId]
+    const accountIndex = groupAccounts ? groupAccounts.indexOf(account) : -1
+    if (accountIndex === -1) return this.alertDbError()
     const result = window.utools.db.remove(account)
     if (result.error) {
       return this.alertDbError()
     }
-    group2Accounts[account.groupId].splice(group2Accounts[account.groupId].indexOf(account), 1)
+    groupAccounts.splice(accountIndex, 1)
     if (group2Accounts[account.groupId].length === 0) {
       delete group2Accounts[account.groupId]
     }
@@ -326,19 +350,34 @@ class Home extends React.Component {
 
   handleAccountGroupChange = (account, targetGroupId) => {
     const group2Accounts = this.state.group2Accounts
-    group2Accounts[account.groupId].splice(group2Accounts[account.groupId].indexOf(account), 1)
-    if (group2Accounts[account.groupId].length === 0) {
-      delete group2Accounts[account.groupId]
+    const sourceGroupId = account.groupId
+    if (sourceGroupId === targetGroupId) return true
+    const sourceAccounts = group2Accounts[sourceGroupId]
+    const sourceIndex = sourceAccounts ? sourceAccounts.indexOf(account) : -1
+    if (sourceIndex === -1) {
+      this.alertDbError()
+      return false
     }
+    const previousSort = account.sort
+    const targetSort = targetGroupId in group2Accounts
+      ? group2Accounts[targetGroupId][group2Accounts[targetGroupId].length - 1].sort + 1
+      : 0
+    account.groupId = targetGroupId
+    account.sort = targetSort
+    if (!this.handleAccountUpdate(account)) {
+      account.groupId = sourceGroupId
+      account.sort = previousSort
+      return false
+    }
+    sourceAccounts.splice(sourceIndex, 1)
+    if (group2Accounts[sourceGroupId].length === 0) delete group2Accounts[sourceGroupId]
     if (targetGroupId in group2Accounts) {
-      account.sort = group2Accounts[targetGroupId][group2Accounts[targetGroupId].length - 1].sort + 1
       group2Accounts[targetGroupId].push(account)
     } else {
-      account.sort = 0
       group2Accounts[targetGroupId] = [account]
     }
-    account.groupId = targetGroupId
-    this.handleAccountUpdate(account)
+    this.setState({ group2Accounts: { ...group2Accounts }, selectedGroupId: targetGroupId })
+    return true
   }
 
   findGroupById = (id, childs) => {
@@ -377,15 +416,23 @@ class Home extends React.Component {
     return groups.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN', { sensitivity: 'accent' }))
   }
 
-  buildDocId = (prefix, index = 0) => {
-    return prefix + '/' + Date.now() + '-' + index + '-' + Math.random().toString(16).slice(2, 8)
+  buildDocId = (prefix) => {
+    return window.services.createDocumentId(prefix)
   }
 
-  ensureAiGroupPath = (path) => {
+  cloneGroupTree = (groups) => {
+    return groups.map(group => {
+      const clone = { ...group }
+      if (group.childs) clone.childs = this.cloneGroupTree(group.childs)
+      return clone
+    })
+  }
+
+  ensureAiGroupPath = (path, context) => {
     const normalizedPath = (path && path.length > 0 ? path : ['AI 导入'])
       .map(name => (name || '').trim())
       .filter(Boolean)
-    const { groupTree, groupIds } = this.state
+    const { groupTree, groupIds, createdDocs } = context
     let nodes = groupTree
     let parentNode = null
     let currentNode = null
@@ -395,7 +442,7 @@ class Home extends React.Component {
       currentNode = nodes.find(item => item.name === name)
       if (!currentNode) {
         const result = window.utools.db.put({
-          _id: this.buildDocId('group', index),
+          _id: this.buildDocId('group'),
           name,
           parentId: parentNode ? parentNode._id : ''
         })
@@ -409,6 +456,7 @@ class Home extends React.Component {
         nodes.push(currentNode)
         this.sortGroups(nodes)
         groupIds.push(currentNode._id)
+        createdDocs.push(currentNode)
         createdCount++
       }
       if (index < normalizedPath.length - 1) {
@@ -421,8 +469,9 @@ class Home extends React.Component {
     return { node: currentNode, createdCount }
   }
 
-  importAccountFromAi = (accountDraft, index, group2Accounts, decryptAccountDic) => {
-    const ensured = this.ensureAiGroupPath(accountDraft.group_path)
+  importAccountFromAi = (accountDraft, context) => {
+    const { group2Accounts, decryptAccountDic, createdDocs } = context
+    const ensured = this.ensureAiGroupPath(accountDraft.group_path, context)
     const targetGroupId = ensured.node._id
     const nextSort = targetGroupId in group2Accounts ? group2Accounts[targetGroupId][group2Accounts[targetGroupId].length - 1].sort + 1 : 0
     const title = (accountDraft.title || '').trim()
@@ -432,7 +481,7 @@ class Home extends React.Component {
     const remark = (accountDraft.remark || '').trim()
     const keyIV = this.props.keyIV
     const newAccount = {
-      _id: this.buildDocId('account', index),
+      _id: this.buildDocId('account'),
       groupId: targetGroupId,
       createAt: Date.now(),
       sort: nextSort
@@ -446,6 +495,7 @@ class Home extends React.Component {
     if (!result.ok) throw new Error('AI 导入时创建帐号失败')
     newAccount._id = result.id
     newAccount._rev = result.rev
+    createdDocs.push(newAccount)
     if (targetGroupId in group2Accounts) {
       group2Accounts[targetGroupId].push(newAccount)
     } else {
@@ -460,36 +510,52 @@ class Home extends React.Component {
   }
 
   handleAiImport = async (aiResult) => {
-    const group2Accounts = { ...this.state.group2Accounts }
-    const decryptAccountDic = { ...this.state.decryptAccountDic }
+    const context = {
+      groupTree: this.cloneGroupTree(this.state.groupTree),
+      groupIds: [...this.state.groupIds],
+      group2Accounts: Object.fromEntries(Object.entries(this.state.group2Accounts).map(([id, accounts]) => [id, [...accounts]])),
+      decryptAccountDic: { ...this.state.decryptAccountDic },
+      createdDocs: []
+    }
+    const { groupTree, groupIds, group2Accounts, decryptAccountDic } = context
     const importedGroupIds = []
     let createdGroups = 0
     let createdAccounts = 0
 
-    if (aiResult.groups && aiResult.groups.length > 0) {
-      aiResult.groups.forEach(group => {
-        const ensured = this.ensureAiGroupPath(group.path)
-        if (ensured.node && !importedGroupIds.includes(ensured.node._id)) {
-          importedGroupIds.push(ensured.node._id)
-        }
-        createdGroups += ensured.createdCount
+    try {
+      if (aiResult.groups && aiResult.groups.length > 0) {
+        aiResult.groups.forEach(group => {
+          const ensured = this.ensureAiGroupPath(group.path, context)
+          if (ensured.node && !importedGroupIds.includes(ensured.node._id)) importedGroupIds.push(ensured.node._id)
+          createdGroups += ensured.createdCount
+        })
+      }
+
+      const validAccounts = (aiResult.accounts || []).filter(item => {
+        return [item.title, item.username, item.password, item.link, item.remark].some(value => String(value || '').trim())
       })
+
+      validAccounts.forEach(accountDraft => {
+        const imported = this.importAccountFromAi(accountDraft, context)
+        createdGroups += imported.createdGroups
+        createdAccounts++
+        if (!importedGroupIds.includes(imported.groupId)) importedGroupIds.push(imported.groupId)
+      })
+    } catch (error) {
+      const rollbackErrors = []
+      context.createdDocs.slice().reverse().forEach(doc => {
+        const current = window.utools.db.get(doc._id)
+        if (!current) return
+        const result = window.utools.db.remove(current)
+        if (!result || result.error || result.ok === false) rollbackErrors.push(doc._id)
+      })
+      if (rollbackErrors.length > 0) throw new Error(error.message + '；导入回滚失败，请检查本地数据')
+      throw new Error(error.message + '；已自动回滚本次导入')
     }
 
-    const validAccounts = (aiResult.accounts || []).filter(item => {
-      return [item.title, item.username, item.password, item.link, item.remark].some(value => String(value || '').trim())
-    })
-
-    validAccounts.forEach((accountDraft, index) => {
-      const imported = this.importAccountFromAi(accountDraft, index, group2Accounts, decryptAccountDic)
-      createdGroups += imported.createdGroups
-      createdAccounts++
-      if (!importedGroupIds.includes(imported.groupId)) importedGroupIds.push(imported.groupId)
-    })
-
     this.setState({
-      groupTree: [...this.state.groupTree],
-      groupIds: [...this.state.groupIds],
+      groupTree,
+      groupIds,
       group2Accounts,
       decryptAccountDic,
       selectedGroupId: importedGroupIds[0] || this.state.selectedGroupId,
@@ -570,7 +636,6 @@ class Home extends React.Component {
                       onUpdate={this.handleAccountUpdate}
                       onDelete={this.handleAccountDelete}
                       onOpenSettings={this.handleOpenSettings}
-                      webdavSyncStatus={this.state.webdavSyncStatus}
                       sortedGroup={sortedGroup}
                     />
                   </div>

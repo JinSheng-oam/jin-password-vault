@@ -39,7 +39,8 @@ export default class Reset extends React.Component {
     dangerousNoPasswordPassword: '',
     dangerousNoPasswordVerifyFail: false,
     doing: false,
-    resetError: ''
+    resetError: '',
+    clearError: ''
   }
 
   scoreWords = ['密码太简单', '密码太简单', '密码强度一般', '密码强度较高', '密码强度极高']
@@ -68,7 +69,7 @@ export default class Reset extends React.Component {
   }
 
   handleClearPasswordChange = (e) => {
-    this.setState({ clearPassword: e.target.value, clearPasswordVerifyFail: false })
+    this.setState({ clearPassword: e.target.value, clearPasswordVerifyFail: false, clearError: '' })
   }
 
   handleShowClearConfirm = () => {
@@ -84,7 +85,10 @@ export default class Reset extends React.Component {
   handleClearData = () => {
     this.setState({ clearConfirmOpen: false, doing: true })
     setTimeout(() => {
-      this.props.onClearData()
+      const cleared = this.props.onClearData()
+      if (cleared === false) {
+        this.setState({ doing: false, clearError: '清空数据失败，本地数据已自动恢复，请重试' })
+      }
     }, 50)
   }
 
@@ -259,7 +263,7 @@ export default class Reset extends React.Component {
   }
 
   render () {
-    const { doing, oldPassword, oldPasswordVerifyFail, score, password, confirmPassword, confirmPasswordVerifyFail, clearPassword, clearPasswordVerifyFail, clearConfirmOpen, webdavUrl, webdavUsername, webdavPassword, webdavAutoSync, webdavIntervalMinutes, webdavRetentionCount, webdavLastSyncAt, webdavDoing, webdavMessage, webdavError, restorePreview, restoreConfirmOpen, dangerousNoPasswordEnabled, dangerousNoPasswordOpen, dangerousNoPasswordPassword, dangerousNoPasswordVerifyFail, resetError } = this.state
+    const { doing, oldPassword, oldPasswordVerifyFail, score, password, confirmPassword, confirmPasswordVerifyFail, clearPassword, clearPasswordVerifyFail, clearConfirmOpen, webdavUrl, webdavUsername, webdavPassword, webdavAutoSync, webdavIntervalMinutes, webdavRetentionCount, webdavLastSyncAt, webdavDoing, webdavMessage, webdavError, restorePreview, restoreConfirmOpen, dangerousNoPasswordEnabled, dangerousNoPasswordOpen, dangerousNoPasswordPassword, dangerousNoPasswordVerifyFail, resetError, clearError } = this.state
     if (doing) {
       return (
         <div className='reset-doing'>
@@ -401,7 +405,7 @@ export default class Reset extends React.Component {
               value={clearPassword}
               onChange={this.handleClearPasswordChange}
             />
-            <div className='setting-field-help'>{clearPasswordVerifyFail ? '密码错误，无法清空数据' : '清空后会删除所有分组、帐号和开门密码'}</div>
+            <div className={'setting-field-help' + ((clearPasswordVerifyFail || clearError) ? ' setting-field-error' : '')}>{clearPasswordVerifyFail ? '密码错误，无法清空数据' : (clearError || '清空后会删除所有分组、帐号和开门密码')}</div>
             <Button danger block disabled={!clearPassword || clearPasswordVerifyFail} onClick={this.handleShowClearConfirm}>清空所有数据</Button>
           </div>
           <Modal

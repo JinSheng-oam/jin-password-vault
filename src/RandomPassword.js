@@ -40,40 +40,33 @@ export default class RandomPassword extends React.Component {
     for (let i = 0; i < value.length; i++) {
       if (value.charCodeAt(i) > 128) return
     }
-    this.setState({ specialCharacters: value })
+    this.setState({ specialCharacters: value }, this.generateRandom)
     window.localStorage.setItem('specialCharacters@' + this.props.from, value)
-    setTimeout(() => { this.generateRandom() }, 50)
   }
 
   handleCharChange = (e) => {
     const key = e.target.value
+    let charTypes = this.state.charTypes
     if (e.target.checked) {
-      if (this.state.charTypes.includes(key)) return
-      this.state.charTypes.push(key)
+      if (charTypes.includes(key)) return
+      charTypes = [...charTypes, key]
     } else {
-      if (this.state.charTypes.length === 1) return
-      const index = this.state.charTypes.indexOf(key)
-      if (index === -1) return
-      this.state.charTypes.splice(index, 1)
+      if (charTypes.length === 1) return
+      if (!charTypes.includes(key)) return
+      charTypes = charTypes.filter(item => item !== key)
     }
-    this.setState({ charTypes: this.state.charTypes })
-    window.localStorage.setItem('charTypes@' + this.props.from, JSON.stringify(this.state.charTypes))
-    setTimeout(() => { this.generateRandom() }, 50)
+    this.setState({ charTypes }, this.generateRandom)
+    window.localStorage.setItem('charTypes@' + this.props.from, JSON.stringify(charTypes))
   }
 
-  handleLengthChange = (event, value) => {
-    value = value || parseInt(event.target.value)
+  handleLengthChange = (eventOrValue) => {
+    const rawValue = typeof eventOrValue === 'number' ? eventOrValue : eventOrValue.target.value
+    let value = parseInt(rawValue, 10)
+    if (Number.isNaN(value)) value = 1
     if (value > 256) value = 256
     if (value < 1) value = 1
-    this.setState({ lengthValue: value })
+    this.setState({ lengthValue: value }, this.generateRandom)
     window.localStorage.setItem('lengthValue@' + this.props.from, value)
-    if (this.lengthChangeTimeout) {
-      clearTimeout(this.lengthChangeTimeout)
-    }
-    this.lengthChangeTimeout = setTimeout(() => {
-      this.lengthChangeTimeout = null
-      this.generateRandom()
-    }, 50)
   }
 
   generateRandom = () => {

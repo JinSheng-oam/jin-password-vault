@@ -11,7 +11,7 @@ export default class App extends React.Component {
 
   componentDidMount () {
     // 进入插件
-    window.utools.onPluginEnter(({ code, type, payload }) => {
+    window.utools.onPluginEnter(({ code }) => {
       this.setState({ code })
     })
     // 退出插件
@@ -19,9 +19,16 @@ export default class App extends React.Component {
       this.setState({ code: '' })
     })
     // 主题切换事件
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-      this.setState({ theme: e.matches ? 'dark' : 'light' })
-    })
+    this.themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    this.themeMediaQuery.addEventListener('change', this.handleThemeChange)
+  }
+
+  componentWillUnmount () {
+    if (this.themeMediaQuery) this.themeMediaQuery.removeEventListener('change', this.handleThemeChange)
+  }
+
+  handleThemeChange = (event) => {
+    this.setState({ theme: event.matches ? 'dark' : 'light' })
   }
 
   render () {

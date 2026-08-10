@@ -14,7 +14,7 @@ export default class Door extends React.Component {
     if (this.state.fail) return
     this.props.onVerify(this.state.passwordValue, () => {
       this.setState({ fail: true })
-      setTimeout(() => {
+      this.failResetTimer = setTimeout(() => {
         this.setState({ fail: false })
       }, 1000)
     })
@@ -34,7 +34,8 @@ export default class Door extends React.Component {
     if (event.keyCode === 229) {
       if (!this.state.isComposition) this.setState({ isComposition: true })
       event.target.blur()
-      setTimeout(() => { event.target.focus() }, 300)
+      const input = event.target
+      this.compositionFocusTimer = setTimeout(() => { input.focus() }, 300)
       return
     }
     if (this.state.isComposition) this.setState({ isComposition: false })
@@ -69,5 +70,10 @@ export default class Door extends React.Component {
         </div>
       </div>
     )
+  }
+
+  componentWillUnmount () {
+    if (this.failResetTimer) clearTimeout(this.failResetTimer)
+    if (this.compositionFocusTimer) clearTimeout(this.compositionFocusTimer)
   }
 }

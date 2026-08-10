@@ -19,14 +19,18 @@ module.exports = [
           presets: ['@babel/preset-react'],
           plugins: [
             ['@babel/plugin-proposal-decorators', { legacy: true }],
-            '@babel/plugin-proposal-class-properties'
+            '@babel/plugin-transform-class-properties'
           ]
         }
       },
       globals: globals.browser
     },
     rules: {
-      'no-undef': 'error'
+      'no-constant-condition': 'error',
+      'no-dupe-keys': 'error',
+      'no-undef': 'error',
+      'no-unreachable': 'error',
+      'no-unsafe-finally': 'error'
     }
   },
   {
@@ -39,7 +43,11 @@ module.exports = [
       }
     },
     rules: {
-      'no-undef': 'error'
+      'no-constant-condition': 'error',
+      'no-dupe-keys': 'error',
+      'no-undef': 'error',
+      'no-unreachable': 'error',
+      'no-unsafe-finally': 'error'
     }
   }
 ]

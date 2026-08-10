@@ -11,6 +11,12 @@ const WEBDAV_RESTORE_BACKUP_PREFIX = 'system/webdav-restore-backup/'
 const ENCRYPTED_ACCOUNT_FIELDS = ['title', 'username', 'password', 'remark', 'link']
 const AES_GCM_PREFIX = 'v2:'
 
+const createDocumentId = (prefix) => {
+  const normalizedPrefix = String(prefix || '').trim()
+  if (!/^[a-z][a-z0-9-]*$/i.test(normalizedPrefix)) throw new Error('文档类型格式错误')
+  return normalizedPrefix + '/' + Date.now() + '-' + crypto.randomBytes(8).toString('hex')
+}
+
 const getLegacyKeyIv = (passphrase) => {
   const hash1 = crypto.createHash('md5').update(passphrase).digest('hex')
   const hash2 = crypto.createHash('md5').update(hash1 + passphrase).digest('hex')
@@ -169,13 +175,30 @@ const EXTERNAL_AI_IMPORT_TEMPLATE = {
 
 const requestRaw = (urlText, options = {}, body = '', requestLabel = '网络请求') => {
   return new Promise((resolve, reject) => {
-    const url = new URL(urlText)
+    let url = null
+    try {
+      url = new URL(urlText)
+    } catch (error) {
+      reject(new Error(requestLabel + '地址格式错误'))
+      return
+    }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       reject(new Error(requestLabel + '仅支持 HTTP 或 HTTPS 地址'))
       return
     }
     const client = url.protocol === 'http:' ? http : https
     const maxResponseBytes = options.maxResponseBytes || 5 * 1024 * 1024
+    let settled = false
+    const resolveOnce = value => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    const rejectOnce = error => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
     const req = client.request({
       method: options.method || 'GET',
       hostname: url.hostname,
@@ -186,20 +209,27 @@ const requestRaw = (urlText, options = {}, body = '', requestLabel = '网络请�
       const chunks = []
       let receivedBytes = 0
       res.on('data', chunk => {
+        if (settled) return
         receivedBytes += chunk.length
         if (receivedBytes > maxResponseBytes) {
-          req.destroy(new Error(requestLabel + '响应内容过大'))
+          const error = new Error(requestLabel + '响应内容过大')
+          rejectOnce(error)
+          res.destroy()
+          req.destroy()
           return
         }
         chunks.push(chunk)
       })
       res.on('end', () => {
-        resolve({ statusCode: res.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') })
+        resolveOnce({ statusCode: res.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') })
       })
+      res.on('error', rejectOnce)
     })
-    req.on('error', reject)
+    req.on('error', rejectOnce)
     req.setTimeout(options.timeoutMs || 30000, () => {
-      req.destroy(new Error(requestLabel + '超时，请检查接口地址和网络连接'))
+      const error = new Error(requestLabel + '超时，请检查接口地址和网络连接')
+      rejectOnce(error)
+      req.destroy()
     })
     if (body) req.write(body)
     req.end()
@@ -674,8 +704,6 @@ const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
   }
 }
 
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
-
 const getNow = () => (window.performance && window.performance.now ? window.performance.now() : Date.now())
 
 const waitForAutofill = (ms) => {
@@ -1074,21 +1102,67 @@ const recoverInterruptedOperations = () => {
   return recovered
 }
 
+const initializeVault = (password) => {
+  if (!password) throw new Error('请输入开门密码')
+  if (window.utools.db.get('bcryptpass')) throw new Error('密码库已经初始化')
+  if (window.utools.db.allDocs('group/').length > 0 || window.utools.db.allDocs('account/').length > 0) {
+    throw new Error('检测到未完成初始化的残留数据，请先格式化插件数据')
+  }
+
+  const hadCryptoConfig = Boolean(window.utools.db.get(CRYPTO_CONFIG_ID))
+  const createdIds = []
+  try {
+    const keyIV = getKeyIv(password)
+    const passResult = assertDbResult(window.utools.db.put({
+      _id: 'bcryptpass',
+      value: bcrypt.hashSync(password, 10)
+    }), '保存开门密码失败')
+    createdIds.push(passResult.id)
+
+    const groupResult = assertDbResult(window.utools.db.put({
+      _id: createDocumentId('group'),
+      name: '默认分组',
+      parentId: ''
+    }), '创建默认分组失败')
+    createdIds.push(groupResult.id)
+
+    const accountResult = assertDbResult(window.utools.db.put({
+      _id: createDocumentId('account'),
+      title: encryptValue(keyIV, '默认标题'),
+      username: encryptValue(keyIV, '默认用户名'),
+      groupId: groupResult.id,
+      createAt: Date.now(),
+      sort: 0
+    }), '创建默认账号失败')
+    createdIds.push(accountResult.id)
+    return { groupId: groupResult.id, accountId: accountResult.id }
+  } catch (error) {
+    const rollbackErrors = []
+    createdIds.reverse().forEach(id => {
+      const current = window.utools.db.get(id)
+      if (!current) return
+      const result = window.utools.db.remove(current)
+      if (!result || result.error || result.ok === false) rollbackErrors.push(id)
+    })
+    if (!hadCryptoConfig) {
+      const config = window.utools.db.get(CRYPTO_CONFIG_ID)
+      if (config) {
+        const result = window.utools.db.remove(config)
+        if (!result || result.error || result.ok === false) rollbackErrors.push(CRYPTO_CONFIG_ID)
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new Error(error.message + '；初始化回滚失败，请格式化插件数据后重试')
+    }
+    throw new Error(error.message + '；已自动清理未完成的初始化数据')
+  }
+}
+
 const pendingWebdavBackups = new Map()
 
 window.services = {
-  setBcryptPass: (password) => {
-    if (!password) return false
-    try {
-      getOrCreateCryptoConfig()
-      const bcryptPass = bcrypt.hashSync(password, 10)
-      assertDbResult(window.utools.db.put({ _id: 'bcryptpass', value: bcryptPass }), '保存开门密码失败')
-      return true
-    } catch (error) {
-      console.error('[密码管理][初始化失败]', error)
-      return false
-    }
-  },
+  initializeVault,
+  createDocumentId,
   changeMasterPassword: ({ oldPassword, newPassword }) => {
     if (!oldPassword || !newPassword) throw new Error('请输入当前密码和新密码')
     recoverInterruptedOperations()
@@ -1144,7 +1218,20 @@ window.services = {
   },
   clearAllPasswordData: () => {
     const docs = window.utools.db.allDocs()
-    removeDocsStrictly(docs, '清空数据失败')
+    const removedDocs = []
+    try {
+      docs.forEach(doc => {
+        assertDbResult(window.utools.db.remove(doc), '清空数据失败')
+        removedDocs.push(doc)
+      })
+    } catch (error) {
+      try {
+        insertDocsStrictly(removedDocs, '清空数据回滚失败')
+      } catch (rollbackError) {
+        throw new Error(error.message + '；自动恢复失败：' + rollbackError.message)
+      }
+      throw new Error(error.message + '；已自动恢复删除前的数据')
+    }
     removeSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled')
     removeSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV')
     removeSecureSetting(secureSettingKeys.webdavUsername, 'webdavBackup.username')
@@ -1221,24 +1308,15 @@ window.services = {
     }
     const previewToken = crypto.createHash('sha256').update(text).digest('hex')
     pendingWebdavBackups.clear()
-    pendingWebdavBackups.set(previewToken, backup)
+    pendingWebdavBackups.set(previewToken, { backup, fileUrl })
     return { ...getBackupSummary(backup), previewToken }
   },
-  restoreFromWebdav: async ({ url, username = '', password = '', previewToken = '' }) => {
-    let backup = previewToken ? pendingWebdavBackups.get(previewToken) : null
-    if (!backup) {
-      const fileUrl = normalizeWebdavFileUrl(url)
-      const text = await requestText(fileUrl, {
-        method: 'GET',
-        headers: webdavHeaders(username, password)
-      })
-      try {
-        backup = JSON.parse(text)
-      } catch (error) {
-        throw new Error('WebDAV 备份文件不是合法 JSON')
-      }
-    }
-    const restoredCount = importBackupDocs(backup)
+  restoreFromWebdav: async ({ url, previewToken = '' }) => {
+    if (!previewToken) throw new Error('请先预览云端备份再确认恢复')
+    const pending = pendingWebdavBackups.get(previewToken)
+    if (!pending) throw new Error('恢复预览已失效，请重新预览云端备份')
+    if (pending.fileUrl !== normalizeWebdavFileUrl(url)) throw new Error('恢复地址已变化，请重新预览云端备份')
+    const restoredCount = importBackupDocs(pending.backup)
     pendingWebdavBackups.clear()
     return restoredCount
   },

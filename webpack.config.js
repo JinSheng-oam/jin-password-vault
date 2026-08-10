@@ -35,7 +35,7 @@ module.exports = {
             presets: [['@babel/preset-env', { targets: { chrome: 91 } }], '@babel/preset-react'],
             plugins: [
               ['@babel/plugin-proposal-decorators', { legacy: true }],
-              '@babel/plugin-proposal-class-properties'
+              '@babel/plugin-transform-class-properties'
             ]
           }
         }

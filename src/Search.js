@@ -47,10 +47,13 @@ export default class Search extends React.Component {
     }
   }
 
-  getGroupName = (id, groupName) => {
-    const name = this.groupDic[id].name + (groupName ? '-' : '') + groupName
-    if (this.groupDic[id].parentId) {
-      return this.getGroupName(this.groupDic[id].parentId, name)
+  getGroupName = (id, groupName, visited = new Set()) => {
+    const group = this.groupDic[id]
+    if (!group || visited.has(id)) return groupName || '未知分组'
+    visited.add(id)
+    const name = group.name + (groupName ? '-' : '') + groupName
+    if (group.parentId) {
+      return this.getGroupName(group.parentId, name, visited)
     } else {
       return name
     }

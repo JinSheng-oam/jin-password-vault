@@ -1,4 +1,13 @@
 {
+  "name": "utools-password-manager",
+  "version": "2.0.0",
+  "private": true,
+  "description": "本地优先的 uTools 密码管理器，支持 AI 智能导入、自动填充与 WebDAV 云备份",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JinSheng-oam/utools-password-manager.git"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
@@ -7,7 +16,11 @@
     "build": "webpack --mode production",
     "test": "node --test scripts/smoke-test.js",
     "lint": "eslint src public/preload.js scripts webpack.config.js",
-    "check": "npm run lint && npm run test && npm run build"
+    "validate:plugin": "node scripts/validate-build.js",
+    "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",
+    "audit:prod": "npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org",
+    "check": "npm run lint && npm run test && npm run build && npm run validate:plugin",
+    "ci": "npm run check && npm run audit:all"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
@@ -19,11 +32,10 @@
     "zxcvbn": "^4.4.2"
   },
   "devDependencies": {
-    "@babel/cli": "^7.16.0",
     "@babel/core": "^7.16.0",
     "@babel/eslint-parser": "^7.29.7",
-    "@babel/plugin-proposal-class-properties": "^7.16.0",
     "@babel/plugin-proposal-decorators": "^7.16.4",
+    "@babel/plugin-transform-class-properties": "^7.29.7",
     "@babel/preset-env": "^7.16.4",
     "@babel/preset-react": "^7.16.0",
     "babel-loader": "^8.2.3",

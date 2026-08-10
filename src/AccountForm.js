@@ -31,7 +31,8 @@ export default class AccountForm extends React.Component {
     passwordHistoryOpen: false,
     autofillSettingOpen: false,
     autofillCopyPassword: window.localStorage.getItem('autofill.copyPasswordAfter') !== '0',
-    autofillError: ''
+    autofillError: '',
+    dataError: ''
   }
 
   keydownAction = (e) => {
@@ -46,42 +47,40 @@ export default class AccountForm extends React.Component {
     }
   }
 
-  componentDidMount () {
+  readAccountState = (data, keyIV) => {
     const stateValue = {}
-    const data = this.props.data
+    let decryptFailed = false
     ;['title', 'username', 'password', 'remark', 'link'].forEach(f => {
       if (data[f]) {
         try {
-          stateValue[f + 'Value'] = window.services.decryptValue(this.props.keyIV, data[f])
+          stateValue[f + 'Value'] = window.services.decryptValue(keyIV, data[f])
         } catch (e) {
-          stateValue[f + 'Value'] = data[f]
-        }
-      }
-    })
-    this.setState(stateValue)
-    window.addEventListener('keydown', this.keydownAction, true)
-  }
-
-  componentWillUnmount () {
-    this.flushPendingChanges()
-    window.removeEventListener('keydown', this.keydownAction, true)
-  }
-
-  UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
-    if (nextProps.data._id !== this.props.data._id) this.flushPendingChanges()
-    const stateValue = {}
-    ;['title', 'username', 'password', 'remark', 'link'].forEach(f => {
-      if (nextProps.data[f]) {
-        try {
-          stateValue[f + 'Value'] = window.services.decryptValue(nextProps.keyIV, nextProps.data[f])
-        } catch (e) {
-          stateValue[f + 'Value'] = nextProps.data[f]
+          stateValue[f + 'Value'] = ''
+          decryptFailed = true
         }
       } else {
         stateValue[f + 'Value'] = ''
       }
     })
-    this.setState(stateValue)
+    stateValue.dataError = decryptFailed ? '部分账号数据无法解密，已隐藏原始密文以避免误用' : ''
+    return stateValue
+  }
+
+  componentDidMount () {
+    this.setState(this.readAccountState(this.props.data, this.props.keyIV))
+    window.addEventListener('keydown', this.keydownAction, true)
+  }
+
+  componentWillUnmount () {
+    this.flushPendingChanges()
+    if (this.passwordBlurTimer) clearTimeout(this.passwordBlurTimer)
+    if (this.randomPasswordTimer) clearTimeout(this.randomPasswordTimer)
+    window.removeEventListener('keydown', this.keydownAction, true)
+  }
+
+  UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
+    if (nextProps.data._id !== this.props.data._id) this.flushPendingChanges()
+    this.setState(this.readAccountState(nextProps.data, nextProps.keyIV))
   }
 
   handleInputChang = field => e => {
@@ -92,7 +91,8 @@ export default class AccountForm extends React.Component {
     }
     if (field === 'title' || field === 'username') {
       this.props.decryptAccountDic[this.props.data._id][field] = value
-      document.getElementById(this.props.data._id + '_' + field).innerText = value
+      const listField = document.getElementById(this.props.data._id + '_' + field)
+      if (listField) listField.innerText = value
     }
     const stateValue = {}
     stateValue[field + 'Value'] = value
@@ -162,7 +162,7 @@ export default class AccountForm extends React.Component {
   }
 
   handlePasswordBlur = () => {
-    setTimeout(() => {
+    this.passwordBlurTimer = setTimeout(() => {
       this.passwordEditingOriginalValue = undefined
       this.passwordHistoryRecorded = false
     }, 500)
@@ -230,7 +230,7 @@ export default class AccountForm extends React.Component {
 
   handleShowRandomPassword = () => {
     this.setState({ randomPasswordOpen: true })
-    setTimeout(() => {
+    this.randomPasswordTimer = setTimeout(() => {
       this.randomPasswordRef.generateRandom()
     })
   }
@@ -241,8 +241,15 @@ export default class AccountForm extends React.Component {
 
   handleOpenLink = () => {
     if (!this.state.linkValue) return
-    window.utools.hideMainWindow(false)
-    window.utools.shellOpenExternal(this.state.linkValue)
+    try {
+      const url = new URL(this.state.linkValue)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+      window.utools.hideMainWindow(false)
+      window.utools.shellOpenExternal(url.toString())
+      this.setState({ autofillError: '' })
+    } catch (error) {
+      this.setState({ autofillError: '登录地址必须是有效的 HTTP 或 HTTPS 链接' })
+    }
   }
 
   handleOkRandomPassword = () => {
@@ -323,11 +330,12 @@ export default class AccountForm extends React.Component {
   }
 
   render () {
-    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordOpen, autofillSettingOpen, autofillCopyPassword, autofillError } = this.state
+    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordOpen, autofillSettingOpen, autofillCopyPassword, autofillError, dataError } = this.state
     const passwordHistoryCount = Array.isArray(this.props.data.passwordHistory) ? this.props.data.passwordHistory.length : 0
     return (
       <div className='account-form'>
         {autofillError && <div className='account-form-error'>{autofillError}</div>}
+        {dataError && <div className='account-form-error'>{dataError}</div>}
         {this.renderField('标题', (
           <Input
             id='accountFormTitle'

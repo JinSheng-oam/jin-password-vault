@@ -23,7 +23,7 @@ export default class Tree extends React.Component {
         window.localStorage.removeItem('grouptree.expandIds')
       }
       this.setState({ expandIds })
-      setTimeout(() => {
+      this.expandCleanupTimer = setTimeout(() => {
         if (this.props.groupIds && this.props.groupIds.length > 0) {
           const newExpandIds = expandIds.filter(x => this.props.groupIds.includes(x))
           if (newExpandIds.length !== expandIds.length) {
@@ -34,9 +34,9 @@ export default class Tree extends React.Component {
     }
     const selectedKey = window.localStorage.getItem('grouptree.selectedKey')
     if (selectedKey) {
-      setTimeout(() => { this.select(selectedKey) }, 10)
+      this.initialSelectTimer = setTimeout(() => { this.select(selectedKey) }, 10)
     } else {
-      setTimeout(() => {
+      this.initialSelectTimer = setTimeout(() => {
         if (this.props.groupTree && this.props.groupTree.length > 0) {
           this.select('0')
         }
@@ -45,6 +45,8 @@ export default class Tree extends React.Component {
   }
 
   componentWillUnmount () {
+    if (this.expandCleanupTimer) clearTimeout(this.expandCleanupTimer)
+    if (this.initialSelectTimer) clearTimeout(this.initialSelectTimer)
     window.localStorage.setItem('grouptree.expandIds', JSON.stringify(this.state.expandIds))
     window.localStorage.setItem('grouptree.selectedKey', this.state.selectedKey)
   }
@@ -78,15 +80,13 @@ export default class Tree extends React.Component {
   }
 
   addExpandNode = (id) => {
-    if (!this.state.expandIds.includes(id)) {
-      this.state.expandIds.push(id)
-    }
+    if (this.state.expandIds.includes(id)) return
+    this.setState(({ expandIds }) => ({ expandIds: [...expandIds, id] }))
   }
 
   removeExpandNode = (id) => {
-    const index = this.state.expandIds.indexOf(id)
-    if (index === -1) return
-    this.state.expandIds.splice(index, 1)
+    if (!this.state.expandIds.includes(id)) return
+    this.setState(({ expandIds }) => ({ expandIds: expandIds.filter(item => item !== id) }))
   }
 
   sortChilds = (childs) => {
@@ -140,8 +140,8 @@ export default class Tree extends React.Component {
     deleteKeys.forEach(key => {
       const node = this.getNode(key)
       if (!node) return
+      if (this.props.onDelete(node) === false) return
       this.deleteNode(key)
-      this.props.onDelete(node)
     })
     this.setState({ selectedKey: '', selectedKeys: [] })
     this.props.onSelect(null)
@@ -174,6 +174,7 @@ export default class Tree extends React.Component {
       return
     }
     const isCreate = node.name === ''
+    const previousName = node.name
     node.name = value
     // 排序
     let newKey = ''
@@ -192,14 +193,27 @@ export default class Tree extends React.Component {
       newKey = '' + this.props.groupTree.indexOf(node)
     }
     // 执行更新
+    let persisted = true
     if (isCreate) {
       if (parentNode) {
-        this.props.onCreate(node, parentNode)
+        persisted = this.props.onCreate(node, parentNode)
       } else {
-        this.props.onCreate(node, null)
+        persisted = this.props.onCreate(node, null)
       }
     } else {
-      this.props.onUpdate(node)
+      persisted = this.props.onUpdate(node)
+    }
+    if (persisted === false) {
+      node.name = previousName
+      if (isCreate) {
+        this.deleteNode(newKey)
+      } else if (parentNode) {
+        parentNode.childs = this.sortChilds(parentNode.childs)
+      } else {
+        this.sortChilds(this.props.groupTree)
+      }
+      this.setState({ inputKey: '' })
+      return
     }
     this.setState({ inputKey: '' })
     this.select(newKey)
@@ -208,14 +222,14 @@ export default class Tree extends React.Component {
   expand = (id, key) => {
     const index = this.state.expandIds.indexOf(id)
     if (index === -1) {
-      this.state.expandIds.push(id)
-      this.setState({ expandIds: this.state.expandIds })
+      this.setState(({ expandIds }) => ({ expandIds: [...expandIds, id] }))
     } else {
-      this.state.expandIds.splice(index, 1)
+      const expandIds = this.state.expandIds.filter(item => item !== id)
       if (this.state.selectedKey !== key && this.state.selectedKey.indexOf(key) === 0) {
+        this.setState({ expandIds })
         this.select(key, false)
       } else {
-        this.setState({ expandIds: this.state.expandIds })
+        this.setState({ expandIds })
       }
     }
   }
@@ -286,12 +300,24 @@ export default class Tree extends React.Component {
     const targetNode = targetKey ? this.getNode(targetKey) : null
     if (targetKey && !targetNode) return
 
+    const originalParents = normalizedKeys.map(key => {
+      const parentKey = key.substr(0, key.lastIndexOf('-'))
+      return parentKey ? this.getNode(parentKey) : null
+    })
+    const persistedNodes = []
+    for (let i = 0; i < movingNodes.length; i++) {
+      if (this.props.onMove(movingNodes[i], targetNode) === false) {
+        persistedNodes.forEach((node, index) => this.props.onMove(node, originalParents[index]))
+        return
+      }
+      persistedNodes.push(movingNodes[i])
+    }
+
     normalizedKeys.forEach(key => this.deleteNode(key))
     if (targetNode) {
       if (!targetNode.childs) targetNode.childs = []
       movingNodes.forEach(node => {
         targetNode.childs.push(node)
-        this.props.onMove(node, targetNode)
       })
       targetNode.childs = this.sortChilds(targetNode.childs)
       this.addExpandNode(targetNode._id)
@@ -301,7 +327,6 @@ export default class Tree extends React.Component {
 
     movingNodes.forEach(node => {
       this.props.groupTree.push(node)
-      this.props.onMove(node, null)
     })
     const cloneRoot = [...this.props.groupTree]
     while (this.props.groupTree.length) {
@@ -333,6 +358,7 @@ export default class Tree extends React.Component {
     let parentTargetNodes = null
     if (targetKey) {
       targetNode = this.getNode(targetKey)
+      if (this.props.onMove(sourceNode, targetNode) === false) return
       if (targetNode.childs) {
         if (!targetNode.childs.includes(sourceNode)) {
           targetNode.childs.push(sourceNode)
@@ -342,7 +368,6 @@ export default class Tree extends React.Component {
         targetNode.childs = [sourceNode]
       }
       this.addExpandNode(targetNode._id)
-      this.props.onMove(sourceNode, targetNode)
       if (targetKey.includes('-')) {
         parentTargetNodes = []
         const targetKeyArray = targetKey.split('-')
@@ -356,6 +381,7 @@ export default class Tree extends React.Component {
         parentTargetNodes.push(targetNode)
       }
     } else {
+      if (this.props.onMove(sourceNode, null) === false) return
       if (!this.props.groupTree.includes(sourceNode)) {
         this.props.groupTree.push(sourceNode)
       }
@@ -364,7 +390,6 @@ export default class Tree extends React.Component {
         this.props.groupTree.pop()
       }
       this.sortChilds(cloneRoot).forEach(ele => this.props.groupTree.push(ele))
-      this.props.onMove(sourceNode, null)
     }
     parentSourceNodeChilds.splice(sourceIndex, 1)
     if (parentSourceNode && parentSourceNodeChilds.length === 0) {
@@ -392,10 +417,16 @@ export default class Tree extends React.Component {
   // 帐号追加
   append = (account, targetKey) => {
     const targetGroup = this.getNode(targetKey)
-    if (Array.isArray(account)) {
-      account.forEach(item => this.props.onAppend(item, targetGroup._id))
-    } else {
-      this.props.onAppend(account, targetGroup._id)
+    if (!targetGroup) return
+    const accounts = Array.isArray(account) ? account : [account]
+    const originalGroupIds = accounts.map(item => item.groupId)
+    const movedAccounts = []
+    for (let i = 0; i < accounts.length; i++) {
+      if (this.props.onAppend(accounts[i], targetGroup._id) === false) {
+        movedAccounts.forEach((item, index) => this.props.onAppend(item, originalGroupIds[index]))
+        return
+      }
+      movedAccounts.push(accounts[i])
     }
     this.select(targetKey)
   }

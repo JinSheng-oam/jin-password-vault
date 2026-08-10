@@ -74,6 +74,7 @@ export default class Setting extends React.Component {
           </div>
           <div>
             <Button onClick={this.handleOkClick} disabled={!password || !confirmPassword || score < 2 || confirmPasswordVerifyFail} block type='primary' size='large'>确认</Button>
+            {this.props.errorMessage && <div className='setting-field-help setting-field-error'>{this.props.errorMessage}</div>}
             <div className='setting-remark'>开门密码用于验证进入及加密数据，忘记开门密码无法找回</div>
           </div>
         </div>

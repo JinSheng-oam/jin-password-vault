@@ -11,6 +11,9 @@ class MockDb {
     this.docs = new Map()
     this.revision = 0
     this.failNextBulk = false
+    this.failPutPrefix = ''
+    this.failRemoveAt = 0
+    this.removeCalls = 0
   }
 
   get (id) {
@@ -25,6 +28,10 @@ class MockDb {
 
   put (input) {
     const doc = clone(input)
+    if (this.failPutPrefix && doc._id.startsWith(this.failPutPrefix)) {
+      this.failPutPrefix = ''
+      return { error: true, name: 'write_failed', message: 'simulated put failure' }
+    }
     const current = this.docs.get(doc._id)
     if (current && doc._rev !== current._rev) return { error: true, name: 'conflict', message: 'revision conflict' }
     if (!current && doc._rev) return { error: true, name: 'conflict', message: 'unknown revision' }
@@ -35,6 +42,11 @@ class MockDb {
   }
 
   remove (input) {
+    this.removeCalls++
+    if (this.failRemoveAt && this.removeCalls === this.failRemoveAt) {
+      this.failRemoveAt = 0
+      return { error: true, name: 'remove_failed', message: 'simulated remove failure' }
+    }
     const current = this.docs.get(input._id)
     if (!current || current._rev !== input._rev) return { error: true, name: 'conflict', message: 'revision conflict' }
     this.docs.delete(input._id)
@@ -82,7 +94,16 @@ test('password manager critical data paths', async (t) => {
   const services = global.window.services
 
   await t.test('uses randomized authenticated encryption and migrates legacy data', () => {
-    assert.equal(services.setBcryptPass('old-passphrase'), true)
+    db.failPutPrefix = 'account/'
+    assert.throws(() => services.initializeVault('broken-passphrase'), /已自动清理/)
+    assert.equal(db.get('bcryptpass'), null)
+    assert.equal(db.get('system/crypto-config'), null)
+    assert.equal(db.allDocs('group/').length, 0)
+    assert.equal(db.allDocs('account/').length, 0)
+
+    const initialized = services.initializeVault('old-passphrase')
+    assert.ok(db.get(initialized.groupId))
+    assert.ok(db.get(initialized.accountId))
     const keyIV = services.verifyPassword('old-passphrase')
     assert.ok(keyIV.keyV2)
     const first = services.encryptValue(keyIV, 'same-value')
@@ -98,6 +119,11 @@ test('password manager critical data paths', async (t) => {
     assert.equal(services.decryptValue(keyIV, legacyTitle), '旧版标题')
     assert.equal(services.migrateLegacyEncryption(keyIV).migrated, 1)
     assert.match(db.get('account/test').title, /^v2:/)
+
+    const firstId = services.createDocumentId('account')
+    const secondId = services.createDocumentId('account')
+    assert.match(firstId, /^account\/\d+-[a-f0-9]{16}$/)
+    assert.notEqual(firstId, secondId)
   })
 
   await t.test('changes the master password and rolls back failed writes', () => {
@@ -206,6 +232,7 @@ test('password manager critical data paths', async (t) => {
     try {
       const preview = await services.previewWebdavBackup({ url })
       assert.ok(preview.previewToken)
+      await assert.rejects(services.restoreFromWebdav({ url }), /请先预览/)
       await services.restoreFromWebdav({ url, previewToken: preview.previewToken })
       assert.equal(db.get('group/test').name, '云端分组')
 
@@ -222,5 +249,14 @@ test('password manager critical data paths', async (t) => {
     } finally {
       await new Promise(resolve => server.close(resolve))
     }
+  })
+
+  await t.test('rolls back a partially failed destructive clear', () => {
+    const before = db.allDocs().map(doc => doc._id).sort()
+    db.removeCalls = 0
+    db.failRemoveAt = 3
+    assert.throws(() => services.clearAllPasswordData(), /已自动恢复/)
+    assert.deepEqual(db.allDocs().map(doc => doc._id).sort(), before)
+    assert.ok(db.get('bcryptpass'))
   })
 })
