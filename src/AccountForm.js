@@ -126,6 +126,8 @@ export default class AccountForm extends React.Component {
         delete doc[field]
       }
     })
+    // 记录修改时间，供帐号列表按修改时间排序
+    doc.updateAt = Date.now()
     this.pendingFieldValues = null
     this.pendingDoc = null
     this.pendingKeyIV = null

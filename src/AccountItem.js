@@ -4,6 +4,10 @@ import { LoginOutlined } from '@ant-design/icons'
 import { DragSource, DropTarget } from 'react-dnd'
 
 const boxSource = {
+  canDrag (props) {
+    // 自动排序时禁止拖动，避免显示顺序和手动顺序不一致
+    return props.sortable !== false
+  },
   beginDrag (props, monitor, component) {
     const dragIndexes = props.selectedIndexes && props.selectedIndexes.includes(props.index) ? props.selectedIndexes : [props.index]
     const dragAccounts = dragIndexes

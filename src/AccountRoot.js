@@ -4,6 +4,7 @@ import { DropTarget } from 'react-dnd'
 
 const boxTarget = {
   canDrop (props, monitor) {
+    if (props.sortable === false) return false
     const source = monitor.getItem()
     if (source.indexes && source.indexes.every(index => index >= props.index - source.indexes.length)) return false
     if (!source.indexes && source.index === props.index - 1) return false

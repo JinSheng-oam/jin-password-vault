@@ -2,8 +2,9 @@ import React from 'react'
 import AccountItem from './AccountItem'
 import AccountRoot from './AccountRoot'
 import AccountForm from './AccountForm'
-import { Button, Modal, Tooltip } from 'antd'
-import { DeleteOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons'
+import { Button, Dropdown, Modal, Tooltip } from 'antd'
+import { DeleteOutlined, PlusOutlined, SettingOutlined, SortAscendingOutlined, SortDescendingOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { getSortLabel, normalizeSortMode, normalizeSortOrder, readSortPreference, saveSortPreference, sortAccounts, SORT_MODE_LABELS } from './accountSort'
 
 export default class AccountArea extends React.Component {
   isMacOs = window.utools.isMacOs()
@@ -11,7 +12,9 @@ export default class AccountArea extends React.Component {
   state = {
     selectedIndex: 0,
     selectedIndexes: [0],
-    showDeleteConfirm: false
+    showDeleteConfirm: false,
+    sortMode: 'manual',
+    sortOrder: 'asc'
   }
 
   keydownAction = (e) => {
@@ -42,6 +45,10 @@ export default class AccountArea extends React.Component {
   }
 
   componentDidMount () {
+    const sortPreference = readSortPreference()
+    if (sortPreference.mode !== this.state.sortMode || sortPreference.order !== this.state.sortOrder) {
+      this.setState(sortPreference)
+    }
     let selectedIndex = window.localStorage.getItem('accountContent.selectedIndex')
     if (selectedIndex) {
       selectedIndex = parseInt(selectedIndex, 10)
@@ -67,8 +74,11 @@ export default class AccountArea extends React.Component {
         this.setState({ selectedIndex: 0, selectedIndexes: [] })
         return
       }
-      if (this.props.data === nextProps.data && (Date.now() - nextProps.data[nextProps.data.length - 1].createAt < 100)) {
-        this.setState({ selectedIndex: nextProps.data.length - 1, selectedIndexes: [nextProps.data.length - 1] })
+      const lastAccount = nextProps.data[nextProps.data.length - 1]
+      if (this.props.data === nextProps.data && lastAccount && (Date.now() - lastAccount.createAt < 100)) {
+        const nextList = this.getAccountList(nextProps)
+        const index = Math.max(0, nextList.indexOf(lastAccount))
+        this.setState({ selectedIndex: index, selectedIndexes: [index] })
         return
       }
       this.setState({ selectedIndex: 0, selectedIndexes: [0] })
@@ -103,6 +113,70 @@ export default class AccountArea extends React.Component {
     }, 50)
   }
 
+  getAccountList = (props = this.props, state = this.state) => {
+    const accounts = (props && props.data) || []
+    return sortAccounts(accounts, state.sortMode, state.sortOrder, props && props.decryptAccountDic)
+  }
+
+  buildSortMenu = () => {
+    const { sortMode, sortOrder } = this.state
+    const manual = sortMode === 'manual'
+    return {
+      selectable: true,
+      selectedKeys: manual ? [sortMode] : [sortMode, sortOrder],
+      onClick: this.handleSortMenuClick,
+      items: [
+        {
+          type: 'group',
+          label: '排序方式',
+          children: [
+            { key: 'manual', label: SORT_MODE_LABELS.manual + '（拖动）' },
+            { key: 'title', label: SORT_MODE_LABELS.title },
+            { key: 'username', label: SORT_MODE_LABELS.username },
+            { key: 'created', label: SORT_MODE_LABELS.created },
+            { key: 'updated', label: SORT_MODE_LABELS.updated }
+          ]
+        },
+        { type: 'divider' },
+        {
+          type: 'group',
+          label: '排序方向',
+          children: [
+            { key: 'asc', label: '升序（A → Z / 旧 → 新）', disabled: manual },
+            { key: 'desc', label: '降序（Z → A / 新 → 旧）', disabled: manual }
+          ]
+        }
+      ]
+    }
+  }
+
+  handleSortMenuClick = ({ key }) => {
+    if (key === 'asc' || key === 'desc') {
+      this.handleSortChange(this.state.sortMode, key)
+      return
+    }
+    this.handleSortChange(key, this.state.sortOrder)
+  }
+
+  handleSortChange = (nextMode, nextOrder) => {
+    const sortMode = normalizeSortMode(nextMode)
+    const sortOrder = normalizeSortOrder(nextOrder)
+    if (sortMode === this.state.sortMode && sortOrder === this.state.sortOrder) return
+    const currentList = this.getAccountList()
+    const selectedAccount = currentList[this.state.selectedIndex]
+    const selectedIds = this.state.selectedIndexes.map(index => currentList[index]).filter(Boolean).map(account => account._id)
+    const nextList = this.getAccountList(this.props, { sortMode, sortOrder })
+    const nextIndexes = selectedIds.map(id => nextList.findIndex(account => account._id === id)).filter(index => index !== -1)
+    const nextIndex = selectedAccount ? nextList.findIndex(account => account._id === selectedAccount._id) : -1
+    this.setState({
+      sortMode,
+      sortOrder,
+      selectedIndex: nextIndex === -1 ? 0 : nextIndex,
+      selectedIndexes: nextIndexes.length > 0 ? nextIndexes : (nextList.length > 0 ? [0] : [])
+    })
+    saveSortPreference({ mode: sortMode, order: sortOrder })
+  }
+
   handleCloseDeleteConfirm = () => {
     this.setState({ showDeleteConfirm: false })
   }
@@ -114,7 +188,7 @@ export default class AccountArea extends React.Component {
   }
 
   handleDelete = () => {
-    const data = this.props.data || []
+    const data = this.getAccountList()
     if (data.length === 0) return
     const selectedAccounts = this.state.selectedIndexes
       .slice()
@@ -127,6 +201,7 @@ export default class AccountArea extends React.Component {
   }
 
   handleMoveSort = (fromIndex, toIndex) => {
+    if (this.state.sortMode !== 'manual') return
     const { data, sortedGroup } = this.props
     if (!data || data.length === 0) return
     const fromIndexes = (Array.isArray(fromIndex) ? fromIndex : [fromIndex])
@@ -183,7 +258,7 @@ export default class AccountArea extends React.Component {
 
   render () {
     const { keyIV, data, onUpdate, decryptAccountDic } = this.props
-    const { selectedIndex, selectedIndexes, showDeleteConfirm } = this.state
+    const { selectedIndex, selectedIndexes, showDeleteConfirm, sortMode, sortOrder } = this.state
     if (data === null) {
       return (
         <div className='account-area account-area-empty'>
@@ -191,7 +266,9 @@ export default class AccountArea extends React.Component {
         </div>
       )
     }
-    const accountList = data || []
+    const manualSort = sortMode === 'manual'
+    const accountList = this.getAccountList()
+    const sortLabel = getSortLabel(sortMode, sortOrder)
     const selectedCount = selectedIndexes.filter(index => accountList[index]).length
     const currentAccount = accountList[selectedIndex] || null
     return (
@@ -199,17 +276,30 @@ export default class AccountArea extends React.Component {
         <div className='account-list'>
           <div className='account-list-header'>
             <span>帐号</span>
-            <span>{selectedIndexes.length > 1 ? ('已选 ' + selectedCount + ' / ' + accountList.length) : accountList.length}</span>
+            <span className='account-list-header-right'>
+              <span className='account-list-count'>{selectedIndexes.length > 1 ? ('已选 ' + selectedCount + ' / ' + accountList.length) : accountList.length}</span>
+              <Dropdown trigger={['click']} placement='bottomRight' menu={this.buildSortMenu()}>
+                <Button
+                  tabIndex={-1}
+                  type='text'
+                  size='small'
+                  className={'account-list-sort' + (manualSort ? '' : ' account-list-sort-active')}
+                  title={'排序方式：' + sortLabel}
+                  aria-label={'排序方式：' + sortLabel}
+                  icon={manualSort ? <UnorderedListOutlined /> : (sortOrder === 'desc' ? <SortDescendingOutlined /> : <SortAscendingOutlined />)}
+                />
+              </Dropdown>
+            </span>
           </div>
           <div className='account-list-body'>
             {
               accountList.length > 0
                 ? (
-                  <AccountRoot onMove={this.handleMoveSort} index={accountList.length}>
+                  <AccountRoot onMove={this.handleMoveSort} index={accountList.length} sortable={manualSort}>
                   {
                     accountList.map((a, i) => (
                       <div key={a._id} onClick={(e) => this.handleSelect(i, e)}>
-                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} data={decryptAccountDic[a._id]} />
+                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} sortable={manualSort} data={decryptAccountDic[a._id]} />
                       </div>))
                   }
                   </AccountRoot>)
