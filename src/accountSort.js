@@ -1,4 +1,6 @@
 // 帐号列表排序：手动顺序由拖动维护，其余模式只影响显示顺序，不写回数据库
+import { createSortPreference, normalizeSortOrder } from './sortPreference'
+
 export const SORT_MODES = ['manual', 'title', 'username', 'created', 'updated']
 
 export const SORT_MODE_LABELS = {
@@ -14,38 +16,17 @@ export const SORT_STORAGE_KEYS = {
   order: 'accountList.sortOrder'
 }
 
-export function normalizeSortMode (mode) {
-  return SORT_MODES.includes(mode) ? mode : 'manual'
-}
+const preference = createSortPreference({
+  modes: SORT_MODES,
+  fallbackMode: 'manual',
+  modeKey: SORT_STORAGE_KEYS.mode,
+  orderKey: SORT_STORAGE_KEYS.order
+})
 
-export function normalizeSortOrder (order) {
-  return order === 'desc' ? 'desc' : 'asc'
-}
-
-export function readSortPreference (storage) {
-  const target = storage || (typeof window !== 'undefined' ? window.localStorage : null)
-  if (!target) return { mode: 'manual', order: 'asc' }
-  try {
-    return {
-      mode: normalizeSortMode(target.getItem(SORT_STORAGE_KEYS.mode)),
-      order: normalizeSortOrder(target.getItem(SORT_STORAGE_KEYS.order))
-    }
-  } catch (error) {
-    return { mode: 'manual', order: 'asc' }
-  }
-}
-
-export function saveSortPreference ({ mode, order }, storage) {
-  const target = storage || (typeof window !== 'undefined' ? window.localStorage : null)
-  if (!target) return false
-  try {
-    target.setItem(SORT_STORAGE_KEYS.mode, normalizeSortMode(mode))
-    target.setItem(SORT_STORAGE_KEYS.order, normalizeSortOrder(order))
-    return true
-  } catch (error) {
-    return false
-  }
-}
+export const normalizeSortMode = mode => preference.normalizeMode(mode)
+export const readSortPreference = storage => preference.read(storage)
+export const saveSortPreference = (value, storage) => preference.save(value, storage)
+export { normalizeSortOrder }
 
 export function getSortLabel (mode, order) {
   const normalizedMode = normalizeSortMode(mode)
