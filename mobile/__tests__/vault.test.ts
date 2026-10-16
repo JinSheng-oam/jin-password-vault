@@ -1,0 +1,252 @@
+// The controller tests exercise lifecycle and concurrent I/O with a native boundary mock.
+// Actual JVM cipher/scrypt/TOTP compatibility is covered by VaultCryptoTest.
+jest.mock('react-native', () => {
+  const crypto = require('crypto');
+  const Buffer = require('buffer').Buffer;
+  const core = require('../../public/mobile-sync-core');
+  const fixture = require('../android/app/src/test/resources/desktop-vault.json');
+  const state = {local: null as string | null, remote: fixture.envelope, etag: '"1"', connection: {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional' as 'conditional' | 'lock'}, lockToken: null as string | null, paused: null as null | (() => Promise<void>), key: false, failSave: false};
+  let pendingConfig: any = null;
+  let staged: {config: any; envelope: string} | null = null;
+  const probes = new Map<string, {body: string; etag: string}>();
+  let probeRevision = 0;
+  const commit = () => { if (pendingConfig) { state.connection = pendingConfig; pendingConfig = null; staged = null; } };
+  const key = Buffer.from(fixture.keyHex, 'hex');
+  const decrypt = (envelope: any) => {
+    if (!state.key) { throw new Error('locked'); }
+    const cipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'hex'));
+    cipher.setAAD(Buffer.from(core.stable(core.envelopeHeader(envelope)))); cipher.setAuthTag(Buffer.from(envelope.tag, 'hex'));
+    return Buffer.concat([cipher.update(Buffer.from(envelope.ciphertext, 'hex')), cipher.final()]).toString();
+  };
+  const encrypt = (text: string) => {
+    if (!state.key) { throw new Error('locked'); }
+    const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const header = core.envelopeHeader(fixture.envelope); cipher.setAAD(Buffer.from(core.stable(header)));
+    const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
+    return {...header, iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), ciphertext: encrypted.toString('hex')};
+  };
+  const transform = (doc: any, encode: boolean) => {
+    if (!state.key) { throw new Error('locked'); }
+    const field = (value: string) => {
+      if (!value) { return ''; }
+      if (encode) { const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv('aes-256-gcm', key, iv); const encrypted = Buffer.concat([cipher.update(value), cipher.final()]); return 'v2:' + iv.toString('hex') + ':' + cipher.getAuthTag().toString('hex') + ':' + encrypted.toString('hex'); }
+      const parts = value.split(':'); const cipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(parts[1], 'hex')); cipher.setAuthTag(Buffer.from(parts[2], 'hex')); return Buffer.concat([cipher.update(Buffer.from(parts[3], 'hex')), cipher.final()]).toString();
+    };
+    core.FIELDS.forEach((name: string) => { if (doc[name]) { doc[name] = field(doc[name]); } });
+    if (doc.passwordHistory) { doc.passwordHistory = doc.passwordHistory.map((entry: any) => ({...entry, value: field(entry.value)})); }
+    return JSON.stringify(doc);
+  };
+  return {NativeModules: {VaultNative: {
+    __test: state, __encrypt: encrypt, __decrypt: decrypt,
+    configure: async (text: string) => { pendingConfig = JSON.parse(text); }, cancelConnection: async () => { pendingConfig = null; staged = null; }, commitConnection: async () => { commit(); },
+    stageConnection: async (envelope: string) => { staged = {config: {...pendingConfig}, envelope}; },
+    resumeConnection: async () => { if (!staged) { return null; } pendingConfig = {...staged.config}; return staged.envelope; },
+    getConnection: async () => { const config = {...(pendingConfig || state.connection)}; delete config.password; return JSON.stringify(config); }, readLocal: async () => state.local,
+    unlock: async (envelope: string, password: string) => { if (password !== fixture.password) { throw new Error('wrong password'); } state.key = true; return decrypt(JSON.parse(envelope)); },
+    lock: async () => { state.key = false; pendingConfig = null; }, touch: async () => {}, randomId: async () => crypto.randomBytes(16).toString('hex'),
+    saveLocal: async (text: string) => { if (state.failSave) { state.failSave = false; throw new Error('disk full'); } state.local = JSON.stringify(encrypt(text)); commit(); },
+    encryptEnvelope: async (text: string) => JSON.stringify(encrypt(text)), decryptEnvelope: async (text: string) => decrypt(JSON.parse(text)),
+    decryptFields: async (text: string) => transform(JSON.parse(text), false), encryptFields: async (text: string) => transform(JSON.parse(text), true), totp: async () => '{"code":"123456"}',
+    request: async (method: string, _url: string, headersJson: string, body: string) => {
+      const headers = JSON.parse(headersJson);
+      if (_url.includes('/probe-')) {
+        const current = probes.get(_url);
+        if (method === 'GET') { return JSON.stringify({status: current ? 200 : 404, headers: {etag: current?.etag}, body: current?.body || ''}); }
+        if (method === 'DELETE') { probes.delete(_url); return JSON.stringify({status: 204, headers: {}, body: ''}); }
+        if (method === 'PUT') {
+          if ((headers['If-None-Match'] === '*' && current) || (headers['If-Match'] && headers['If-Match'] !== current?.etag)) { return JSON.stringify({status: 412, headers: {}, body: ''}); }
+          probes.set(_url, {body, etag: '"' + (++probeRevision) + '"'}); return JSON.stringify({status: 201, headers: {}, body: ''});
+        }
+      }
+      if (method === 'LOCK') { if (state.lockToken) { return JSON.stringify({status: 423, headers: {}, body: ''}); } state.lockToken = '<urn:uuid:mock-lock>'; return JSON.stringify({status: 200, headers: {'lock-token': state.lockToken}, body: ''}); }
+      if (method === 'UNLOCK') { state.lockToken = null; return JSON.stringify({status: 204, headers: {}, body: ''}); }
+      if (method === 'GET') { if (state.paused) { const pause = state.paused; state.paused = null; await pause(); } return JSON.stringify({status: 200, headers: {etag: state.etag}, body: JSON.stringify(state.remote)}); }
+      if (method === 'PUT') { if (state.connection.writeMode === 'lock' ? (!state.lockToken || headers.If !== '(' + state.lockToken + ')') : headers['If-Match'] !== state.etag) { return JSON.stringify({status: 412, headers: {}, body: ''}); } state.remote = JSON.parse(body); state.etag = '"' + (Number(state.etag.replace(/"/g, '')) + 1) + '"'; return JSON.stringify({status: 204, headers: {etag: state.etag}, body: ''}); }
+      return JSON.stringify({status: 201, headers: {}, body: ''});
+    },
+  }}};
+});
+
+import {core, native, vault} from '../src/vault';
+import {NativeModules} from 'react-native';
+const fixture = require('../android/app/src/test/resources/desktop-vault.json');
+const bridge = NativeModules.VaultNative;
+const setup = async () => {
+  await vault.lock();
+  bridge.__test.key = true;
+  bridge.__test.remote = fixture.envelope; bridge.__test.etag = '"1"';
+  bridge.__test.local = JSON.stringify(bridge.__encrypt(JSON.stringify({state: fixture.state, deviceId: 'android-test-1234', pending: 0, lastSuccess: 0})));
+  bridge.__test.key = false;
+  await vault.unlock(fixture.password);
+};
+beforeEach(async () => { jest.useFakeTimers(); await native.cancelConnection(); bridge.__test.connection = {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional'}; bridge.__test.lockToken = null; });
+afterEach(async () => { await vault.lock(); jest.clearAllTimers(); jest.useRealTimers(); });
+
+test('offline unlock, edit and restart retain encrypted pending changes and password history', async () => {
+  await setup();
+  const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  const plain = await vault.decrypt(original);
+  await vault.saveAccount({...plain, password: 'new-password', _base: core.stable(original)});
+  expect(vault.view().pending).toBe(1);
+  expect(bridge.__test.local).not.toContain('new-password');
+  await vault.lock(); expect(vault.view().docs).toHaveLength(0);
+  await vault.unlock(fixture.password);
+  const stored = vault.view().docs.find(doc => doc._id === original._id)!;
+  const decrypted = await vault.decrypt(stored);
+  expect(decrypted.password).toBe('new-password');
+  expect(decrypted.passwordHistory?.at(-1)?.value).toBe(plain.password);
+  expect(vault.view().pending).toBe(1);
+});
+test('lock compatibility survives unlock and preserves pending edits while another client holds the lock', async () => {
+  await setup();
+  bridge.__test.connection.writeMode = 'lock';
+  await vault.lock(); await vault.unlock(fixture.password);
+  expect(vault.view().warning).toContain('不支持条件写入');
+  const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  const plain = await vault.decrypt(original);
+  await vault.saveAccount({...plain, username: 'lock-compatible-mobile', _base: core.stable(original)});
+  bridge.__test.lockToken = '<urn:uuid:other-client>';
+  await expect(vault.sync()).rejects.toThrow('其他设备正在修改密码库');
+  expect(vault.view().pending).toBe(1);
+  bridge.__test.lockToken = null;
+  await vault.sync();
+  expect(vault.view().pending).toBe(0);
+  expect(bridge.__test.lockToken).toBeNull();
+  await vault.lock(); await vault.unlock(fixture.password);
+  expect(vault.view().warning).toContain('不支持条件写入');
+});
+
+test('a validated first connection resumes after wrong password and restart without reentering WebDAV settings', async () => {
+  await vault.lock(); bridge.__test.local = null; bridge.__test.remote = fixture.envelope;
+  await vault.connect({url: 'https://new.example.invalid/dav/', username: 'new-user', password: 'fictional-webdav-password', allowHttp: false});
+  expect(await native.getConnection()).not.toContain('fictional-webdav-password');
+  await expect(vault.unlock('wrong')).rejects.toThrow('wrong password');
+  await vault.lock();
+  expect(await vault.resumeConnection()).toBe(true);
+  expect(JSON.parse((await native.getConnection())!).url).toBe('https://new.example.invalid/dav/');
+  await vault.unlock(fixture.password);
+  expect(vault.view().unlocked).toBe(true);
+  expect(await native.resumeConnection()).toBeNull();
+  await vault.lock(); await vault.unlock(fixture.password);
+  expect(vault.view().unlocked).toBe(true);
+});
+
+test('canceling a staged replacement retains the original local vault and active connection', async () => {
+  await setup(); const original = bridge.__test.local;
+  await vault.connect({url: 'https://replacement.example.invalid/dav/', username: 'replacement', password: 'fictional-password', allowHttp: false});
+  await vault.cancelConnection();
+  expect(await vault.resumeConnection()).toBe(false);
+  expect(bridge.__test.local).toBe(original);
+  expect(JSON.parse((await native.getConnection())!).url).toBe('https://nas.example.invalid/dav/');
+  await vault.unlock(fixture.password);
+  expect(vault.view().unlocked).toBe(true);
+});
+
+test('a failed local transaction leaves the visible vault and pending count unchanged', async () => {
+  await setup(); const before = core.stable(vault.view().docs);
+  bridge.__test.failSave = true;
+  await expect(vault.saveGroup({_id: 'group/new', name: '新分组', parentId: ''})).rejects.toThrow('disk full');
+  expect(core.stable(vault.view().docs)).toBe(before); expect(vault.view().pending).toBe(0);
+});
+test('remote edits merge and stale open editors cannot overwrite them', async () => {
+  await setup(); const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  const plain = await vault.decrypt(original);
+  const changed = JSON.parse(await native.encryptFields(JSON.stringify({...plain, username: 'remote-user'})));
+  bridge.__test.remote = bridge.__encrypt(JSON.stringify(core.write(fixture.state, 'desktop-test-5678', original._id, changed)));
+  await vault.sync();
+  await expect(vault.saveAccount({...plain, username: 'stale-user', _base: core.stable(original)})).rejects.toThrow('同步更新');
+  expect((await vault.decrypt(vault.view().docs.find(doc => doc._id === original._id)!)).username).toBe('remote-user');
+});
+test('offline same-record changes become a conflict and retaining both creates a second account', async () => {
+  await setup(); const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  const plain = await vault.decrypt(original);
+  await vault.saveAccount({...plain, username: 'mobile-user', _base: core.stable(original)});
+  const changed = JSON.parse(await native.encryptFields(JSON.stringify({...plain, username: 'desktop-user'})));
+  bridge.__test.remote = bridge.__encrypt(JSON.stringify(core.write(fixture.state, 'desktop-test-5678', original._id, changed)));
+  await vault.sync(); expect(vault.view().conflicts).toHaveLength(1);
+  await vault.resolve(vault.view().conflicts[0], 0, 1);
+  await vault.sync(); expect(vault.view().conflicts).toHaveLength(0); expect(vault.view().docs.filter(d => d._id.startsWith('account/'))).toHaveLength(2);
+});
+test('lock during pending network I/O prevents both remote application and upload', async () => {
+  await setup(); const etag = bridge.__test.etag;
+  let entered!: () => void; let release!: () => void;
+  const ready = new Promise<void>(resolve => { entered = resolve; });
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  bridge.__test.paused = async () => { entered(); await paused; };
+  const syncing = vault.sync(); await ready; await vault.lock(); release();
+  await expect(syncing).rejects.toThrow('锁定'); expect(vault.view().unlocked).toBe(false); expect(vault.view().docs).toHaveLength(0); expect(bridge.__test.etag).toBe(etag);
+});
+test('wrong password leaves the controller locked and failed deletes cannot remove nonempty groups', async () => {
+  await setup(); await vault.lock(); await expect(vault.unlock('wrong')).rejects.toThrow('wrong password'); expect(vault.view().unlocked).toBe(false);
+  await vault.unlock(fixture.password); const group = vault.view().docs.find(d => d._id === 'group/fixture')!;
+  await expect(vault.remove(group)).rejects.toThrow('子分组'); expect(vault.view().docs).toHaveLength(2);
+});
+
+test('summary cache coalesces native calls, reflects metadata and is discarded on lock', async () => {
+  await setup();
+  const doc = vault.view().docs.find(d => d._id === 'account/fixture')!;
+  const spy = jest.spyOn(native, 'decryptFields');
+  await Promise.all([vault.summary(doc), vault.summary(doc)]);
+  expect(spy).toHaveBeenCalledTimes(1);
+  const favorite = await vault.summary({...doc, favorite: true});
+  expect(favorite.favorite).toBe(true);
+  expect(spy).toHaveBeenCalledTimes(1);
+  await vault.lock();
+  await expect(vault.summary(doc)).rejects.toThrow('锁定');
+  await vault.unlock(fixture.password);
+  await vault.summary(doc);
+  expect(spy).toHaveBeenCalledTimes(2);
+  spy.mockRestore();
+});
+
+test('changed encrypted summaries are refreshed and pairing cannot connect a different generation', async () => {
+  await setup();
+  const doc = vault.view().docs.find(d => d._id === 'account/fixture')!;
+  await vault.summary(doc);
+  const changed = JSON.parse(await native.encryptFields(JSON.stringify({_id: doc._id, title: 'changed', username: '', link: ''})));
+  expect((await vault.summary({...doc, ...changed})).title).toBe('changed');
+  await expect(vault.connect(bridge.__test.connection, {vaultId: fixture.state.vaultId, epoch: 'different-generation'})).rejects.toThrow('重新生成配对码');
+  expect(await vault.resumeConnection()).toBe(false);
+});
+
+test('a new desktop generation stops automatic retries and preserves the local vault', async () => {
+  await setup();
+  const before = core.stable(vault.view().docs);
+  const spy = jest.spyOn(native, 'decryptEnvelope').mockRejectedValue(Object.assign(new Error('请重新连接'), {code: 'SYNC_GENERATION_CHANGED'}));
+  await expect(vault.sync()).rejects.toThrow('重新连接');
+  expect(vault.view().reconnectRequired).toBe(true);
+  expect(core.stable(vault.view().docs)).toBe(before);
+  await vault.sync();
+  expect(spy).toHaveBeenCalledTimes(1);
+  await vault.lock();
+  expect(vault.view().reconnectRequired).toBe(false);
+  spy.mockRestore();
+});
+
+test('decryptAllAccounts returns all decrypted account documents in vault', async () => {
+  await setup();
+  const accounts = await vault.decryptAllAccounts();
+  expect(accounts.length).toBeGreaterThan(0);
+  const fixtureAcc = accounts.find(a => a._id === 'account/fixture');
+  expect(fixtureAcc).toBeDefined();
+  expect(fixtureAcc?.password).toBeDefined();
+});
+
+test('exportEncryptedBackup and importEncryptedBackup correctly backup and restore vault', async () => {
+  await setup();
+  const backupJson = await vault.exportEncryptedBackup();
+  const parsed = JSON.parse(backupJson);
+  expect(parsed.type).toBe('utpm-encrypted-backup');
+  expect(parsed.vaultId).toBe(fixture.state.vaultId);
+  expect(parsed.envelope).toBeDefined();
+
+  // Test wrong password rejection
+  await expect(vault.importEncryptedBackup(backupJson, 'wrong-password')).rejects.toThrow('wrong password');
+
+  // Test successful restore
+  const count = await vault.importEncryptedBackup(backupJson, fixture.password);
+  expect(count).toBeGreaterThan(0);
+  expect(vault.view().unlocked).toBe(true);
+  expect(vault.view().docs.some(d => d._id === 'account/fixture')).toBe(true);
+});
+

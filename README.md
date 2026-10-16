@@ -4,6 +4,10 @@
 
 支持 AI 整理导入、Edge / Chrome 密码 CSV 导入、WebDAV 云备份和历史版本恢复。数据默认保存在本机，适合个人使用和离线场景。
 
+仓库同时提供 Android 配套 App 和 Microsoft Edge Manifest V3 扩展。Android App 通过独立同步目录与电脑端共享密码库；安装、构建、WebDAV 兼容模式和真机验收请参阅 [MOBILE_APP.md](MOBILE_APP.md)。Edge 扩展支持独立 WebDAV 双向同步及离线管理，也可通过本机加密桥接访问 uTools 密码库；两种模式均支持网页填充和确认保存登录信息。安装、配对和独立同步请参阅 [EDGE_EXTENSION.md](EDGE_EXTENSION.md)。
+
+仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](WINDOWS_APP.md)。
+
 ## 功能特性
 
 - 分组管理：支持嵌套分组、拖动排序、批量选择和批量移动
@@ -46,7 +50,11 @@ npm run build
 npm run lint
 npm test
 npm run check
+npm run check:edge
+npm run package:edge
 ```
+
+Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](MOBILE_APP.md)。自动化检查通过不代表已经完成 Android 真机、实际 uTools、Edge 或实际 WebDAV 验收。
 
 ## 使用提示
 

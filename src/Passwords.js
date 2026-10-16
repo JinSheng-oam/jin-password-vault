@@ -30,16 +30,15 @@ export default class Passwords extends React.Component {
     }
     this.state = {
       hadKey: Boolean(window.utools.db.get('bcryptpass')),
-      keyIV: getDangerousNoPasswordKeyIV(),
+      keyIV: window.services.getVaultSessionKeyIV() || getDangerousNoPasswordKeyIV(),
       initializationError: ''
     }
   }
 
   handleVerify = (passText, errorCallback) => {
     try {
-      const keyIV = window.services.verifyPassword(passText)
+      const keyIV = window.services.unlockVaultSession(passText)
       if (keyIV) {
-        window.services.migrateLegacyEncryption(keyIV)
         return this.setState({ keyIV })
       }
     } catch (error) {
@@ -50,6 +49,7 @@ export default class Passwords extends React.Component {
 
   handleOut = () => {
     if (this.state.keyIV) {
+      window.services.lockVaultSession()
       this.setState({ keyIV: '' })
       window.utools.removeSubInput()
     }
@@ -57,6 +57,7 @@ export default class Passwords extends React.Component {
 
   handleSetBcryptPass = (passText) => {
     try {
+      window.services.lockVaultSession()
       window.services.initializeVault(passText)
       this.setState({ hadKey: true, keyIV: '', initializationError: '' })
     } catch (error) {
@@ -67,6 +68,7 @@ export default class Passwords extends React.Component {
 
   handleClearData = () => {
     try {
+      window.services.lockVaultSession()
       window.services.clearAllPasswordData()
       clearDangerousNoPassword()
       window.utools.removeSubInput()
@@ -79,6 +81,7 @@ export default class Passwords extends React.Component {
   }
 
   handleRestoreData = () => {
+    window.services.lockVaultSession()
     clearDangerousNoPassword()
     window.utools.removeSubInput()
     this.setState({ hadKey: Boolean(window.utools.db.get('bcryptpass')), keyIV: '' })

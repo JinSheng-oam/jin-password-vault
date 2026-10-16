@@ -1,0 +1,56 @@
+{
+  "manifest_version": 3,
+  "name": "uTools 密码管理器 Edge 助手",
+  "version": "1.2.0",
+  "description": "独立 WebDAV 加密同步或连接本机 uTools 密码库，在 Edge 中安全管理和填充账号。",
+  "icons": {
+    "16": "logo.png",
+    "32": "logo.png",
+    "48": "logo.png",
+    "128": "logo.png"
+  },
+  "action": {
+    "default_title": "uTools 密码助手",
+    "default_popup": "popup.html",
+    "default_icon": "logo.png"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "permissions": [
+    "alarms",
+    "storage",
+    "sidePanel",
+    "tabs",
+    "clipboardWrite",
+    "contextMenus"
+  ],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y" }, "description": "打开密码助手" },
+    "fill-login": { "suggested_key": { "default": "Ctrl+Shift+L" }, "description": "填充或切换网站账号" },
+    "generate-password": { "suggested_key": { "default": "Ctrl+Shift+9" }, "description": "生成并填入新密码" },
+    "lock-vault": { "description": "锁定密码库" }
+  },
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content-script.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

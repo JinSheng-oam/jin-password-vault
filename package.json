@@ -1,6 +1,7 @@
 {
   "name": "utools-password-manager",
-  "version": "2.0.0",
+  "version": "2.0.1",
+  "main": "windows-build/main.cjs",
   "private": true,
   "description": "本地优先的 uTools 密码管理器，支持 AI 智能导入、自动填充与 WebDAV 云备份",
   "license": "MIT",
@@ -14,21 +15,42 @@
   "scripts": {
     "dev": "webpack -w",
     "build": "webpack --mode production",
-    "test": "node --test scripts/smoke-test.js",
-    "lint": "eslint src public/preload.js scripts webpack.config.js",
+    "build:edge": "webpack --config webpack.edge.config.js --mode production",
+    "test:edge": "node --test scripts/edge-bridge.test.js scripts/edge-extension.test.js scripts/edge-standalone.test.js",
+    "test:edge:e2e": "node scripts/edge-e2e.js && node scripts/edge-webdav-e2e.js",
+    "test:ai:ui": "node scripts/ai-vault-ui.js",
+    "test:drag:ui": "node scripts/account-drag-ui.js",
+    "validate:edge": "node scripts/validate-edge-build.js",
+    "check:edge": "npm run lint && npm run test:edge && npm run build:edge && npm run validate:edge && npm run test:edge:e2e",
+    "package:edge": "npm run build:edge && node scripts/package-edge.js",
+    "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/mobile-sync.test.js",
+    "lint": "eslint src edge-extension/src windows public/preload.js public/edge-bridge.js public/codex-models.js public/mobile-sync*.js public/mobile-pairing.js scripts webpack.config.js webpack.edge.config.js webpack.windows.config.js",
     "validate:plugin": "node scripts/validate-build.js",
     "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",
     "audit:prod": "npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org",
     "check": "npm run lint && npm run test && npm run build && npm run validate:plugin",
-    "ci": "npm run check && npm run audit:all"
+    "ci": "npm run check && npm run check:edge && npm run audit:all",
+    "test:sync": "node --test scripts/mobile-sync.test.js",
+    "test:sync:ui": "node scripts/mobile-sync-ui.js",
+    "test:windows": "node --test scripts/windows-vault.test.js",
+    "windows:build": "webpack --config webpack.windows.config.js --mode production",
+    "windows:dev": "node scripts/start-windows-dev.cjs",
+    "windows:start": "npm run windows:build && electron .",
+    "windows:package": "npm run windows:build && electron-builder --win nsis --x64"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
+    "@noble/hashes": "1.8.0",
     "antd": "^5.29.3",
+    "bcryptjs": "3.0.3",
+    "jsqr": "^1.4.0",
     "react": "^17.0.2",
     "react-dnd": "^14.0.4",
     "react-dnd-html5-backend": "^14.0.2",
     "react-dom": "^17.0.2",
+    "react-markdown": "8.0.7",
+    "remark-gfm": "3.0.1",
+    "tldts": "^7.4.10",
     "zxcvbn": "^4.4.2"
   },
   "devDependencies": {
@@ -38,17 +60,52 @@
     "@babel/plugin-transform-class-properties": "^7.29.7",
     "@babel/preset-env": "^7.16.4",
     "@babel/preset-react": "^7.16.0",
+    "@playwright/test": "^1.62.1",
+    "archiver": "^8.0.0",
     "babel-loader": "^8.2.3",
     "copy-webpack-plugin": "^14.0.0",
     "css-loader": "^6.5.1",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
+    "jsdom": "^30.0.1",
     "less": "^4.1.2",
     "less-loader": "^10.2.0",
     "style-loader": "^3.3.1",
     "terser-webpack-plugin": "^5.4.0",
     "utools-api-types": "^2.3.0",
     "webpack": "^5.64.1",
-    "webpack-cli": "^4.9.1"
+    "webpack-cli": "^4.9.1",
+    "electron": "44.7.2",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "com.passwordvault.desktop",
+    "productName": "密码助手",
+    "directories": {
+      "output": "artifacts/windows"
+    },
+    "files": [
+      "windows-build/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "windows/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

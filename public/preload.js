@@ -1,7 +1,15 @@
 const crypto = require('crypto')
 const https = require('https')
 const http = require('http')
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+const { spawn } = require('child_process')
 const bcrypt = require('./bcrypt/bcrypt.js')
+const { createEdgeBridge, EdgeBridgeError } = require('./edge-bridge.js')
+const { createAiVault, createFileStore } = require('./ai-vault.js')
+const { spawnCodex, listCodexModels } = require('./codex-models.js')
+const { createDesktopSync } = require('./mobile-sync.js')
 
 const CRYPTO_CONFIG_ID = 'system/crypto-config'
 const MASTER_PASSWORD_MIGRATION_ID = 'system/master-password-migration'
@@ -9,7 +17,79 @@ const MASTER_PASSWORD_BACKUP_PREFIX = 'system/master-password-backup/'
 const WEBDAV_RESTORE_JOURNAL_ID = 'system/webdav-restore-journal'
 const WEBDAV_RESTORE_BACKUP_PREFIX = 'system/webdav-restore-backup/'
 const ENCRYPTED_ACCOUNT_FIELDS = ['title', 'username', 'password', 'remark', 'link']
+// 换开门密码时需要一起迁移的密文字段；totp 只允许主程序读写
+const ENCRYPTED_ACCOUNT_MIGRATION_FIELDS = [...ENCRYPTED_ACCOUNT_FIELDS, 'totp']
 const AES_GCM_PREFIX = 'v2:'
+const DEFAULT_AUTO_LOCK_MINUTES = 5
+const AUTO_LOCK_MIN_MINUTES = 1
+const AUTO_LOCK_MAX_MINUTES = 240
+const EDGE_UNLOCK_FAILURE_LIMIT = 5
+const EDGE_UNLOCK_COOLDOWN_MS = 30 * 1000
+
+// 诊断日志：只保留结构化的运行事实（阶段、计数、耗时、错误摘要），不记录任何凭据
+const DIAGNOSTIC_LIMIT = 300
+const DIAGNOSTIC_TEXT_LIMIT = 240
+const diagnosticEntries = []
+
+const scrubDiagnosticText = (value) => {
+  let text = String(value === undefined || value === null ? '' : value)
+  // URL 内嵌凭据
+  text = text.replace(/:\/\/[^/@\s]+@/g, '://***@')
+  // key=value 形式的敏感字段
+  text = text.replace(/((?:password|passwd|pwd|secret|token|apikey|api[_-]?key|authorization|bearer)\s*[:=]\s*)([^\s,;"']+)/gi, '$1***')
+  // 长随机串（密钥、密文、token 的常见形态）
+  text = text.replace(/[A-Za-z0-9+/_-]{24,}/g, '***')
+  return text.length > DIAGNOSTIC_TEXT_LIMIT ? (text.slice(0, DIAGNOSTIC_TEXT_LIMIT) + '…') : text
+}
+
+const scrubDiagnosticDetail = (detail) => {
+  if (detail === null || detail === undefined) return undefined
+  if (typeof detail === 'number') return Number.isFinite(detail) ? detail : undefined
+  if (typeof detail === 'boolean') return detail
+  if (typeof detail === 'string') return scrubDiagnosticText(detail)
+  if (Array.isArray(detail)) return detail.slice(0, 20).map(scrubDiagnosticDetail)
+  if (typeof detail === 'object') {
+    const result = {}
+    Object.keys(detail).slice(0, 30).forEach(key => {
+      const normalizedKey = String(key)
+      // 字段名本身像凭据的一律只记长度，避免把值带进日志
+      if (/password|passwd|pwd|secret|token|apikey|api[_-]?key|authorization|value|content/i.test(normalizedKey)) {
+        const raw = detail[key]
+        result[normalizedKey] = typeof raw === 'string' ? '[长度 ' + raw.length + ']' : typeof raw === 'number' ? raw : typeof raw === 'boolean' ? raw : '[已省略]'
+        return
+      }
+      result[normalizedKey] = scrubDiagnosticDetail(detail[key])
+    })
+    return result
+  }
+  return undefined
+}
+
+const pushDiagnostic = (level, scope, message, detail) => {
+  const entry = {
+    at: Date.now(),
+    level: ['info', 'warn', 'error'].includes(level) ? level : 'info',
+    scope: scrubDiagnosticText(scope),
+    message: scrubDiagnosticText(message)
+  }
+  const normalizedDetail = scrubDiagnosticDetail(detail)
+  if (normalizedDetail !== undefined) entry.detail = normalizedDetail
+  diagnosticEntries.push(entry)
+  if (diagnosticEntries.length > DIAGNOSTIC_LIMIT) {
+    diagnosticEntries.splice(0, diagnosticEntries.length - DIAGNOSTIC_LIMIT)
+  }
+  return entry
+}
+
+const describeError = (error) => (error && error.message) ? error.message : String(error || '未知错误')
+
+const getDiagnosticText = () => diagnosticEntries
+  .map(entry => {
+    const time = new Date(entry.at).toLocaleString('zh-CN')
+    const detail = entry.detail === undefined ? '' : (' | ' + JSON.stringify(entry.detail))
+    return '[' + time + '][' + entry.level.toUpperCase() + '][' + entry.scope + '] ' + entry.message + detail
+  })
+  .join('\n')
 
 const createDocumentId = (prefix) => {
   const normalizedPrefix = String(prefix || '').trim()
@@ -44,7 +124,7 @@ const getOrCreateCryptoConfig = () => {
   if (config && config.version === 2 && typeof config.salt === 'string' && config.salt) return config
   if (config) throw new Error('加密配置格式异常，请先恢复备份')
   const salt = crypto.randomBytes(16).toString('hex')
-  const result = assertDbResult(window.utools.db.put({
+  const result = assertDbResult(vaultDb.put({
     _id: CRYPTO_CONFIG_ID,
     version: 2,
     salt,
@@ -309,6 +389,17 @@ const getWebdavDirectoryUrl = (fileUrl) => {
   return url.toString()
 }
 
+const parseBackupTimestampFromFileName = (fileName) => {
+  const match = /^utools-password-manager-backup-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.json$/.exec(String(fileName || ''))
+  if (!match) return 0
+  const date = new Date(
+    Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+    Number(match[4]), Number(match[5]), Number(match[6])
+  )
+  const time = date.getTime()
+  return Number.isFinite(time) ? time : 0
+}
+
 const buildWebdavBackupUrls = (urlText) => {
   const fixedUrl = normalizeWebdavFileUrl(urlText)
   const directoryUrl = getWebdavDirectoryUrl(fixedUrl)
@@ -377,7 +468,7 @@ const isOperationJournal = (doc) => {
     id.startsWith(WEBDAV_RESTORE_BACKUP_PREFIX)
 }
 
-const getVaultDocs = () => window.utools.db.allDocs().filter(doc => !isOperationJournal(doc))
+const getVaultDocs = () => window.utools.db.allDocs().filter(doc => !isOperationJournal(doc) && (doc._id === 'bcryptpass' || doc._id === CRYPTO_CONFIG_ID || doc._id.startsWith('group/') || doc._id.startsWith('account/')))
 
 const exportBackupDocs = () => {
   return {
@@ -395,19 +486,19 @@ const stripRevision = (doc) => {
 }
 
 const removeDocsStrictly = (docs, message) => {
-  docs.forEach(doc => assertDbResult(window.utools.db.remove(doc), message))
+  docs.forEach(doc => assertDbResult(vaultDb.remove(doc), message))
 }
 
 const insertDocsStrictly = (docs, message) => {
   if (docs.length === 0) return []
-  const result = window.utools.db.bulkDocs(docs.map(stripRevision))
+  const result = vaultDb.bulkDocs(docs.map(stripRevision))
   return assertBulkDocsResult(result, docs.length, message)
 }
 
 const createOperationBackups = (prefix, docs, message) => {
   docs.forEach(doc => {
     const backupId = prefix + crypto.createHash('sha256').update(doc._id).digest('hex')
-    assertDbResult(window.utools.db.put({ _id: backupId, originalDoc: doc }), message)
+    assertDbResult(vaultDb.put({ _id: backupId, originalDoc: doc }), message)
   })
 }
 
@@ -435,8 +526,9 @@ const rollbackWebdavRestore = () => {
   const currentDocs = getVaultDocs()
   removeDocsStrictly(currentDocs, '恢复回滚时清理临时数据失败')
   insertDocsStrictly(originalDocs, '恢复回滚时写回原数据失败')
+  aiVault.restoreRaw(journal.originalAiHistory || null)
   const latestJournal = window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)
-  if (latestJournal) assertDbResult(window.utools.db.remove(latestJournal), '清理恢复日志失败')
+  if (latestJournal) assertDbResult(vaultDb.remove(latestJournal), '清理恢复日志失败')
   cleanupOperationBackupsSafely(WEBDAV_RESTORE_BACKUP_PREFIX)
   return true
 }
@@ -448,20 +540,21 @@ const importBackupDocs = (backup) => {
   }
   if (window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)) rollbackWebdavRestore()
   const originalDocs = getVaultDocs()
-  assertDbResult(window.utools.db.put({ _id: WEBDAV_RESTORE_JOURNAL_ID, createdAt: Date.now() }), '创建云恢复安全日志失败')
+  assertDbResult(vaultDb.put({ _id: WEBDAV_RESTORE_JOURNAL_ID, createdAt: Date.now(), originalAiHistory: aiVault.readRaw() }), '创建云恢复安全日志失败')
   try {
     createOperationBackups(WEBDAV_RESTORE_BACKUP_PREFIX, originalDocs, '创建云恢复安全快照失败')
   } catch (error) {
     const journal = window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)
-    if (journal) window.utools.db.remove(journal)
+    if (journal) vaultDb.remove(journal)
     cleanupOperationBackupsSafely(WEBDAV_RESTORE_BACKUP_PREFIX)
     throw error
   }
   try {
     removeDocsStrictly(originalDocs, '清理本地旧数据失败，已停止恢复')
     insertDocsStrictly(backup.docs, '云端数据写入失败')
+    aiVault.clear()
     const journal = window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)
-    if (journal) assertDbResult(window.utools.db.remove(journal), '清理云恢复日志失败')
+    if (journal) assertDbResult(vaultDb.remove(journal), '清理云恢复日志失败')
     cleanupOperationBackups(WEBDAV_RESTORE_BACKUP_PREFIX)
     return backup.docs.length
   } catch (error) {
@@ -633,9 +726,9 @@ const normalizeCsvHeader = (header) => {
   return String(header || '').trim().toLowerCase().replace(/\s+/g, '')
 }
 
-const pickCsvValue = (record, keys) => {
+const pickCsvValue = (record, keys, preserveExact = false) => {
   for (const key of keys) {
-    if (record[key]) return cleanAiImportText(record[key])
+    if (record[key]) return preserveExact ? String(record[key]) : cleanAiImportText(record[key])
   }
   return ''
 }
@@ -664,8 +757,8 @@ const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
   const accounts = records.map((record, recordIndex) => {
     const title = pickCsvValue(record, ['name', '名称', '标题', 'title'])
     const link = pickCsvValue(record, ['url', '网址', '链接', 'originurl', 'actionurl'])
-    const username = pickCsvValue(record, ['username', '用户名', '账号', '帐号', 'user', 'login'])
-    const password = pickCsvValue(record, ['password', '密码', 'pass'])
+    const username = pickCsvValue(record, ['username', '用户名', '账号', '帐号', 'user', 'login'], true)
+    const password = pickCsvValue(record, ['password', '密码', 'pass'], true)
     const note = pickCsvValue(record, ['note', 'notes', '备注', '说明'])
     const finalTitle = title || inferBrowserNameFromUrl(link) || username
     return {
@@ -695,6 +788,7 @@ const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
     fileName,
     count: accounts.length,
     content: normalizedText,
+    accounts: accounts.map(account => ({ ...account })),
     credentials: accounts.map(account => ({
       source_id: account.source_id,
       username: account.username,
@@ -870,6 +964,162 @@ const parseAiImportResultText = (text, meta = {}) => {
   return normalizeAiImportResult(result, meta)
 }
 
+const resolveCliPath = (cliType) => {
+  if (cliType === 'agy' || cliType === 'cli_agy') {
+    const candidates = [
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : null,
+      'agy.exe',
+      'agy'
+    ].filter(Boolean)
+    for (const c of candidates) {
+      if (path.isAbsolute(c) && fs.existsSync(c)) return c
+    }
+    return 'agy.exe'
+  }
+  return 'codex'
+}
+
+const checkLocalCli = async ({ cliType }) => {
+  const isAgy = cliType === 'agy' || cliType === 'cli_agy'
+  const isCodex = cliType === 'codex' || cliType === 'cli_codex'
+  if (!isAgy && !isCodex) throw new Error('未知 CLI 类型: ' + cliType)
+  if (isCodex) {
+    try { return await listCodexModels() } catch (error) { return { ok: false, error: error.message } }
+  }
+
+  return new Promise((resolve) => {
+    if (isAgy) {
+      const agyBin = resolveCliPath('agy')
+      const proc = spawn(agyBin, ['--version'], { shell: false, windowsHide: true })
+      let stdout = ''
+      let stderr = ''
+      proc.stdout.on('data', d => { stdout += d })
+      proc.stderr.on('data', d => { stderr += d })
+      proc.on('close', code => {
+        if (code === 0) {
+          const version = stdout.trim() || '已就绪'
+          resolve({
+            ok: true,
+            version,
+            models: [
+              'gemini-3.8-flash-high',
+              'gemini-3.8-flash-medium',
+              'gemini-3.8-flash-low',
+              'claude-sonnet-4-6',
+              'claude-opus-4-6-thinking',
+              'gpt-oss-120b-medium'
+            ]
+          })
+        } else {
+          resolve({
+            ok: false,
+            error: '未检测到可用 agy CLI (退出码 ' + code + '): ' + (stderr.trim() || stdout.trim() || '请确认已安装并加入系统环境变量')
+          })
+        }
+      })
+      proc.on('error', err => {
+        resolve({
+          ok: false,
+          error: '启动 agy CLI 失败: ' + (err.message || '找不到命令，请确认已安装并加入系统环境变量')
+        })
+      })
+    }
+  })
+}
+
+const callLocalCli = async ({ cliType, model, instructions, schema, messages, timeoutMs = 120000 }) => {
+  const isAgy = cliType === 'agy' || cliType === 'cli_agy'
+  const isCodex = cliType === 'codex' || cliType === 'cli_codex'
+  if (!isAgy && !isCodex) throw new Error('未知的 CLI 类型: ' + cliType)
+
+  const promptParts = []
+  if (instructions) promptParts.push('系统指令：\n' + instructions)
+  if (schema) promptParts.push('输出契约：必须输出且仅输出符合以下 JSON Schema 的纯 JSON 对象，严禁 Markdown、解释、注释或任何多余文字：\n' + JSON.stringify(schema))
+  if (Array.isArray(messages)) {
+    messages.forEach(m => {
+      promptParts.push((m.role === 'user' ? '用户：\n' : (m.role === 'assistant' ? '助手：\n' : '系统：\n')) + m.content)
+    })
+  }
+  const fullPrompt = promptParts.join('\n\n---\n\n')
+
+  if (isAgy) {
+    const agyBin = resolveCliPath('agy')
+    const args = ['-p', fullPrompt, '--output-format', 'text', '--dangerously-skip-permissions', '--disable-slash-commands']
+    if (model && model !== 'default') args.push('--model', model)
+    return new Promise((resolve, reject) => {
+      let stdout = ''
+      let stderr = ''
+      let timer = null
+      const proc = spawn(agyBin, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true })
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          try { proc.kill() } catch (e) {}
+          reject(new Error('本地 agy 执行超时'))
+        }, timeoutMs)
+      }
+      proc.stdout.on('data', d => { stdout += d })
+      proc.stderr.on('data', d => { stderr += d })
+      proc.on('close', code => {
+        if (timer) clearTimeout(timer)
+        if (code !== 0) {
+          const detail = (stderr.slice(0, 300) || stdout.slice(0, 300)).trim()
+          return reject(new Error('agy CLI 异常 (退出码 ' + code + '): ' + (detail || '未知错误')))
+        }
+        const text = sanitizeJsonText(extractJsonObjectText(stdout))
+        if (!text) return reject(new Error('agy CLI 未输出可解析的 JSON'))
+        resolve(text)
+      })
+      proc.on('error', err => {
+        if (timer) clearTimeout(timer)
+        reject(new Error('启动本地 agy CLI 失败: ' + (err.message || '请确认已安装并加入系统环境变量')))
+      })
+    })
+  }
+
+  if (isCodex) {
+    const tmpOut = path.join(os.tmpdir(), 'codex_out_' + Date.now() + '_' + Math.random().toString(36).slice(2) + '.json')
+    const args = ['exec', '-o', tmpOut, '--skip-git-repo-check', '--ephemeral']
+    if (model && model !== 'default') args.push('-m', model)
+    args.push('-')
+    return new Promise((resolve, reject) => {
+      let stderr = ''
+      let timer = null
+      const proc = spawnCodex(args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          try { proc.kill() } catch (e) {}
+          if (fs.existsSync(tmpOut)) try { fs.unlinkSync(tmpOut) } catch (e) {}
+          reject(new Error('本地 codex 执行超时'))
+        }, timeoutMs)
+      }
+      proc.stdin.write(fullPrompt + '\n')
+      proc.stdin.end()
+      proc.stderr.on('data', d => { stderr += d })
+      proc.on('close', code => {
+        if (timer) clearTimeout(timer)
+        let content = null
+        if (fs.existsSync(tmpOut)) {
+          try {
+            content = fs.readFileSync(tmpOut, 'utf8')
+            fs.unlinkSync(tmpOut)
+          } catch (e) {}
+        }
+        if (code !== 0 && !content) {
+          return reject(new Error('codex CLI 异常 (退出码 ' + code + '): ' + stderr.slice(0, 300).trim()))
+        }
+        const text = sanitizeJsonText(extractJsonObjectText(content || ''))
+        if (!text) return reject(new Error('codex CLI 未输出可解析的 JSON'))
+        resolve(text)
+      })
+      proc.on('error', err => {
+        if (timer) clearTimeout(timer)
+        if (fs.existsSync(tmpOut)) try { fs.unlinkSync(tmpOut) } catch (e) {}
+        reject(new Error('启动本地 codex CLI 失败: ' + (err.message || '请确认已安装并加入系统环境变量')))
+      })
+    })
+  }
+}
+
 const parseValueFromLine = (line) => {
   const match = String(line || '').match(/^\s*[^:=：]+?\s*[:=：]\s*(.+?)\s*$/)
   return match ? match[1].trim() : ''
@@ -993,7 +1243,10 @@ const secureSettingKeys = {
   dangerousEnabled: 'password-manager.dangerous-enabled',
   dangerousKeyIV: 'password-manager.dangerous-keyiv',
   webdavUsername: 'password-manager.webdav-username',
-  webdavPassword: 'password-manager.webdav-password'
+  webdavPassword: 'password-manager.webdav-password',
+  edgePairingSecret: 'password-manager.edge-pairing-secret',
+  edgePairedOrigin: 'password-manager.edge-paired-origin',
+  autoLockMinutes: 'password-manager.auto-lock-minutes'
 }
 
 const getSecureStorage = () => {
@@ -1030,6 +1283,27 @@ const removeSecureSetting = (key, legacyLocalStorageKey = '') => {
   return true
 }
 
+// 自动锁定时间以分钟保存；0 视为异常输入，回落到默认值
+const normalizeAutoLockMinutes = (value) => {
+  const parsed = parseInt(value, 10)
+  if (Number.isNaN(parsed)) return DEFAULT_AUTO_LOCK_MINUTES
+  if (parsed <= 0) return 0
+  return Math.max(AUTO_LOCK_MIN_MINUTES, Math.min(AUTO_LOCK_MAX_MINUTES, parsed))
+}
+
+const getAutoLockMinutes = () => {
+  try {
+    return normalizeAutoLockMinutes(readSecureSetting(secureSettingKeys.autoLockMinutes))
+  } catch (error) {
+    return DEFAULT_AUTO_LOCK_MINUTES
+  }
+}
+
+const getEdgeSessionTtlMs = () => {
+  const minutes = getAutoLockMinutes()
+  return minutes === 0 ? DEFAULT_AUTO_LOCK_MINUTES * 60 * 1000 : minutes * 60 * 1000
+}
+
 const encryptValue = (keyiv, data) => {
   if (!data) return ''
   if (!keyiv || !keyiv.keyV2) throw new Error('缺少新版加密密钥')
@@ -1055,9 +1329,106 @@ const decryptValue = (keyiv, data) => {
   return decipher.update(encryptedText, 'hex', 'utf8') + decipher.final('utf8')
 }
 
+// TOTP（RFC 6238）：密钥只在本机内存中处理，生成结果不落库
+const TOTP_DEFAULT_PERIOD = 30
+const TOTP_DEFAULT_DIGITS = 6
+
+const normalizeTotpSecret = (secret) => String(secret || '').replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()
+
+const decodeBase32Secret = (secret) => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  const normalized = normalizeTotpSecret(secret)
+  if (!normalized) throw new Error('请输入动态验证码密钥')
+  if (!/^[A-Z2-7]+$/.test(normalized)) throw new Error('密钥格式不正确，应为 Base32（A-Z 与 2-7）')
+  let bits = 0
+  let value = 0
+  const bytes = []
+  for (const char of normalized) {
+    value = (value << 5) | alphabet.indexOf(char)
+    bits += 5
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff)
+      bits -= 8
+    }
+  }
+  if (bytes.length === 0) throw new Error('密钥长度不足')
+  return Buffer.from(bytes)
+}
+
+const clampTotpPeriod = (period) => {
+  const parsed = parseInt(period, 10)
+  if (Number.isNaN(parsed)) return TOTP_DEFAULT_PERIOD
+  return Math.max(10, Math.min(300, parsed))
+}
+
+const clampTotpDigits = (digits) => {
+  const parsed = parseInt(digits, 10)
+  if (Number.isNaN(parsed)) return TOTP_DEFAULT_DIGITS
+  return Math.max(6, Math.min(8, parsed))
+}
+
+// 兼容直接粘贴 otpauth:// 链接或只粘贴密钥两种方式
+const parseTotpInput = (input) => {
+  const text = String(input || '').trim()
+  if (!text) throw new Error('请输入动态验证码密钥')
+  if (!/^otpauth:\/\//i.test(text)) {
+    const secret = normalizeTotpSecret(text)
+    decodeBase32Secret(secret)
+    return { secret, issuer: '', account: '', period: TOTP_DEFAULT_PERIOD, digits: TOTP_DEFAULT_DIGITS }
+  }
+  let url = null
+  try {
+    url = new URL(text)
+  } catch (error) {
+    throw new Error('otpauth 链接格式不正确')
+  }
+  if (String(url.host || '').toLowerCase() !== 'totp') throw new Error('目前只支持 totp 类型的动态验证码')
+  const params = url.searchParams
+  const secret = normalizeTotpSecret(params.get('secret') || '')
+  if (!secret) throw new Error('otpauth 链接里没有 secret 参数')
+  decodeBase32Secret(secret)
+  let account = ''
+  try {
+    account = decodeURIComponent((url.pathname || '').replace(/^\//, ''))
+  } catch (error) {
+    account = (url.pathname || '').replace(/^\//, '')
+  }
+  return {
+    secret,
+    issuer: params.get('issuer') || '',
+    account,
+    period: clampTotpPeriod(params.get('period')),
+    digits: clampTotpDigits(params.get('digits'))
+  }
+}
+
+const generateTotpCode = ({ secret = '', period, digits, timestamp = Date.now() } = {}) => {
+  const key = decodeBase32Secret(secret)
+  const normalizedPeriod = clampTotpPeriod(period)
+  const normalizedDigits = clampTotpDigits(digits)
+  const counter = Math.floor(Number(timestamp) / 1000 / normalizedPeriod)
+  const buffer = Buffer.alloc(8)
+  buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0)
+  buffer.writeUInt32BE(counter >>> 0, 4)
+  const hmac = crypto.createHmac('sha1', key).update(buffer).digest()
+  const offset = hmac[hmac.length - 1] & 0x0f
+  const binary = ((hmac[offset] & 0x7f) * 0x1000000) +
+    ((hmac[offset + 1] & 0xff) << 16) +
+    ((hmac[offset + 2] & 0xff) << 8) +
+    (hmac[offset + 3] & 0xff)
+  const code = String(binary % Math.pow(10, normalizedDigits)).padStart(normalizedDigits, '0')
+  const elapsedSeconds = (Number(timestamp) / 1000) % normalizedPeriod
+  return {
+    code,
+    period: normalizedPeriod,
+    digits: normalizedDigits,
+    remainingSeconds: Math.max(1, Math.ceil(normalizedPeriod - elapsedSeconds))
+  }
+}
+
 const migrateAccountDoc = (doc, oldKeyIV, newKeyIV) => {
   const migrated = { ...doc }
-  ENCRYPTED_ACCOUNT_FIELDS.forEach(field => {
+  ENCRYPTED_ACCOUNT_MIGRATION_FIELDS.forEach(field => {
     if (migrated[field]) migrated[field] = encryptValue(newKeyIV, decryptValue(oldKeyIV, migrated[field]))
   })
   if (Array.isArray(migrated.passwordHistory)) {
@@ -1073,7 +1444,7 @@ const putOriginalDoc = (originalDoc, message) => {
   const current = window.utools.db.get(originalDoc._id)
   const restored = stripRevision(originalDoc)
   if (current && current._rev) restored._rev = current._rev
-  return assertDbResult(window.utools.db.put(restored), message)
+  return assertDbResult(vaultDb.put(restored), message)
 }
 
 const rollbackMasterPasswordMigration = () => {
@@ -1081,8 +1452,9 @@ const rollbackMasterPasswordMigration = () => {
   if (!journal || !journal.originalPassDoc) return false
   readOperationBackups(MASTER_PASSWORD_BACKUP_PREFIX).forEach(doc => putOriginalDoc(doc, '回滚账号数据失败'))
   putOriginalDoc(journal.originalPassDoc, '回滚开门密码失败')
+  aiVault.restoreRaw(journal.originalAiHistory || null)
   const latestJournal = window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID)
-  if (latestJournal) assertDbResult(window.utools.db.remove(latestJournal), '清理主密码迁移日志失败')
+  if (latestJournal) assertDbResult(vaultDb.remove(latestJournal), '清理主密码迁移日志失败')
   cleanupOperationBackupsSafely(MASTER_PASSWORD_BACKUP_PREFIX)
   return true
 }
@@ -1103,6 +1475,7 @@ const recoverInterruptedOperations = () => {
 }
 
 const initializeVault = (password) => {
+  if (!window.utools.db.get('bcryptpass') && mobileSync.getStatus().enabled) mobileSync.disable()
   if (!password) throw new Error('请输入开门密码')
   if (window.utools.db.get('bcryptpass')) throw new Error('密码库已经初始化')
   if (window.utools.db.allDocs('group/').length > 0 || window.utools.db.allDocs('account/').length > 0) {
@@ -1113,20 +1486,20 @@ const initializeVault = (password) => {
   const createdIds = []
   try {
     const keyIV = getKeyIv(password)
-    const passResult = assertDbResult(window.utools.db.put({
+    const passResult = assertDbResult(vaultDb.put({
       _id: 'bcryptpass',
       value: bcrypt.hashSync(password, 10)
     }), '保存开门密码失败')
     createdIds.push(passResult.id)
 
-    const groupResult = assertDbResult(window.utools.db.put({
+    const groupResult = assertDbResult(vaultDb.put({
       _id: createDocumentId('group'),
       name: '默认分组',
       parentId: ''
     }), '创建默认分组失败')
     createdIds.push(groupResult.id)
 
-    const accountResult = assertDbResult(window.utools.db.put({
+    const accountResult = assertDbResult(vaultDb.put({
       _id: createDocumentId('account'),
       title: encryptValue(keyIV, '默认标题'),
       username: encryptValue(keyIV, '默认用户名'),
@@ -1141,13 +1514,13 @@ const initializeVault = (password) => {
     createdIds.reverse().forEach(id => {
       const current = window.utools.db.get(id)
       if (!current) return
-      const result = window.utools.db.remove(current)
+      const result = vaultDb.remove(current)
       if (!result || result.error || result.ok === false) rollbackErrors.push(id)
     })
     if (!hadCryptoConfig) {
       const config = window.utools.db.get(CRYPTO_CONFIG_ID)
       if (config) {
-        const result = window.utools.db.remove(config)
+        const result = vaultDb.remove(config)
         if (!result || result.error || result.ok === false) rollbackErrors.push(CRYPTO_CONFIG_ID)
       }
     }
@@ -1158,17 +1531,570 @@ const initializeVault = (password) => {
   }
 }
 
+const migrateLegacyEncryption = (keyiv) => {
+  if (!keyiv || !keyiv.keyV2) return { migrated: 0 }
+  const accounts = window.utools.db.allDocs('account/')
+  const changed = []
+  accounts.forEach(account => {
+    let hasLegacyValue = false
+    ENCRYPTED_ACCOUNT_MIGRATION_FIELDS.forEach(field => {
+      if (account[field] && !String(account[field]).startsWith(AES_GCM_PREFIX)) hasLegacyValue = true
+    })
+    if (Array.isArray(account.passwordHistory) && account.passwordHistory.some(item => item && item.value && !String(item.value).startsWith(AES_GCM_PREFIX))) {
+      hasLegacyValue = true
+    }
+    if (hasLegacyValue) changed.push(migrateAccountDoc(account, keyiv, keyiv))
+  })
+  const result = changed.length > 0 ? vaultDb.bulkDocs(changed) : []
+  assertBulkDocsResult(result, changed.length, '旧版密文升级失败')
+  return { migrated: changed.length }
+}
+
+const edgeVaultSession = {
+  keyIV: null,
+  expiresAt: 0,
+  timer: null,
+  failedAttempts: 0,
+  cooldownUntil: 0
+}
+
+const lockEdgeVaultSession = () => {
+  mobileSync.stop()
+  const wasUnlocked = Boolean(edgeVaultSession.keyIV)
+  aiVault.reset()
+  if (edgeVaultSession.timer) clearTimeout(edgeVaultSession.timer)
+  edgeVaultSession.timer = null
+  edgeVaultSession.keyIV = null
+  edgeVaultSession.expiresAt = 0
+  if (wasUnlocked && typeof window.dispatchEvent === 'function') window.dispatchEvent(new window.Event('vault-locked'))
+  return true
+}
+
+const touchEdgeVaultSession = () => {
+  if (!edgeVaultSession.keyIV) return false
+  if (edgeVaultSession.expiresAt <= Date.now()) {
+    lockEdgeVaultSession()
+    return false
+  }
+  const ttlMs = getEdgeSessionTtlMs()
+  edgeVaultSession.expiresAt = Date.now() + ttlMs
+  if (edgeVaultSession.timer) clearTimeout(edgeVaultSession.timer)
+  edgeVaultSession.timer = setTimeout(lockEdgeVaultSession, ttlMs)
+  return true
+}
+
+const getEdgeVaultSessionKeyIV = (touch = true) => {
+  // Password-free entry has no master-password session; reading it must not reset AI state.
+  if (!edgeVaultSession.keyIV) return null
+  if (edgeVaultSession.expiresAt <= Date.now()) {
+    lockEdgeVaultSession()
+    return null
+  }
+  if (touch) touchEdgeVaultSession()
+  return edgeVaultSession.keyIV
+}
+
+const unlockEdgeVaultSession = (password) => {
+  const now = Date.now()
+  if (edgeVaultSession.cooldownUntil > now) {
+    const seconds = Math.ceil((edgeVaultSession.cooldownUntil - now) / 1000)
+    throw new EdgeBridgeError('UNLOCK_COOLDOWN', '解锁失败次数过多，请 ' + seconds + ' 秒后重试')
+  }
+  const passDoc = window.utools.db.get('bcryptpass')
+  if (!passDoc || !bcrypt.compareSync(String(password || ''), passDoc.value)) {
+    edgeVaultSession.failedAttempts++
+    if (edgeVaultSession.failedAttempts >= EDGE_UNLOCK_FAILURE_LIMIT) {
+      edgeVaultSession.failedAttempts = 0
+      edgeVaultSession.cooldownUntil = now + EDGE_UNLOCK_COOLDOWN_MS
+      pushDiagnostic('warn', 'unlock', '开门密码连续校验失败，进入冷却', { cooldownSeconds: EDGE_UNLOCK_COOLDOWN_MS / 1000 })
+    } else {
+      pushDiagnostic('warn', 'unlock', '开门密码校验失败', { failedAttempts: edgeVaultSession.failedAttempts })
+    }
+    throw new EdgeBridgeError('PASSWORD_INVALID', '开门密码错误')
+  }
+  const keyIV = getKeyIv(String(password))
+  mobileSync.recover()
+  aiVault.recover(keyIV)
+  migrateLegacyEncryption(keyIV)
+  edgeVaultSession.keyIV = keyIV
+  edgeVaultSession.failedAttempts = 0
+  edgeVaultSession.cooldownUntil = 0
+  const ttlMs = getEdgeSessionTtlMs()
+  edgeVaultSession.expiresAt = now + ttlMs
+  touchEdgeVaultSession()
+  pushDiagnostic('info', 'unlock', '密码库已解锁', { ttlMinutes: ttlMs / 60000 })
+  mobileSync.schedule()
+  return keyIV
+}
+
+const requireEdgeVaultSession = () => {
+  const keyIV = getEdgeVaultSessionKeyIV(true)
+  if (!keyIV) throw new EdgeBridgeError('VAULT_LOCKED', '密码库已锁定，请重新输入开门密码')
+  return keyIV
+}
+
+const edgeString = (value, field, maxLength = 4096) => {
+  const text = String(value || '').trim()
+  if (text.length > maxLength) throw new EdgeBridgeError('INPUT_INVALID', field + '内容过长')
+  return text
+}
+
+const edgeAccountValue = (value, field, maxLength = 4096) => {
+  const text = String(value === null || value === undefined ? '' : value)
+  if (text.length > maxLength) throw new EdgeBridgeError('INPUT_INVALID', field + '内容过长')
+  return ['username', 'password', 'remark'].includes(field) ? text : text.trim()
+}
+
+const getEdgeGroup = (id) => {
+  const groupId = edgeString(id, '分组标识', 160)
+  const group = window.utools.db.get(groupId)
+  if (!group || !group._id.startsWith('group/')) throw new EdgeBridgeError('GROUP_NOT_FOUND', '分组不存在或已被删除')
+  return group
+}
+
+const getEdgeAccount = (id) => {
+  const accountId = edgeString(id, '账号标识', 160)
+  const account = window.utools.db.get(accountId)
+  if (!account || !account._id.startsWith('account/')) throw new EdgeBridgeError('ACCOUNT_NOT_FOUND', '账号不存在或已被删除')
+  return account
+}
+
+const edgeGroupPath = (groupId, groupMap) => {
+  const names = []
+  const visited = new Set()
+  let current = groupMap.get(groupId)
+  while (current && !visited.has(current._id) && names.length < 16) {
+    visited.add(current._id)
+    names.unshift(current.name)
+    current = current.parentId ? groupMap.get(current.parentId) : null
+  }
+  return names
+}
+
+const serializeEdgeAccount = (account, keyIV, includePassword = false, groupMap = null) => {
+  const read = field => account[field] ? decryptValue(keyIV, account[field]) : ''
+  const result = {
+    id: account._id,
+    rev: account._rev,
+    groupId: account.groupId,
+    sort: Number(account.sort || 0),
+    createAt: Number(account.createAt || 0),
+    title: read('title'),
+    username: read('username'),
+    link: read('link'),
+    remark: read('remark')
+  }
+  if (account.favorite) result.favorite = true
+  const lastUsedAt = Number(account.lastUsedAt || 0)
+  if (lastUsedAt) result.lastUsedAt = lastUsedAt
+  const updateAt = Number(account.updateAt || 0)
+  if (updateAt) result.updateAt = updateAt
+  if (groupMap) result.groupPath = edgeGroupPath(account.groupId, groupMap)
+  if (includePassword) result.password = read('password')
+  return result
+}
+
+const assertExpectedRevision = (doc, expectedRev) => {
+  if (!expectedRev || doc._rev !== expectedRev) {
+    throw new EdgeBridgeError('REV_CONFLICT', '数据已在其他窗口更新，请刷新后重试')
+  }
+}
+
+const encryptEdgeAccountFields = (target, values, keyIV) => {
+  ENCRYPTED_ACCOUNT_FIELDS.forEach(field => {
+    if (!Object.prototype.hasOwnProperty.call(values, field)) return
+    const maxLength = field === 'remark' ? 20000 : 4096
+    const value = edgeAccountValue(values[field], field, maxLength)
+    if (value) target[field] = encryptValue(keyIV, value)
+    else delete target[field]
+  })
+  return target
+}
+
+const pendingEdgeImports = new Map()
+
+const prunePendingEdgeImports = () => {
+  const now = Date.now()
+  for (const [token, pending] of pendingEdgeImports.entries()) {
+    if (pending.expiresAt <= now) pendingEdgeImports.delete(token)
+  }
+}
+
+const dispatchEdgeRpc = async (method, params) => {
+  if (method === 'session.status') {
+    const keyIV = getEdgeVaultSessionKeyIV(false)
+    return {
+      initialized: Boolean(window.utools.db.get('bcryptpass')),
+      unlocked: Boolean(keyIV),
+      expiresAt: keyIV ? edgeVaultSession.expiresAt : 0
+    }
+  }
+  if (method === 'session.unlock') {
+    unlockEdgeVaultSession(params.password)
+    return { unlocked: true, expiresAt: edgeVaultSession.expiresAt }
+  }
+  if (method === 'session.lock') {
+    lockEdgeVaultSession()
+    return { unlocked: false }
+  }
+
+  const keyIV = requireEdgeVaultSession()
+  if (method === 'groups.list') {
+    return window.utools.db.allDocs('group/').map(group => ({
+      id: group._id,
+      rev: group._rev,
+      name: group.name,
+      parentId: group.parentId || ''
+    })).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  }
+  if (method === 'groups.create') {
+    const name = edgeString(params.name, '分组名称', 100)
+    if (!name) throw new EdgeBridgeError('INPUT_INVALID', '请输入分组名称')
+    const parentId = edgeString(params.parentId, '父分组标识', 160)
+    if (parentId) getEdgeGroup(parentId)
+    const result = assertDbResult(vaultDb.put({
+      _id: createDocumentId('group'),
+      name,
+      parentId
+    }), '创建分组失败')
+    return { id: result.id, rev: result.rev, name, parentId }
+  }
+  if (method === 'groups.update') {
+    const group = getEdgeGroup(params.id)
+    assertExpectedRevision(group, params.expectedRev)
+    const name = edgeString(params.name, '分组名称', 100)
+    if (!name) throw new EdgeBridgeError('INPUT_INVALID', '请输入分组名称')
+    const parentId = edgeString(params.parentId, '父分组标识', 160)
+    if (parentId === group._id) throw new EdgeBridgeError('INPUT_INVALID', '分组不能移动到自身')
+    if (parentId) {
+      let parent = getEdgeGroup(parentId)
+      const visited = new Set([group._id])
+      while (parent) {
+        if (visited.has(parent._id)) throw new EdgeBridgeError('INPUT_INVALID', '分组移动后会形成循环层级')
+        visited.add(parent._id)
+        parent = parent.parentId ? window.utools.db.get(parent.parentId) : null
+      }
+    }
+    group.name = name
+    group.parentId = parentId
+    const result = vaultDb.put(group)
+    if (!result || result.error) throw new EdgeBridgeError(result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED', '更新分组失败')
+    return { id: result.id, rev: result.rev, name, parentId }
+  }
+  if (method === 'groups.delete') {
+    const group = getEdgeGroup(params.id)
+    assertExpectedRevision(group, params.expectedRev)
+    if (window.utools.db.allDocs('account/').some(account => account.groupId === group._id)) {
+      throw new EdgeBridgeError('GROUP_NOT_EMPTY', '分组中仍有账号，请先移动或删除账号')
+    }
+    if (window.utools.db.allDocs('group/').some(item => item.parentId === group._id)) {
+      throw new EdgeBridgeError('GROUP_NOT_EMPTY', '分组中仍有子分组，请先移动或删除子分组')
+    }
+    const result = vaultDb.remove(group)
+    if (!result || result.error) throw new EdgeBridgeError(result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED', '删除分组失败')
+    return { deleted: true, id: group._id }
+  }
+  if (method === 'accounts.search') {
+    const query = edgeString(params.query, '搜索条件', 200).toLocaleLowerCase()
+    const groupId = edgeString(params.groupId, '分组标识', 160)
+    const groups = window.utools.db.allDocs('group/')
+    const groupMap = new Map(groups.map(group => [group._id, group]))
+    const results = []
+    for (const account of window.utools.db.allDocs('account/')) {
+      if (groupId && account.groupId !== groupId) continue
+      let serialized = null
+      try {
+        serialized = serializeEdgeAccount(account, keyIV, false, groupMap)
+      } catch (error) {
+        continue
+      }
+      const haystack = [serialized.title, serialized.username, serialized.link, serialized.groupPath.join(' ')].join('\n').toLocaleLowerCase()
+      if (!query || haystack.includes(query)) results.push(serialized)
+    }
+    return results.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'))
+  }
+  if (method === 'accounts.get') {
+    return serializeEdgeAccount(getEdgeAccount(params.id), keyIV, params.includePassword !== false)
+  }
+  if (method === 'accounts.create') {
+    const group = getEdgeGroup(params.groupId)
+    const title = edgeString(params.title, '标题', 4096)
+    if (!title) throw new EdgeBridgeError('INPUT_INVALID', '请输入账号标题')
+    const account = {
+      _id: createDocumentId('account'),
+      groupId: group._id,
+      createAt: Date.now(),
+      sort: window.utools.db.allDocs('account/').filter(item => item.groupId === group._id).length
+    }
+    encryptEdgeAccountFields(account, params, keyIV)
+    const result = assertDbResult(vaultDb.put(account), '创建账号失败')
+    account._rev = result.rev
+    return serializeEdgeAccount(account, keyIV, true)
+  }
+  if (method === 'accounts.update') {
+    const account = getEdgeAccount(params.id)
+    assertExpectedRevision(account, params.expectedRev)
+    const group = getEdgeGroup(params.groupId || account.groupId)
+    const previousPassword = account.password ? decryptValue(keyIV, account.password) : ''
+    const nextPassword = Object.prototype.hasOwnProperty.call(params, 'password') ? edgeAccountValue(params.password, 'password', 4096) : previousPassword
+    if (previousPassword && nextPassword !== previousPassword) {
+      const lastHistory = Array.isArray(account.passwordHistory) ? account.passwordHistory[account.passwordHistory.length - 1] : null
+      let alreadyRecorded = false
+      if (lastHistory && lastHistory.value) {
+        try {
+          alreadyRecorded = decryptValue(keyIV, lastHistory.value) === previousPassword
+        } catch (error) {}
+      }
+      if (!alreadyRecorded) {
+        account.passwordHistory = Array.isArray(account.passwordHistory) ? [...account.passwordHistory] : []
+        account.passwordHistory.push({ value: encryptValue(keyIV, previousPassword), updateAt: Date.now() })
+      }
+    }
+    account.groupId = group._id
+    encryptEdgeAccountFields(account, params, keyIV)
+    if (Object.prototype.hasOwnProperty.call(params, 'favorite')) {
+      if (params.favorite) account.favorite = true
+      else delete account.favorite
+    }
+    const result = vaultDb.put(account)
+    if (!result || result.error) throw new EdgeBridgeError(result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED', '更新账号失败')
+    account._rev = result.rev
+    return serializeEdgeAccount(account, keyIV, true)
+  }
+  if (method === 'accounts.markUsed') {
+    const account = getEdgeAccount(params.id)
+    assertExpectedRevision(account, params.expectedRev)
+    account.lastUsedAt = Date.now()
+    const result = vaultDb.put(account)
+    if (!result || result.error) throw new EdgeBridgeError(result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED', '更新最近使用时间失败')
+    account._rev = result.rev
+    return serializeEdgeAccount(account, keyIV, false)
+  }
+  if (method === 'accounts.delete') {
+    const account = getEdgeAccount(params.id)
+    assertExpectedRevision(account, params.expectedRev)
+    const result = vaultDb.remove(account)
+    if (!result || result.error) throw new EdgeBridgeError(result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED', '删除账号失败')
+    return { deleted: true, id: account._id }
+  }
+  if (method === 'imports.previewBrowserCsv') {
+    const fileName = edgeString(params.fileName, '文件名', 260)
+    const content = String(params.content || '')
+    if (!content || content.length > 1024 * 1024) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 文件为空或超过 1MB')
+    const prepared = prepareBrowserPasswordImport({ fileName, content })
+    if (prepared.accounts.length > 5000) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 记录超过 5000 条')
+    prunePendingEdgeImports()
+    const token = crypto.randomBytes(24).toString('hex')
+    pendingEdgeImports.set(token, { accounts: prepared.accounts, expiresAt: Date.now() + 10 * 60 * 1000 })
+    return {
+      token,
+      count: prepared.accounts.length,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      accounts: prepared.accounts.slice(0, 100).map(account => ({
+        sourceId: account.source_id,
+        title: account.title,
+        username: account.username,
+        link: account.link,
+        hasPassword: Boolean(account.password)
+      }))
+    }
+  }
+  if (method === 'imports.commit') {
+    prunePendingEdgeImports()
+    const pending = pendingEdgeImports.get(edgeString(params.token, '导入令牌', 100))
+    if (!pending) throw new EdgeBridgeError('IMPORT_EXPIRED', '导入预览已过期，请重新选择 CSV')
+    const group = getEdgeGroup(params.groupId)
+    const created = []
+    const baseSort = window.utools.db.allDocs('account/').filter(item => item.groupId === group._id).length
+    try {
+      for (const [index, item] of pending.accounts.entries()) {
+        const account = {
+          _id: createDocumentId('account'),
+          groupId: group._id,
+          createAt: Date.now(),
+          sort: baseSort + index
+        }
+        encryptEdgeAccountFields(account, {
+          title: item.title || item.link || item.username || ('浏览器账号 ' + (index + 1)),
+          username: item.username,
+          password: item.password,
+          link: item.link,
+          remark: item.note
+        }, keyIV)
+        const result = assertDbResult(vaultDb.put(account), '浏览器密码导入失败')
+        account._rev = result.rev
+        created.push(account)
+      }
+    } catch (error) {
+      const rollbackErrors = []
+      created.reverse().forEach(account => {
+        const current = window.utools.db.get(account._id)
+        if (!current) return
+        const result = vaultDb.remove(current)
+        if (!result || result.error) rollbackErrors.push(account._id)
+      })
+      if (rollbackErrors.length) throw new EdgeBridgeError('IMPORT_ROLLBACK_FAILED', error.message + '；导入回滚失败')
+      throw new EdgeBridgeError('IMPORT_FAILED', error.message + '；已自动回滚本次导入')
+    }
+    pendingEdgeImports.delete(params.token)
+    return { imported: created.length, groupId: group._id }
+  }
+  if (method === 'backup.exportEncrypted') {
+    return {
+      fileName: 'utools-password-manager-edge-backup-' + Date.now() + '.json',
+      content: JSON.stringify(exportBackupDocs(), null, 2)
+    }
+  }
+  throw new EdgeBridgeError('METHOD_NOT_ALLOWED', '不允许调用该密码库方法')
+}
+
+const getEdgeDbStorage = () => window.utools.dbStorage || window.localStorage
+
+const edgeBridge = createEdgeBridge({
+  getSecret: () => readSecureSetting(secureSettingKeys.edgePairingSecret),
+  setSecret: value => writeSecureSetting(secureSettingKeys.edgePairingSecret, value),
+  removeSecret: () => removeSecureSetting(secureSettingKeys.edgePairingSecret),
+  getPairedOrigin: () => readSecureSetting(secureSettingKeys.edgePairedOrigin),
+  setPairedOrigin: value => value
+    ? writeSecureSetting(secureSettingKeys.edgePairedOrigin, value)
+    : removeSecureSetting(secureSettingKeys.edgePairedOrigin),
+  getPreferredPort: () => getEdgeDbStorage().getItem('password-manager.edge-bridge-port') || 32117,
+  setPreferredPort: value => getEdgeDbStorage().setItem('password-manager.edge-bridge-port', String(value)),
+  dispatch: dispatchEdgeRpc,
+  onLock: lockEdgeVaultSession
+})
+
+if (process.versions && process.versions.electron) {
+  edgeBridge.start().catch(error => console.warn('[密码管理][Edge 桥接启动失败]', error.message))
+}
+
 const pendingWebdavBackups = new Map()
 
+const runWebdavBackup = async ({ url, username = '', password = '', retentionCount = 10 }) => {
+  if (window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID) || window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)) {
+    throw new Error('本地数据正在执行安全迁移，请稍后再备份')
+  }
+  const urls = buildWebdavBackupUrls(url)
+  const backup = exportBackupDocs()
+  const content = JSON.stringify(backup, null, 2)
+  const headers = webdavHeaders(username, password, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(content)
+  })
+  await requestText(urls.fixedUrl, {
+    method: 'PUT',
+    headers
+  }, content)
+  await requestText(urls.historyUrl, {
+    method: 'PUT',
+    headers
+  }, content)
+  let cleanup = null
+  try {
+    cleanup = await cleanupWebdavHistoryBackups({
+      directoryUrl: urls.directoryUrl,
+      username,
+      password,
+      retentionCount
+    })
+  } catch (error) {
+    cleanup = { error: error.message || '历史备份清理失败' }
+  }
+  pushDiagnostic('info', 'webdav', '云备份完成', {
+    docCount: backup.docs.length,
+    retentionCount,
+    cleanupError: cleanup && cleanup.error ? cleanup.error : ''
+  })
+  return { fixedUrl: urls.fixedUrl, historyUrl: urls.historyUrl, cleanup }
+}
+
+const mobileSync = createDesktopSync({
+  db: window.utools.db,
+  getKey: () => getEdgeVaultSessionKeyIV(false),
+  getConfig: () => window.utools.db.get(CRYPTO_CONFIG_ID),
+  getHash: () => window.utools.db.get('bcryptpass').value,
+  storageDirectory: window.utools.getPath ? require('path').join(window.utools.getPath('userData'), 'utools-password-manager') : null,
+  settings: {
+    getItem: key => readSecureSetting('password-manager.' + key),
+    setItem: (key, value) => writeSecureSetting('password-manager.' + key, value)
+  },
+  beforeSync: () => { if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('mobile-sync-before')) },
+  onChanged: () => { if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('mobile-sync-changed')) }
+})
+const vaultDb = mobileSync.db
+
+const aiVault = createAiVault({
+  db: vaultDb,
+  getKey: () => {
+    const key = getEdgeVaultSessionKeyIV(false)
+    if (key) return key
+    if (readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled') === '1') {
+      const saved = JSON.parse(readSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV') || 'null')
+      if (saved && saved.keyV2) return saved
+    }
+    throw new Error('密码库已锁定，请重新解锁')
+  },
+  encrypt: encryptValue,
+  decrypt: decryptValue,
+  createId: createDocumentId,
+  store: createFileStore(window.utools.getPath ? name => window.utools.getPath(name) : null),
+  request: async ({ apiKey, baseUrl, apiMode, model, instructions, schema, messages }) => {
+    if (apiMode === 'cli_agy' || apiMode === 'cli_codex') {
+      const cliType = apiMode === 'cli_agy' ? 'agy' : 'codex'
+      return callLocalCli({ cliType, model, instructions, schema, messages })
+    }
+    if (!apiKey || !model) throw new Error('请填写 API Key 并选择模型')
+    const base = normalizeApiBaseUrl(baseUrl || 'https://api.openai.com/v1')
+    const chat = apiMode === 'chat_completions'
+    const format = { name: 'vault_adjustments', schema, strict: true }
+    const body = chat
+      ? { model, messages: [{ role: 'system', content: instructions }, ...messages], response_format: { type: 'json_schema', json_schema: format } }
+      : { model, store: false, instructions, input: messages.map(m => ({ role: m.role, content: m.content })), text: { format: { type: 'json_schema', ...format } } }
+    const response = await requestJson(base + (chat ? '/chat/completions' : '/responses'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey }
+    }, JSON.stringify(body))
+    return chat ? extractChatCompletionText(response) : extractResponseText(response)
+  }
+})
+
 window.services = {
+  vaultDb,
+  checkLocalCli,
+  callLocalCli,
+  mobileSync: {
+    getStatus: mobileSync.getStatus, enable: mobileSync.enable, disable: mobileSync.disable,
+    sync: mobileSync.sync, listConflicts: mobileSync.listConflicts, resolveConflict: mobileSync.resolveConflict,
+    pairing: mobileSync.pairing
+  },
+  aiVault: {
+    context: aiVault.context, analyze: aiVault.analyze, validate: aiVault.validate,
+    apply: aiVault.apply, undoLast: aiVault.undoLast, close: aiVault.close,
+    canUndo: aiVault.canUndo, hasContext: aiVault.hasContext,
+    cancelRequest: aiVault.cancelRequest,
+    recover: () => aiVault.recover(), randomPassword: aiVault.randomPassword,
+    listConversations: aiVault.listConversations, saveConversation: aiVault.saveConversation,
+    deleteConversation: aiVault.deleteConversation, clearConversations: aiVault.clearConversations
+  },
   initializeVault,
   createDocumentId,
+  getEdgeBridgeStatus: () => edgeBridge.getStatus(),
+  generateEdgePairingInfo: () => edgeBridge.generatePairing(),
+  revokeEdgePairing: () => edgeBridge.revokePairing(),
+  unlockVaultSession: unlockEdgeVaultSession,
+  getVaultSessionKeyIV: () => getEdgeVaultSessionKeyIV(false),
+  getVaultSessionStatus: () => ({
+    unlocked: Boolean(getEdgeVaultSessionKeyIV(false)),
+    expiresAt: edgeVaultSession.expiresAt
+  }),
+  lockVaultSession: lockEdgeVaultSession,
   changeMasterPassword: ({ oldPassword, newPassword }) => {
+    if (mobileSync.getStatus().enabled) throw new Error('双向同步启用期间不能修改主密码，请先停用同步')
     if (!oldPassword || !newPassword) throw new Error('请输入当前密码和新密码')
     recoverInterruptedOperations()
     const passDoc = window.utools.db.get('bcryptpass')
     if (!passDoc || !bcrypt.compareSync(oldPassword, passDoc.value)) throw new Error('当前开门密码错误')
     const oldKeyIV = getKeyIv(oldPassword)
+    aiVault.recover(oldKeyIV)
     const newKeyIV = getKeyIv(newPassword)
     const originalAccounts = window.utools.db.allDocs('account/')
     let migratedAccounts = null
@@ -1177,25 +2103,27 @@ window.services = {
     } catch (error) {
       throw new Error('存在无法解密的数据，已停止修改密码：' + error.message)
     }
-    assertDbResult(window.utools.db.put({
+    assertDbResult(vaultDb.put({
       _id: MASTER_PASSWORD_MIGRATION_ID,
       createdAt: Date.now(),
-      originalPassDoc: passDoc
+      originalPassDoc: passDoc,
+      originalAiHistory: aiVault.readRaw()
     }), '创建主密码修改安全快照失败')
     try {
       createOperationBackups(MASTER_PASSWORD_BACKUP_PREFIX, originalAccounts, '创建主密码修改安全快照失败')
     } catch (error) {
       const journal = window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID)
-      if (journal) window.utools.db.remove(journal)
+      if (journal) vaultDb.remove(journal)
       cleanupOperationBackupsSafely(MASTER_PASSWORD_BACKUP_PREFIX)
       throw error
     }
     try {
-      const result = migratedAccounts.length > 0 ? window.utools.db.bulkDocs(migratedAccounts) : []
+      const result = migratedAccounts.length > 0 ? vaultDb.bulkDocs(migratedAccounts) : []
       assertBulkDocsResult(result, migratedAccounts.length, '账号数据重新加密失败')
+      aiVault.migrate(oldKeyIV, newKeyIV)
       const latestPassDoc = window.utools.db.get('bcryptpass')
       latestPassDoc.value = bcrypt.hashSync(newPassword, 10)
-      assertDbResult(window.utools.db.put(latestPassDoc), '更新开门密码失败')
+      assertDbResult(vaultDb.put(latestPassDoc), '更新开门密码失败')
       try {
         if (readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled') === '1') {
           writeSecureSetting(secureSettingKeys.dangerousKeyIV, JSON.stringify(newKeyIV))
@@ -1204,8 +2132,9 @@ window.services = {
         console.warn('[密码管理][更新免密密钥失败]', secureStorageError)
       }
       const journal = window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID)
-      if (journal) assertDbResult(window.utools.db.remove(journal), '清理主密码迁移日志失败')
+      if (journal) assertDbResult(vaultDb.remove(journal), '清理主密码迁移日志失败')
       cleanupOperationBackups(MASTER_PASSWORD_BACKUP_PREFIX)
+      lockEdgeVaultSession()
       return newKeyIV
     } catch (error) {
       try {
@@ -1217,16 +2146,21 @@ window.services = {
     }
   },
   clearAllPasswordData: () => {
+    if (mobileSync.getStatus().enabled) throw new Error('请先停用双向同步再清空数据')
+    lockEdgeVaultSession()
+    const originalAiHistory = aiVault.readRaw()
     const docs = window.utools.db.allDocs()
     const removedDocs = []
     try {
       docs.forEach(doc => {
-        assertDbResult(window.utools.db.remove(doc), '清空数据失败')
+        assertDbResult(vaultDb.remove(doc), '清空数据失败')
         removedDocs.push(doc)
       })
+      aiVault.clear()
     } catch (error) {
       try {
         insertDocsStrictly(removedDocs, '清空数据回滚失败')
+        aiVault.restoreRaw(originalAiHistory)
       } catch (rollbackError) {
         throw new Error(error.message + '；自动恢复失败：' + rollbackError.message)
       }
@@ -1236,6 +2170,8 @@ window.services = {
     removeSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV')
     removeSecureSetting(secureSettingKeys.webdavUsername, 'webdavBackup.username')
     removeSecureSetting(secureSettingKeys.webdavPassword, 'webdavBackup.password')
+    removeSecureSetting(secureSettingKeys.edgePairingSecret)
+    removeSecureSetting(secureSettingKeys.edgePairedOrigin)
     return true
   },
   recoverInterruptedOperations,
@@ -1264,39 +2200,30 @@ window.services = {
     return removeSecureSetting(secureSettingKeys[key], legacyKeys[key])
   },
   backupToWebdav: async ({ url, username = '', password = '', retentionCount = 10 }) => {
-    if (window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID) || window.utools.db.get(WEBDAV_RESTORE_JOURNAL_ID)) {
-      throw new Error('本地数据正在执行安全迁移，请稍后再备份')
-    }
-    const urls = buildWebdavBackupUrls(url)
-    const content = JSON.stringify(exportBackupDocs(), null, 2)
-    const headers = webdavHeaders(username, password, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Length': Buffer.byteLength(content)
-    })
-    await requestText(urls.fixedUrl, {
-      method: 'PUT',
-      headers
-    }, content)
-    await requestText(urls.historyUrl, {
-      method: 'PUT',
-      headers
-    }, content)
-    let cleanup = null
     try {
-      cleanup = await cleanupWebdavHistoryBackups({
-        directoryUrl: urls.directoryUrl,
-        username,
-        password,
-        retentionCount
-      })
+      return await runWebdavBackup({ url, username, password, retentionCount })
     } catch (error) {
-      cleanup = { error: error.message || '历史备份清理失败' }
+      pushDiagnostic('error', 'webdav', '云备份失败：' + describeError(error), { stage: 'backup' })
+      throw error
     }
-    return { fixedUrl: urls.fixedUrl, historyUrl: urls.historyUrl, cleanup }
   },
-  previewWebdavBackup: async ({ url, username = '', password = '' }) => {
-    const fileUrl = normalizeWebdavFileUrl(url)
-    const text = await requestText(fileUrl, {
+  listWebdavBackups: async ({ url, username = '', password = '' }) => {
+    const urls = buildWebdavBackupUrls(url)
+    const historyUrls = await listWebdavHistoryBackups(urls.directoryUrl, username, password)
+    pushDiagnostic('info', 'webdav', '已列出云端历史备份', { count: historyUrls.length })
+    return {
+      directoryUrl: urls.directoryUrl,
+      fixedFileUrl: urls.fixedUrl,
+      history: historyUrls.map(fileUrl => ({
+        fileUrl,
+        fileName: getFileNameFromUrl(fileUrl),
+        backupAt: parseBackupTimestampFromFileName(getFileNameFromUrl(fileUrl))
+      }))
+    }
+  },
+  previewWebdavBackup: async ({ url = '', username = '', password = '', fileUrl = '' }) => {
+    const targetUrl = fileUrl ? normalizeWebdavFileUrl(fileUrl) : normalizeWebdavFileUrl(url)
+    const text = await requestText(targetUrl, {
       method: 'GET',
       headers: webdavHeaders(username, password)
     })
@@ -1304,22 +2231,49 @@ window.services = {
     try {
       backup = JSON.parse(text)
     } catch (error) {
+      pushDiagnostic('error', 'webdav', '云备份文件不是合法 JSON', { file: getFileNameFromUrl(targetUrl) })
       throw new Error('WebDAV 备份文件不是合法 JSON')
     }
     const previewToken = crypto.createHash('sha256').update(text).digest('hex')
     pendingWebdavBackups.clear()
-    pendingWebdavBackups.set(previewToken, { backup, fileUrl })
-    return { ...getBackupSummary(backup), previewToken }
+    pendingWebdavBackups.set(previewToken, { backup, fileUrl: targetUrl })
+    return { ...getBackupSummary(backup), previewToken, fileName: getFileNameFromUrl(targetUrl), fileUrl: targetUrl }
   },
-  restoreFromWebdav: async ({ url, previewToken = '' }) => {
+  restoreFromWebdav: async ({ url = '', fileUrl = '', previewToken = '' }) => {
+    if (mobileSync.getStatus().enabled) throw new Error('请先停用双向同步，恢复后重新建立同步代次')
     if (!previewToken) throw new Error('请先预览云端备份再确认恢复')
     const pending = pendingWebdavBackups.get(previewToken)
     if (!pending) throw new Error('恢复预览已失效，请重新预览云端备份')
-    if (pending.fileUrl !== normalizeWebdavFileUrl(url)) throw new Error('恢复地址已变化，请重新预览云端备份')
+    const expectedUrl = fileUrl ? normalizeWebdavFileUrl(fileUrl) : normalizeWebdavFileUrl(url)
+    if (pending.fileUrl !== expectedUrl) throw new Error('恢复地址已变化，请重新预览云端备份')
     const restoredCount = importBackupDocs(pending.backup)
     pendingWebdavBackups.clear()
+    pushDiagnostic('info', 'webdav', '已从云端备份恢复', { docCount: restoredCount, file: getFileNameFromUrl(expectedUrl) })
     return restoredCount
   },
+  logDiagnostic: (level, scope, message, detail) => {
+    const entry = pushDiagnostic(level, scope, message, detail)
+    const detailText = entry.detail === undefined ? '' : ' ' + JSON.stringify(entry.detail)
+    console.info('[密码管理][诊断][' + entry.scope + '] ' + entry.message + detailText)
+    return true
+  },
+  getDiagnostics: () => diagnosticEntries.map(entry => ({ ...entry })),
+  getDiagnosticText,
+  clearDiagnostics: () => {
+    diagnosticEntries.length = 0
+    return true
+  },
+  getAutoLockMinutes,
+  setAutoLockMinutes: (value) => {
+    const minutes = normalizeAutoLockMinutes(value)
+    writeSecureSetting(secureSettingKeys.autoLockMinutes, String(minutes))
+    // 立即按新设置刷新当前会话的有效期
+    if (edgeVaultSession.keyIV) touchEdgeVaultSession()
+    pushDiagnostic('info', 'settings', '更新自动锁定时间', { minutes })
+    return minutes
+  },
+  parseTotpInput: (input) => parseTotpInput(input),
+  generateTotpCode: (options) => generateTotpCode(options),
   verifyPassword: (password) => {
     const passDoc = window.utools.db.get('bcryptpass')
     if (!passDoc) return false
@@ -1330,24 +2284,7 @@ window.services = {
   },
   encryptValue,
   decryptValue,
-  migrateLegacyEncryption: (keyiv) => {
-    if (!keyiv || !keyiv.keyV2) return { migrated: 0 }
-    const accounts = window.utools.db.allDocs('account/')
-    const changed = []
-    accounts.forEach(account => {
-      let hasLegacyValue = false
-      ENCRYPTED_ACCOUNT_FIELDS.forEach(field => {
-        if (account[field] && !String(account[field]).startsWith(AES_GCM_PREFIX)) hasLegacyValue = true
-      })
-      if (Array.isArray(account.passwordHistory) && account.passwordHistory.some(item => item && item.value && !String(item.value).startsWith(AES_GCM_PREFIX))) {
-        hasLegacyValue = true
-      }
-      if (hasLegacyValue) changed.push(migrateAccountDoc(account, keyiv, keyiv))
-    })
-    const result = changed.length > 0 ? window.utools.db.bulkDocs(changed) : []
-    assertBulkDocsResult(result, changed.length, '旧版密文升级失败')
-    return { migrated: changed.length }
-  },
+  migrateLegacyEncryption,
   autofillCredential: async ({ username = '', password = '', submit = false, copyPasswordAfter = true }) => {
     if (!window.utools.simulateKeyboardTap) throw new Error('当前 uTools 版本不支持模拟键盘')
     const startedAt = getNow()
@@ -1393,13 +2330,23 @@ window.services = {
     return result
   },
   analyzeImportWithAI: async ({ apiKey, baseUrl = 'https://api.openai.com/v1', apiMode = 'responses', model = 'gpt-5', sourceType = 'text', fileName = '', content = '' }) => {
-    if (!apiKey) throw new Error('请先输入 OpenAI API Key')
+    const isCli = apiMode === 'cli_agy' || apiMode === 'cli_codex'
+    if (!apiKey && !isCli) throw new Error('请先输入 OpenAI API Key')
     const { clipped, userText } = buildAiImportUserText({ sourceType, fileName, content })
     if (!clipped.text) throw new Error(sourceType === 'file' ? '请选择要分析的文件' : '请输入要分析的文字')
     const apiBaseUrl = normalizeApiBaseUrl(baseUrl)
     let response = null
     let text = ''
-    if (apiMode === 'chat_completions') {
+    if (isCli) {
+      const cliType = apiMode === 'cli_agy' ? 'agy' : 'codex'
+      text = await callLocalCli({
+        cliType,
+        model,
+        instructions: buildAiImportInstructions(sourceType),
+        schema: AI_IMPORT_SCHEMA,
+        messages: [{ role: 'user', content: userText }]
+      })
+    } else if (apiMode === 'chat_completions') {
       response = await requestJson(apiBaseUrl + '/chat/completions', {
         method: 'POST',
         headers: {

@@ -46,19 +46,40 @@ const nodeTarget = {
   itemType: monitor.getItemType()
 }))
 @DragSource('treenode', nodeSource, (connect, monitor) => ({
-  connectDragSource: connect.dragSource(),
-  connectDragPreview: connect.dragPreview()
+  connectDragSource: connect.dragSource()
   // isDragging: monitor.isDragging()
 }))
 class TreeNode extends React.Component {
   render () {
-    const { isOverCurrent, canDrop, connectDragPreview, connectDragSource, connectDropTarget, deep, onClick, isParent, children, isSelected, isInput, title, badge, onBlur, onExpand } = this.props
+    const { isOverCurrent, canDrop, connectDragSource, connectDropTarget, deep, onClick, isParent, children, isSelected, isInput, title, badge, onBlur, onExpand } = this.props
     const left = deep * 16 + (isParent ? 0 : 15) + 8
     return connectDragSource(connectDropTarget(
       <div style={(isOverCurrent && canDrop) ? { opacity: 0.3 } : null}>
-        <div onClick={onClick} className='tree-node'>
+        <div
+          onClick={onClick}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onClick(e)
+            }
+          }}
+          role='button'
+          tabIndex={0}
+          aria-pressed={isSelected}
+          aria-label={title}
+          className='tree-node'
+        >
           <div style={{ paddingLeft: left }} className={'tree-node-body' + (isSelected ? ' tree-node-selected' : '')}>
-            {isParent && <div onClick={onExpand} className={children ? 'tree-node-icon-arrow-down' : 'tree-node-icon-arrow-right'} />}
+            {isParent && (
+              <button
+                type='button'
+                onClick={onExpand}
+                aria-label={(children ? '收起' : '展开') + title}
+                aria-expanded={Boolean(children)}
+                className={children ? 'tree-node-icon-arrow-down' : 'tree-node-icon-arrow-right'}
+              />
+            )}
             {isInput ? (
               <div onClick={(e) => e.stopPropagation()} className='tree-node-edit-box'>
                 <input
@@ -75,7 +96,6 @@ class TreeNode extends React.Component {
             )}
             {(!isInput && badge > 0) && <div className='tree-node-badge'><span>{badge}</span></div>}
           </div>
-          {connectDragPreview(<div style={{ left }} className='tree-node-preview'>{title}</div>)}
         </div>
         {children}
       </div>))

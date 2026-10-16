@@ -3,7 +3,7 @@ const globals = require('globals')
 
 module.exports = [
   {
-    ignores: ['dist/**', 'node_modules/**', 'public/bcrypt/**'],
+    ignores: ['dist/**', 'dist-edge/**', 'artifacts/**', 'node_modules/**', 'public/bcrypt/**'],
     linterOptions: {
       reportUnusedDisableDirectives: 'off'
     }
@@ -34,12 +34,57 @@ module.exports = [
     }
   },
   {
-    files: ['public/preload.js', 'scripts/**/*.js', 'webpack.config.js'],
+    files: ['edge-extension/src/**/*.js'],
+    languageOptions: {
+      parser: babelParser,
+      parserOptions: {
+        requireConfigFile: false,
+        sourceType: 'module',
+        babelOptions: {
+          presets: ['@babel/preset-react']
+        }
+      },
+      globals: {
+        ...globals.browser,
+        ...globals.serviceworker,
+        ...globals.webextensions
+      }
+    },
+    rules: {
+      'no-constant-condition': 'error',
+      'no-dupe-keys': 'error',
+      'no-undef': 'error',
+      'no-unreachable': 'error',
+      'no-unsafe-finally': 'error'
+    }
+  },
+  {
+    files: ['windows/renderer.jsx'],
+    languageOptions: {
+      parser: babelParser,
+      parserOptions: {
+        requireConfigFile: false,
+        sourceType: 'module',
+        babelOptions: { presets: ['@babel/preset-react'] }
+      },
+      globals: globals.browser
+    },
+    rules: {
+      'no-constant-condition': 'error',
+      'no-dupe-keys': 'error',
+      'no-undef': 'error',
+      'no-unreachable': 'error',
+      'no-unsafe-finally': 'error'
+    }
+  },
+  {
+    files: ['windows/main.js', 'windows/preload.cjs', 'public/preload.js', 'public/edge-bridge.js', 'public/ai-vault.js', 'public/codex-models.js', 'public/mobile-sync*.js', 'public/mobile-pairing.js', 'scripts/**/*.js', 'webpack*.config.js'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: {
         ...globals.browser,
-        ...globals.node
+        ...globals.node,
+        ...globals.webextensions
       }
     },
     rules: {

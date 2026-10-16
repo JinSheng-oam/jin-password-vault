@@ -1,6 +1,6 @@
 import React from 'react'
 import { Button, Tooltip } from 'antd'
-import { LoginOutlined } from '@ant-design/icons'
+import { LoginOutlined, StarFilled } from '@ant-design/icons'
 import { DragSource, DropTarget } from 'react-dnd'
 
 const boxSource = {
@@ -57,17 +57,21 @@ class AccountItem extends React.Component {
   render () {
     const { isDragging, isOver, canDrop, connectDropTarget, connectDragSource, data, isSelected } = this.props
     return connectDropTarget(connectDragSource(
-      <div style={{ opacity: isDragging ? 0 : 1 }} className='account-item'>
+      <div className={'account-item' + (isDragging ? ' account-item-dragging' : '')}>
         {(isOver && canDrop) && <div className='account-item-sort' />}
         <div className={'account-item-body' + (isSelected ? ' account-item-selected' : '')}>
           <div className='account-item-content'>
-            <div id={data.account._id + '_title'}>{data.title}</div>
-            <div className='account-item-username' id={data.account._id + '_username'}>{data.username}</div>
+            <div className='account-item-title' id={data.account._id + '_title'} title={data.title}>
+              {data.account.favorite && <StarFilled className='account-item-favorite' aria-label='已收藏' />}
+              {data.title}
+            </div>
+            <div className='account-item-username' id={data.account._id + '_username'} title={data.username}>{data.username}</div>
           </div>
           <Tooltip title='自动填充账号'>
             <Button
               className='account-item-autofill'
               type='text'
+              aria-label='自动填充账号'
               icon={<LoginOutlined />}
               onClick={this.handleAutofill}
               onMouseDown={(event) => {

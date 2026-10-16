@@ -22,9 +22,18 @@ for (const field of ['main', 'logo', 'preload']) {
 
 assert.ok(Array.isArray(builtPlugin.features) && builtPlugin.features.length > 0, 'plugin.json 缺少功能入口')
 assert.equal(sha256(path.join(publicDir, 'preload.js')), sha256(path.join(distDir, 'preload.js')), 'preload.js 在构建时被改写')
+assert.equal(sha256(path.join(publicDir, 'edge-bridge.js')), sha256(path.join(distDir, 'edge-bridge.js')), 'edge-bridge.js 在构建时被改写')
+assert.equal(sha256(path.join(publicDir, 'ai-vault.js')), sha256(path.join(distDir, 'ai-vault.js')), 'ai-vault.js 在构建时被改写')
+for (const file of ['codex-models.js', 'mobile-sync.js', 'mobile-sync-core.js', 'mobile-sync-transport.js', 'mobile-pairing.js']) {
+  assert.equal(sha256(path.join(publicDir, file)), sha256(path.join(distDir, file)), file + ' 在构建时被改写或缺失')
+}
 
 const builtPreload = fs.readFileSync(path.join(distDir, 'preload.js'), 'utf8')
 assert.match(builtPreload, /window\.services\s*=/, '构建后的 preload.js 缺少服务桥接')
 assert.ok(builtPreload.split(/\r?\n/).length > 500, '构建后的 preload.js 疑似被压缩或混淆')
+
+const builtEdgeBridge = fs.readFileSync(path.join(distDir, 'edge-bridge.js'), 'utf8')
+assert.match(builtEdgeBridge, /module\.exports\s*=/, '构建后的 edge-bridge.js 缺少 CommonJS 导出')
+assert.ok(builtEdgeBridge.split(/\r?\n/).length > 200, '构建后的 edge-bridge.js 疑似被压缩或混淆')
 
 console.log('插件构建产物校验通过')

@@ -21,15 +21,16 @@ const zoneTarget = {
 
 @DropTarget('treenode', zoneTarget, (connect, monitor) => ({
   connectDropTarget: connect.dropTarget(),
+  isDragging: monitor.getItemType() === 'treenode',
   isOverCurrent: monitor.isOver({ shallow: true }),
   canDrop: monitor.canDrop()
 }))
 class TreeDropZone extends React.Component {
   render () {
-    const { connectDropTarget, isOverCurrent, canDrop, deep } = this.props
+    const { connectDropTarget, isDragging, isOverCurrent, canDrop, deep } = this.props
     const left = deep * 16 + 8
     return connectDropTarget(
-      <div className='tree-drop-zone'>
+      <div className={'tree-drop-zone' + (isDragging ? ' tree-drop-zone-dragging' : '')}>
         {(isOverCurrent && canDrop) && <div style={{ marginLeft: left }} className='tree-drop-zone-line' />}
       </div>)
   }

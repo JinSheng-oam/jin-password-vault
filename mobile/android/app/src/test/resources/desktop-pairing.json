@@ -1,0 +1,24 @@
+{
+  "notice": "TEST ONLY invented credentials",
+  "envelope": {
+    "app": "utpm-mobile-pairing",
+    "protocol": 1,
+    "vaultId": "fixture-vault-1234",
+    "epoch": "fixture-epoch-1234",
+    "salt": "00112233445566778899aabbccddeeff",
+    "passwordHash": "$2b$10$AGcknT.2YDX.4yiYbRtfReibRYhn/b.HcjM3XHJx.Kd2mYuiXIL7u",
+    "nonce": "ae0faffa5774805a0d3260fa36787c21",
+    "expiresAt": 2000000180000,
+    "iv": "b2757fedb3948676aef73798",
+    "tag": "c8e17ccc79124216e7322ff1a1500783",
+    "ciphertext": "fb47bfb732401de4c2717371eb079019c584369d19e0b1c1a7ea2b7cb4124c7ef2c34a19a3fe09f830ae4d0b387dbf0511b46347d1116a3b5639eaf4242ed2b1e45cac282ade33d14e8cc00d84d726edbb7b314ed9d534e3899d1f6effaa067cc8e5368cde436f66eb697f78e34e3bbfbb2bd98911b2db9c55d37f1ccfde"
+  },
+  "connection": {
+    "url": "https://example.invalid/dav/中文/",
+    "username": "假用户名+中文",
+    "password": "虚构WebDAV🔐",
+    "allowHttp": false
+  },
+  "password": "测试主密码!中文🔐",
+  "now": 2000000000000
+}

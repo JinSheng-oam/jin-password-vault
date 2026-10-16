@@ -1,39 +1,12 @@
 import React from 'react'
 import AccountForm from './AccountForm'
+import { FolderOutlined, KeyOutlined } from '@ant-design/icons'
+import { searchVault } from './vaultSearch'
 
 export default class Search extends React.Component {
-  state = {
-    list: [],
-    selectedIndex: 0
-  }
-
-  groupId2NameCache = {}
-
-  keydownAction = (e) => {
-    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
-      if (this.state.list.length < 2) return
-      e.preventDefault()
-      const { list, selectedIndex } = this.state
-      if (e.code === 'ArrowUp') {
-        if (selectedIndex === 0) {
-          this.setState({ selectedIndex: list.length - 1 })
-        } else {
-          this.setState({ selectedIndex: selectedIndex - 1 })
-        }
-      } else {
-        if (selectedIndex === list.length - 1) {
-          this.setState({ selectedIndex: 0 })
-        } else {
-          this.setState({ selectedIndex: selectedIndex + 1 })
-        }
-      }
-    }
-  }
+  state = { selectedAccountId: '' }
 
   componentDidMount () {
-    this.groupDic = {}
-    this.generateGroupDic(this.props.groupTree, this.groupDic)
-    this.search(this.props.searchKey)
     window.addEventListener('keydown', this.keydownAction)
   }
 
@@ -41,105 +14,64 @@ export default class Search extends React.Component {
     window.removeEventListener('keydown', this.keydownAction)
   }
 
-  UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
-    if (this.props.searchKey !== nextProps.searchKey) {
-      this.search(nextProps.searchKey)
-    }
-  }
-
-  getGroupName = (id, groupName, visited = new Set()) => {
-    const group = this.groupDic[id]
-    if (!group || visited.has(id)) return groupName || '未知分组'
-    visited.add(id)
-    const name = group.name + (groupName ? '-' : '') + groupName
-    if (group.parentId) {
-      return this.getGroupName(group.parentId, name, visited)
-    } else {
-      return name
-    }
-  }
-
-  generateGroupDic = (array, dic) => {
-    for (const g of array) {
-      dic[g._id] = g
-      if (g.childs) {
-        this.generateGroupDic(g.childs, dic)
-      }
-    }
-  }
-
-  groupName = (id) => {
-    if (id in this.groupId2NameCache) {
-      return this.groupId2NameCache[id]
-    }
-    const groupName = this.getGroupName(id, '')
-    this.groupId2NameCache[id] = groupName
-    return groupName
-  }
-
-  search (key) {
-    key = key.toLowerCase()
-    const searchResult = []
-    for (const id in this.props.decryptAccountDic) {
-      const cdata = this.props.decryptAccountDic[id]
-      const titleIndex = cdata.title ? cdata.title.toLowerCase().indexOf(key) : -1
-      const usernameIndex = cdata.username ? cdata.username.toLowerCase().indexOf(key) : -1
-      if (titleIndex === -1 && usernameIndex === -1) continue
-      let weight = 0
-      if (titleIndex === 0) {
-        weight += 999 - cdata.title.length
-      }
-      if (usernameIndex === 0) {
-        weight += 999 - cdata.username.length
-      }
-      if (titleIndex > 0) {
-        weight += 99 - titleIndex
-      }
-      if (usernameIndex > 0) {
-        weight += 99 - usernameIndex
-      }
-      searchResult.push({ row: cdata, weight })
-    }
-    if (searchResult.length > 0) {
-      this.setState({ list: searchResult.sort((a, b) => b.weight - a.weight).map(x => x.row), selectedIndex: 0 })
-    } else {
-      this.setState({ list: [], selectedIndex: 0 })
-    }
-  }
-
-  select = (index) => {
-    if (index === this.state.selectedIndex) return
-    this.setState({ selectedIndex: index })
+  keydownAction = (event) => {
+    if (event.code !== 'ArrowUp' && event.code !== 'ArrowDown') return
+    if (event.target && ['INPUT', 'TEXTAREA'].includes(event.target.nodeName)) return
+    const { accounts } = searchVault(this.props.searchKey, this.props.groupTree, this.props.decryptAccountDic)
+    if (accounts.length < 2) return
+    event.preventDefault()
+    const selectedIndex = Math.max(0, accounts.findIndex(item => item.account._id === this.state.selectedAccountId))
+    const offset = event.code === 'ArrowUp' ? -1 : 1
+    const nextIndex = (selectedIndex + offset + accounts.length) % accounts.length
+    this.setState({ selectedAccountId: accounts[nextIndex].account._id })
   }
 
   render () {
-    if (this.state.list.length === 0) return <div className='search-empty'>未检索到数据</div>
-    const { keyIV, onAccountUpdate, decryptAccountDic } = this.props
-    const { list, selectedIndex } = this.state
+    const { keyIV, onAccountUpdate, decryptAccountDic, groupTree, group2Accounts, searchKey, onOpenGroup } = this.props
+    const { groups, accounts } = searchVault(searchKey, groupTree, decryptAccountDic)
+    const selectedAccount = accounts.find(item => item.account._id === this.state.selectedAccountId) || accounts[0]
+    this.renderedSelectedAccountId = selectedAccount?.account._id
     return (
-      <div className='search-body'>
+      <div className={'search-body' + (selectedAccount ? '' : ' search-body-groups-only')}>
         <div className='search-list'>
-          <table>
-            <thead>
-              <tr><th>分组</th><th>标题</th><th>用户名</th></tr>
-            </thead>
-            <tbody>
-              {
-                list.map((a, i) => (
-                  <tr onClick={() => this.select(i)} className={selectedIndex === i ? 'search-selected' : null} key={a.account._id}>
-                    <td span={8}>{this.groupName(a.account.groupId)}</td>
-                    <td id={a.account._id + '_title'} span={8}>{a.title}</td>
-                    <td id={a.account._id + '_username'} span={8}>{a.username}</td>
-                  </tr>))
-              }
-            </tbody>
-          </table>
+          {groups.length > 0 && (
+            <section className='search-section' aria-label={'分组结果 ' + groups.length + ' 条'}>
+              <div className='search-section-title'>分组 <span>{groups.length}</span></div>
+              {groups.map(item => (
+                <button type='button' className='search-result search-group-result' key={item.node._id} onClick={() => onOpenGroup(item)}>
+                  <FolderOutlined aria-hidden='true' />
+                  <span className='search-result-content'><strong>{item.node.name}</strong><small>{item.path}</small></span>
+                  <span className='search-result-count'>{(group2Accounts[item.node._id] || []).length} 个账号</span>
+                </button>
+              ))}
+            </section>
+          )}
+          {accounts.length > 0 && (
+            <section className='search-section' aria-label={'账号结果 ' + accounts.length + ' 条'}>
+              <div className='search-section-title'>账号 <span>{accounts.length}</span></div>
+              {accounts.map(item => (
+                <button
+                  type='button'
+                  className={'search-result' + (selectedAccount && selectedAccount.account._id === item.account._id ? ' search-selected' : '')}
+                  key={item.account._id}
+                  onClick={() => this.setState({ selectedAccountId: item.account._id })}
+                  aria-current={selectedAccount && selectedAccount.account._id === item.account._id ? 'true' : undefined}
+                >
+                  <KeyOutlined aria-hidden='true' />
+                  <span className='search-result-content'><strong>{item.title || '未命名账号'}</strong><small>{item.username || item.link || '无用户名'}</small></span>
+                  <span className='search-result-path'>{item.groupPath}</span>
+                </button>
+              ))}
+            </section>
+          )}
+          {groups.length === 0 && accounts.length === 0 && <div className='search-empty'>没有找到匹配的分组或账号</div>}
         </div>
         <div className='search-form'>
-          {
-            <AccountForm keyIV={keyIV} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={list[selectedIndex].account} />
-          }
+          {selectedAccount
+            ? <AccountForm ref={form => { this.accountFormRef = form }} key={selectedAccount.account._id} keyIV={keyIV} onUpdate={onAccountUpdate} decryptAccountDic={decryptAccountDic} data={selectedAccount.account} />
+            : <div className='search-form-empty'>选择账号可查看详情；选择分组可返回分组列表。</div>}
         </div>
-      </div>)
+      </div>
+    )
   }
 }

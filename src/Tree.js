@@ -5,6 +5,7 @@ import TreeDropZone from './TreeDropZone'
 import { Button, Dropdown, Tooltip } from 'antd'
 import { DeleteOutlined, DownloadOutlined, EditOutlined, FolderAddOutlined, RobotOutlined, SortAscendingOutlined, SortDescendingOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { getGroupSortLabel, getGroupSortValue, GROUP_SORT_MODE_LABELS, normalizeGroupSortMode, normalizeSortOrder, readGroupSortPreference, saveGroupSortPreference, sortGroupNodes } from './groupSort'
+import { listGroups } from './vaultSearch'
 
 export default class Tree extends React.Component {
   state={
@@ -40,7 +41,9 @@ export default class Tree extends React.Component {
         }
       }, 1000)
     }
-    const selectedKey = window.localStorage.getItem('grouptree.selectedKey')
+    const restored = this.props.restoreGroupId ? listGroups(this.props.groupTree).find(item => item.node._id === this.props.restoreGroupId) : null
+    if (restored) this.setState({ expandIds: [...new Set([...(Array.isArray(expandIds) ? expandIds : []), ...restored.ancestorIds])] })
+    const selectedKey = restored ? restored.key : window.localStorage.getItem('grouptree.selectedKey')
     if (selectedKey) {
       this.initialSelectTimer = setTimeout(() => { this.select(selectedKey) }, 10)
     } else {
@@ -687,7 +690,6 @@ export default class Tree extends React.Component {
           <span className='tree-header-right'>
             <Dropdown trigger={['click']} placement='bottomRight' menu={this.buildSortMenu()}>
               <Button
-                tabIndex={-1}
                 type='text'
                 size='small'
                 className={'tree-header-sort' + (customSort ? ' tree-header-sort-active' : '')}
@@ -706,27 +708,27 @@ export default class Tree extends React.Component {
         <div className='tree-footer'>
           <Tooltip title='新增分组'>
             <div>
-              <Button tabIndex={-1} type='text' disabled={Boolean(inputKey)} icon={<FolderAddOutlined />} onClick={this.handleCreate} />
+              <Button type='text' aria-label='新增分组' disabled={Boolean(inputKey)} icon={<FolderAddOutlined />} onClick={this.handleCreate} />
             </div>
           </Tooltip>
           <Tooltip title='修改分组'>
             <div>
-              <Button tabIndex={-1} type='text' disabled={!isEdit} icon={<EditOutlined />} onClick={this.handleEdit} />
+              <Button type='text' aria-label='修改分组' disabled={!isEdit} icon={<EditOutlined />} onClick={this.handleEdit} />
             </div>
           </Tooltip>
           <Tooltip title='导出分组帐号数据'>
             <div>
-              <Button tabIndex={-1} type='text' disabled={!isEdit} icon={<DownloadOutlined />} onClick={this.handleExport} />
+              <Button type='text' aria-label='导出分组帐号数据' disabled={!isEdit} icon={<DownloadOutlined />} onClick={this.handleExport} />
             </div>
           </Tooltip>
           <Tooltip title='AI 智能导入'>
             <div>
-              <Button tabIndex={-1} type='text' icon={<RobotOutlined />} onClick={this.props.onAiImport} />
+              <Button type='text' aria-label='AI 智能导入' icon={<RobotOutlined />} onClick={this.props.onAiImport} />
             </div>
           </Tooltip>
           <Tooltip title='删除分组'>
             <div>
-              <Button tabIndex={-1} type='text' disabled={!isDelete} icon={<DeleteOutlined />} onClick={this.handleDelete} />
+              <Button type='text' aria-label='删除分组' disabled={!isDelete} icon={<DeleteOutlined />} onClick={this.handleDelete} />
             </div>
           </Tooltip>
         </div>

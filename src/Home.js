@@ -9,6 +9,10 @@ import SnackbarMessage from './SnackbarMessage'
 import ExportDialog from './ExportDialog'
 import AIImportDialog from './AIImportDialog'
 import Reset from './Reset'
+import HealthCheckDialog from './HealthCheckDialog'
+import AIVaultDialog from './AIVaultDialog'
+import { Button, Input } from 'antd'
+import { RobotOutlined, SearchOutlined } from '@ant-design/icons'
 
 const getSavedWebdavSyncStatus = () => {
   const status = window.localStorage.getItem('webdavBackup.lastStatus') || 'idle'
@@ -35,16 +39,29 @@ class Home extends React.Component {
     snackbarMessage: { key: 0, type: 'info', body: '' },
     exportData: null,
     aiImportOpen: false,
+    aiVaultOpen: false,
+    aiVaultAccountIds: [],
+    vaultRevision: 0,
     settingOpen: false,
+    settingTab: 'security',
+    healthCheckOpen: false,
+    focusAccountId: '',
     webdavSyncStatus: getSavedWebdavSyncStatus()
   }
 
   handleDetectLive = () => {
     // 窗口无焦点 5 分钟，自动退出
-    this.detectLiveTimeout = setTimeout(() => {
+    const detect = () => {
       this.detectLiveTimeout = null
+      const session = window.services.getVaultSessionStatus()
+      const remaining = session && session.unlocked ? session.expiresAt - Date.now() : 0
+      if (remaining > 0) {
+        this.detectLiveTimeout = setTimeout(detect, Math.min(remaining, 5 * 60 * 1000))
+        return
+      }
       this.props.onOut()
-    }, 5 * 60 * 1000)
+    }
+    this.detectLiveTimeout = setTimeout(detect, 5 * 60 * 1000)
   }
 
   handleClearDetectLiveTimeout = () => {
@@ -54,6 +71,11 @@ class Home extends React.Component {
   }
 
   componentDidMount () {
+    try { window.services.aiVault.recover() } catch (error) {
+      this.showMessage(error.message, 'error')
+      this.props.onOut()
+      return
+    }
     const groups = window.utools.db.allDocs('group/')
     const groupDic = {}
     const groupIds = []
@@ -102,6 +124,14 @@ class Home extends React.Component {
               decryptAccountDic[account._id].decryptError = true
             }
           }
+          if (account.link) {
+            try {
+              decryptAccountDic[account._id].link = window.services.decryptValue(keyiv, account.link)
+            } catch (e) {
+              decryptAccountDic[account._id].link = ''
+              decryptAccountDic[account._id].decryptError = true
+            }
+          }
         }
         for (const groupId in group2Accounts) {
           if (group2Accounts[groupId].length > 1) {
@@ -112,14 +142,26 @@ class Home extends React.Component {
     }
     this.setState({ groupTree, groupIds, group2Accounts, decryptAccountDic })
     window.addEventListener('blur', this.handleDetectLive)
+    window.addEventListener('vault-locked', this.props.onOut)
     window.addEventListener('focus', this.handleClearDetectLiveTimeout)
     window.utools.setSubInput(({ text }) => {
-      this.setState({ searchKey: text })
-    }, '标题/用户名搜索')
+      this.setState({ searchKey: text || '' })
+    }, '搜索账号或分组')
+    window.addEventListener('keydown', this.handleSearchShortcut)
     this.startWebdavAutoSync()
+    window.addEventListener('mobile-sync-changed', this.reloadAfterMobileSync)
+    window.addEventListener('mobile-sync-before', this.flushBeforeMobileSync)
+    window.addEventListener('focus', this.runMobileSync)
+    this.mobileSyncTimer = setInterval(this.runMobileSync, 60000)
+    this.runMobileSync()
   }
 
   componentWillUnmount () {
+    clearInterval(this.mobileSyncTimer)
+    window.removeEventListener('mobile-sync-changed', this.reloadAfterMobileSync)
+    window.removeEventListener('mobile-sync-before', this.flushBeforeMobileSync)
+    window.removeEventListener('focus', this.runMobileSync)
+    window.removeEventListener('keydown', this.handleSearchShortcut)
     const { group2Accounts, sortedGroup } = this.state
     if (sortedGroup.length > 0) {
       for (const groupId of sortedGroup) {
@@ -129,7 +171,7 @@ class Home extends React.Component {
             const account = group2Accounts[groupId][i]
             if (account.sort !== i) {
               account.sort = i
-              window.utools.db.put(account)
+              window.services.vaultDb.put(account)
             }
           }
         }
@@ -138,12 +180,22 @@ class Home extends React.Component {
     this.handleClearDetectLiveTimeout()
     this.stopWebdavAutoSync()
     window.removeEventListener('blur', this.handleDetectLive)
+    window.removeEventListener('vault-locked', this.props.onOut)
     window.removeEventListener('focus', this.handleClearDetectLiveTimeout)
   }
 
   showMessage = (body, type = 'info') => {
     this.setState({ snackbarMessage: { key: Date.now(), body, type } })
   }
+
+  runMobileSync = () => window.services?.mobileSync?.sync?.().catch?.(() => {})
+
+  flushBeforeMobileSync = () => {
+    const area = this.accountAreaRef || this.searchAreaRef
+    if (area?.accountFormRef) area.accountFormRef.flushPendingChanges()
+  }
+
+  reloadAfterMobileSync = () => this.reloadAfterAi()
 
   alertDbError = () => {
     this.showMessage('数据写入错误，保存失败', 'error')
@@ -220,7 +272,7 @@ class Home extends React.Component {
   handleGroupUpdate = (node) => {
     const group = { ...node }
     delete group.childs
-    const result = window.utools.db.put(group)
+    const result = window.services.vaultDb.put(group)
     if (result.ok) {
       node._rev = result.rev
       return true
@@ -231,7 +283,7 @@ class Home extends React.Component {
   }
 
   handleGroupCreate = (node, parentNode) => {
-    const result = window.utools.db.put({
+    const result = window.services.vaultDb.put({
       _id: this.buildDocId('group'),
       name: node.name,
       parentId: parentNode ? parentNode._id : ''
@@ -247,7 +299,7 @@ class Home extends React.Component {
   }
 
   handleGroupDelete = (node) => {
-    const result = window.utools.db.remove(node)
+    const result = window.services.vaultDb.remove(node)
     if (result.error) {
       this.alertDbError()
       return false
@@ -273,6 +325,62 @@ class Home extends React.Component {
     this.setState({ selectedGroupId: node ? node._id : '' })
   }
 
+  handleOpenAiVault = () => {
+    const area = this.accountAreaRef || this.searchAreaRef
+    if (area?.accountFormRef) area.accountFormRef.flushPendingChanges()
+    let ids = []
+    if (this.state.searchKey.trim()) {
+      ids = [this.searchAreaRef?.renderedSelectedAccountId].filter(Boolean)
+    } else {
+      const selectedIds = this.accountAreaRef?.renderedSelectedAccountIds
+      if (Array.isArray(selectedIds) && selectedIds.length > 0) {
+        ids = selectedIds
+      } else if (this.accountAreaRef?.renderedSelectedAccountId) {
+        ids = [this.accountAreaRef.renderedSelectedAccountId]
+      }
+    }
+    let effectiveGroupId = this.state.selectedGroupId
+    if (!effectiveGroupId && ids.length > 0) {
+      const accountDoc = this.state.decryptAccountDic?.[ids[0]]?.account || window.utools?.db?.get?.(ids[0])
+      if (accountDoc?.groupId) effectiveGroupId = accountDoc.groupId
+    }
+    if (!effectiveGroupId && this.state.groupTree?.length > 0) {
+      effectiveGroupId = this.state.groupTree[0]._id
+    }
+    this.setState({
+      aiVaultOpen: true,
+      aiVaultAccountIds: ids,
+      selectedGroupId: effectiveGroupId || this.state.selectedGroupId
+    })
+  }
+
+  reloadAfterAi = () => {
+    const selectedAccountId = this.state.searchKey.trim() ? this.searchAreaRef?.renderedSelectedAccountId : this.accountAreaRef?.renderedSelectedAccountId
+    const groups = window.utools.db.allDocs('group/')
+    const groupDic = Object.fromEntries(groups.map(g => [g._id, g]))
+    const groupTree = []
+    groups.forEach(g => {
+      if (g.parentId && groupDic[g.parentId]) {
+        const parent = groupDic[g.parentId]
+        parent.childs = [...(parent.childs || []), g]
+      } else groupTree.push(g)
+    })
+    const group2Accounts = {}
+    const decryptAccountDic = {}
+    window.utools.db.allDocs('account/').forEach(account => {
+      group2Accounts[account.groupId] = [...(group2Accounts[account.groupId] || []), account]
+      decryptAccountDic[account._id] = { account }
+      ;['title', 'username', 'link'].forEach(field => {
+        try { decryptAccountDic[account._id][field] = account[field] ? window.services.decryptValue(this.props.keyIV, account[field]) : '' } catch (error) { decryptAccountDic[account._id][field] = ''; decryptAccountDic[account._id].decryptError = true }
+      })
+    })
+    Object.values(group2Accounts).forEach(accounts => accounts.sort((a, b) => (a.sort || 0) - (b.sort || 0)))
+    const focusedAccount = decryptAccountDic[selectedAccountId]?.account
+    const selectedGroupId = focusedAccount?.groupId || (groupDic[this.state.selectedGroupId] ? this.state.selectedGroupId : groupTree[0]?._id || '')
+    this.setState({ groupTree, groupIds: groups.map(g => g._id), group2Accounts, decryptAccountDic, selectedGroupId, focusAccountId: focusedAccount?._id || '', sortedGroup: [], vaultRevision: this.state.vaultRevision + 1 })
+    this.runWebdavAutoSync()
+  }
+
   handleAccountCreate = () => {
     const { selectedGroupId, group2Accounts, decryptAccountDic } = this.state
     if (!selectedGroupId) return
@@ -287,7 +395,7 @@ class Home extends React.Component {
     } else {
       newAccount.sort = 0
     }
-    const result = window.utools.db.put(newAccount)
+    const result = window.services.vaultDb.put(newAccount)
     if (result.error) {
       return this.alertDbError()
     }
@@ -304,7 +412,13 @@ class Home extends React.Component {
   }
 
   handleAccountUpdate = (account) => {
-    const result = window.utools.db.put(account)
+    const updated = this.writeAccountDoc(account)
+    if (updated) this.refreshDecryptedCache(account)
+    return updated
+  }
+
+  writeAccountDoc = (account) => {
+    const result = window.services.vaultDb.put(account)
     if (result.ok) {
       account._rev = result.rev
       return true
@@ -316,7 +430,7 @@ class Home extends React.Component {
           return false
         }
         account._rev = newdoc._rev
-        const retry = window.utools.db.put(account)
+        const retry = window.services.vaultDb.put(account)
         if (retry.ok) {
           account._rev = retry.rev
           return true
@@ -331,12 +445,33 @@ class Home extends React.Component {
     }
   }
 
+  // 详情面板保存后同步列表里缓存的标题和用户名，避免列表显示旧内容
+  refreshDecryptedCache = (account) => {
+    const { decryptAccountDic } = this.state
+    const cached = decryptAccountDic[account._id]
+    if (!cached) return
+    const read = (field) => {
+      if (!account[field]) return ''
+      try {
+        return window.services.decryptValue(this.props.keyIV, account[field])
+      } catch (error) {
+        return ''
+      }
+    }
+    this.setState({
+      decryptAccountDic: {
+        ...decryptAccountDic,
+        [account._id]: { ...cached, account, title: read('title'), username: read('username'), link: read('link') }
+      }
+    })
+  }
+
   handleAccountDelete = (account) => {
     const { group2Accounts, decryptAccountDic } = this.state
     const groupAccounts = group2Accounts[account.groupId]
     const accountIndex = groupAccounts ? groupAccounts.indexOf(account) : -1
     if (accountIndex === -1) return this.alertDbError()
-    const result = window.utools.db.remove(account)
+    const result = window.services.vaultDb.remove(account)
     if (result.error) {
       return this.alertDbError()
     }
@@ -402,14 +537,67 @@ class Home extends React.Component {
     this.setState({ aiImportOpen: false })
   }
 
-  handleOpenSettings = () => {
+  handleOpenSettings = (initialTab = 'security') => {
     window.utools.subInputBlur()
-    this.setState({ settingOpen: true })
+    this.setState({ settingOpen: true, settingTab: typeof initialTab === 'string' ? initialTab : 'security' })
   }
 
   handleCloseSettings = () => {
     this.stopWebdavAutoSync()
     this.setState({ settingOpen: false }, this.startWebdavAutoSync)
+  }
+
+  handleOpenHealthCheck = () => {
+    this.setState({ healthCheckOpen: true })
+  }
+
+  handleCloseHealthCheck = () => {
+    this.setState({ healthCheckOpen: false })
+  }
+
+  handleLocateAccount = (groupId, accountId) => {
+    if (!groupId) return
+    this.stopWebdavAutoSync()
+    this.setState({
+      healthCheckOpen: false,
+      settingOpen: false,
+      selectedGroupId: groupId,
+      focusAccountId: accountId || ''
+    }, this.startWebdavAutoSync)
+  }
+
+  handleSearchShortcut = (event) => {
+    if (this.state.settingOpen || !(event.ctrlKey || event.metaKey) || event.code !== 'KeyF') return
+    event.preventDefault()
+    if (this.searchInputRef) this.searchInputRef.focus()
+  }
+
+  handleSearchChange = (event) => {
+    this.setState({ searchKey: event.target.value })
+  }
+
+  handleSearchKeyDown = (event) => {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    this.setState({ searchKey: '' })
+    event.currentTarget.blur()
+  }
+
+  handleSearchOpenGroup = ({ node, key, ancestorIds }) => {
+    window.localStorage.setItem('grouptree.selectedKey', key)
+    let expanded = []
+    try {
+      expanded = JSON.parse(window.localStorage.getItem('grouptree.expandIds') || '[]')
+      if (!Array.isArray(expanded)) expanded = []
+    } catch (error) {
+      expanded = []
+    }
+    window.localStorage.setItem('grouptree.expandIds', JSON.stringify([...new Set([...expanded, ...ancestorIds])]))
+    this.setState({ searchKey: '', selectedGroupId: node._id, focusAccountId: '' })
+  }
+
+  handleFocusAccountConsumed = () => {
+    if (this.state.focusAccountId) this.setState({ focusAccountId: '' })
   }
 
   sortGroups = (groups) => {
@@ -441,7 +629,7 @@ class Home extends React.Component {
     normalizedPath.forEach((name, index) => {
       currentNode = nodes.find(item => item.name === name)
       if (!currentNode) {
-        const result = window.utools.db.put({
+        const result = window.services.vaultDb.put({
           _id: this.buildDocId('group'),
           name,
           parentId: parentNode ? parentNode._id : ''
@@ -491,7 +679,7 @@ class Home extends React.Component {
     if (password) newAccount.password = window.services.encryptValue(keyIV, password)
     if (link) newAccount.link = window.services.encryptValue(keyIV, link)
     if (remark) newAccount.remark = window.services.encryptValue(keyIV, remark)
-    const result = window.utools.db.put(newAccount)
+    const result = window.services.vaultDb.put(newAccount)
     if (!result.ok) throw new Error('AI 导入时创建帐号失败')
     newAccount._id = result.id
     newAccount._rev = result.rev
@@ -509,18 +697,93 @@ class Home extends React.Component {
     return { account: newAccount, groupId: targetGroupId, createdGroups: ensured.createdCount }
   }
 
+  updateAccountFromAi = (accountDraft, context) => {
+    const { decryptAccountDic, updatedDocs } = context
+    const doc = window.utools.db.get(accountDraft.targetId)
+    if (!doc) throw new Error('要更新的帐号已不存在，请重新分析后再导入')
+    updatedDocs.push({ id: doc._id, snapshot: { ...doc } })
+    const keyIV = this.props.keyIV
+    const title = (accountDraft.title || '').trim()
+    const username = (accountDraft.username || '').trim()
+    const password = (accountDraft.password || '').trim()
+    const link = (accountDraft.link || '').trim()
+    const remark = (accountDraft.remark || '').trim()
+
+    // 密码发生变化时保留旧密码，与手动编辑的行为保持一致
+    const previousPassword = doc.password ? window.services.decryptValue(keyIV, doc.password) : ''
+    if (previousPassword && password && password !== previousPassword) {
+      const lastHistory = Array.isArray(doc.passwordHistory) ? doc.passwordHistory[doc.passwordHistory.length - 1] : null
+      let alreadyRecorded = false
+      if (lastHistory && lastHistory.value) {
+        try {
+          alreadyRecorded = window.services.decryptValue(keyIV, lastHistory.value) === previousPassword
+        } catch (error) {}
+      }
+      if (!alreadyRecorded) {
+        doc.passwordHistory = Array.isArray(doc.passwordHistory) ? [...doc.passwordHistory] : []
+        doc.passwordHistory.push({ value: window.services.encryptValue(keyIV, previousPassword), updateAt: Date.now() })
+      }
+    }
+
+    const nextValues = { title, username, password, link, remark }
+    Object.keys(nextValues).forEach(field => {
+      if (nextValues[field]) doc[field] = window.services.encryptValue(keyIV, nextValues[field])
+      else delete doc[field]
+    })
+    doc.updateAt = Date.now()
+    const result = window.services.vaultDb.put(doc)
+    if (!result || result.error) throw new Error('AI 导入时更新帐号失败')
+    doc._rev = result.rev
+
+    const cached = decryptAccountDic[doc._id]
+    if (cached) {
+      cached.title = title
+      cached.username = username
+      cached.link = link
+      cached.account = doc
+    }
+    return { account: doc }
+  }
+
+  collectGroupPaths = () => {
+    const paths = []
+    const walk = (nodes, prefix) => {
+      (nodes || []).forEach(node => {
+        const current = prefix.concat(node.name)
+        paths.push(current.join(' / '))
+        if (node.childs) walk(node.childs, current)
+      })
+    }
+    walk(this.state.groupTree, [])
+    return paths
+  }
+
+  getExistingAccountsForImport = () => {
+    const { decryptAccountDic } = this.state
+    return Object.keys(decryptAccountDic || {})
+      .filter(id => !decryptAccountDic[id].decryptError)
+      .map(id => ({
+        id,
+        title: decryptAccountDic[id].title || '',
+        username: decryptAccountDic[id].username || '',
+        link: decryptAccountDic[id].link || ''
+      }))
+  }
+
   handleAiImport = async (aiResult) => {
     const context = {
       groupTree: this.cloneGroupTree(this.state.groupTree),
       groupIds: [...this.state.groupIds],
       group2Accounts: Object.fromEntries(Object.entries(this.state.group2Accounts).map(([id, accounts]) => [id, [...accounts]])),
       decryptAccountDic: { ...this.state.decryptAccountDic },
-      createdDocs: []
+      createdDocs: [],
+      updatedDocs: []
     }
     const { groupTree, groupIds, group2Accounts, decryptAccountDic } = context
     const importedGroupIds = []
     let createdGroups = 0
     let createdAccounts = 0
+    let updatedAccounts = 0
 
     try {
       if (aiResult.groups && aiResult.groups.length > 0) {
@@ -536,6 +799,11 @@ class Home extends React.Component {
       })
 
       validAccounts.forEach(accountDraft => {
+        if (accountDraft.action === 'update' && accountDraft.targetId) {
+          this.updateAccountFromAi(accountDraft, context)
+          updatedAccounts++
+          return
+        }
         const imported = this.importAccountFromAi(accountDraft, context)
         createdGroups += imported.createdGroups
         createdAccounts++
@@ -546,8 +814,15 @@ class Home extends React.Component {
       context.createdDocs.slice().reverse().forEach(doc => {
         const current = window.utools.db.get(doc._id)
         if (!current) return
-        const result = window.utools.db.remove(current)
+        const result = window.services.vaultDb.remove(current)
         if (!result || result.error || result.ok === false) rollbackErrors.push(doc._id)
+      })
+      context.updatedDocs.slice().reverse().forEach(item => {
+        const restored = { ...item.snapshot }
+        const current = window.utools.db.get(item.id)
+        if (current) restored._rev = current._rev
+        const result = window.services.vaultDb.put(restored)
+        if (!result || result.error || result.ok === false) rollbackErrors.push(item.id)
       })
       if (rollbackErrors.length > 0) throw new Error(error.message + '；导入回滚失败，请检查本地数据')
       throw new Error(error.message + '；已自动回滚本次导入')
@@ -563,11 +838,12 @@ class Home extends React.Component {
     })
 
     const groupMessage = createdGroups > 0 ? ('，新增分组 ' + createdGroups + ' 个') : ''
-    this.showMessage('AI 导入完成，新增帐号 ' + createdAccounts + ' 条' + groupMessage, 'success')
+    const updateMessage = updatedAccounts > 0 ? ('，更新帐号 ' + updatedAccounts + ' 条') : ''
+    this.showMessage('AI 导入完成，新增帐号 ' + createdAccounts + ' 条' + updateMessage + groupMessage, 'success')
   }
 
   render () {
-    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, aiImportOpen, settingOpen } = this.state
+    const { searchKey, selectedGroupId, groupIds, groupTree, group2Accounts, sortedGroup, decryptAccountDic, snackbarMessage, exportData, aiImportOpen, settingOpen, healthCheckOpen, focusAccountId } = this.state
     if (!group2Accounts) {
       return (
         <div className='home-loading'>
@@ -581,29 +857,61 @@ class Home extends React.Component {
     }
     if (settingOpen) {
       return (
-        <Reset
-          onCancel={this.handleCloseSettings}
-          onOut={this.handleCloseSettings}
-          onPasswordChanged={this.props.onOut}
-          onClearData={this.props.onClearData}
-          onRestoreData={this.props.onRestoreData}
-          onWebdavSyncSuccess={this.markWebdavSyncSuccess}
-          onWebdavSyncError={this.markWebdavSyncError}
-        />
+        <>
+          <Reset
+            keyIV={this.props.keyIV}
+            initialTab={this.state.settingTab || 'security'}
+            onCancel={this.handleCloseSettings}
+            onOut={this.handleCloseSettings}
+            onPasswordChanged={this.props.onOut}
+            onClearData={this.props.onClearData}
+            onRestoreData={this.props.onRestoreData}
+            onWebdavSyncSuccess={this.markWebdavSyncSuccess}
+            onWebdavSyncError={this.markWebdavSyncError}
+            onOpenHealthCheck={this.handleOpenHealthCheck}
+            onOpenAiVault={() => this.setState({ settingOpen: false }, () => this.handleOpenAiVault())}
+            onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.setState({ aiImportOpen: true }))}
+          />
+          <HealthCheckDialog
+            open={healthCheckOpen}
+            keyIV={this.props.keyIV}
+            onClose={this.handleCloseHealthCheck}
+            onLocate={this.handleLocateAccount}
+          />
+        </>
       )
     }
     return (
       <div className='home'>
+        <header className='home-toolbar'>
+          <span className='home-toolbar-title'>{searchKey.trim() ? '搜索结果' : '密码库'}</span>
+          <Button className='home-toolbar-ai' size='small' icon={<RobotOutlined />} onClick={this.handleOpenAiVault}>AI 管理</Button>
+          <div className='home-toolbar-search'>
+            <Input
+              ref={input => { this.searchInputRef = input }}
+              value={searchKey}
+              onChange={this.handleSearchChange}
+              onKeyDown={this.handleSearchKeyDown}
+              prefix={<SearchOutlined />}
+              allowClear
+              aria-label='搜索账号或分组'
+              placeholder='搜索账号或分组（Ctrl+F）'
+            />
+          </div>
+        </header>
         {
-          searchKey
+          searchKey.trim()
             ? (
               <Search
+                key={this.state.vaultRevision}
+                ref={area => { this.searchAreaRef = area }}
                 keyIV={this.props.keyIV}
                 onAccountUpdate={this.handleAccountUpdate}
                 groupTree={groupTree}
                 group2Accounts={group2Accounts}
                 decryptAccountDic={decryptAccountDic}
-                searchKey={this.state.searchKey}
+                searchKey={searchKey}
+                onOpenGroup={this.handleSearchOpenGroup}
               />
               )
             : (
@@ -613,6 +921,8 @@ class Home extends React.Component {
                     {
                       groupTree && (
                         <Tree
+                          key={this.state.vaultRevision}
+                          restoreGroupId={selectedGroupId}
                           onUpdate={this.handleGroupUpdate}
                           onDelete={this.handleGroupDelete}
                           onCreate={this.handleGroupCreate}
@@ -629,6 +939,8 @@ class Home extends React.Component {
                   </div>
                   <div>
                     <AccountArea
+                      key={this.state.vaultRevision}
+                      ref={area => { this.accountAreaRef = area }}
                       keyIV={this.props.keyIV}
                       decryptAccountDic={decryptAccountDic}
                       data={selectedGroupId ? group2Accounts[selectedGroupId] : null}
@@ -636,6 +948,8 @@ class Home extends React.Component {
                       onUpdate={this.handleAccountUpdate}
                       onDelete={this.handleAccountDelete}
                       onOpenSettings={this.handleOpenSettings}
+                      focusAccountId={focusAccountId}
+                      onFocusConsumed={this.handleFocusAccountConsumed}
                       sortedGroup={sortedGroup}
                     />
                   </div>
@@ -645,7 +959,25 @@ class Home extends React.Component {
         }
         <SnackbarMessage message={snackbarMessage} />
         <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
-        <AIImportDialog open={aiImportOpen} onClose={this.handleCloseAiImport} onImport={this.handleAiImport} />
+        <AIImportDialog
+          open={aiImportOpen}
+          onClose={this.handleCloseAiImport}
+          onImport={this.handleAiImport}
+          onOpenSettings={this.handleOpenSettings}
+          existingAccounts={aiImportOpen ? this.getExistingAccountsForImport() : []}
+          groupPaths={aiImportOpen ? this.collectGroupPaths() : []}
+        />
+        {this.state.aiVaultOpen && (
+          <AIVaultDialog
+            groupId={selectedGroupId}
+            accountIds={this.state.aiVaultAccountIds}
+            groups={window.utools?.db?.allDocs ? window.utools.db.allDocs('group/') : []}
+            onClose={() => this.setState({ aiVaultOpen: false })}
+            onApplied={this.reloadAfterAi}
+            onRecoveryRequired={this.props.onOut}
+            onOpenSettings={this.handleOpenSettings}
+          />
+        )}
       </div>
     )
   }

@@ -12,10 +12,15 @@ import {
   ReloadOutlined,
   LoginOutlined,
   SendOutlined,
+  StarFilled,
+  StarOutlined,
   SettingOutlined,
+  ScissorOutlined,
+  PictureOutlined,
   UserOutlined
 } from '@ant-design/icons'
 import RandomPassword from './RandomPassword'
+import { readTotpImage } from './totpImage'
 
 export default class AccountForm extends React.Component {
   isMacOs = window.utools.isMacOs()
@@ -32,6 +37,14 @@ export default class AccountForm extends React.Component {
     autofillSettingOpen: false,
     autofillCopyPassword: window.localStorage.getItem('autofill.copyPasswordAfter') !== '0',
     autofillError: '',
+    totpSecret: '',
+    totpCode: '',
+    totpRemaining: 0,
+    totpError: '',
+    totpOpen: false,
+    totpInput: '',
+    totpImageBusy: false,
+    totpImageResult: '',
     dataError: ''
   }
 
@@ -62,24 +75,83 @@ export default class AccountForm extends React.Component {
         stateValue[f + 'Value'] = ''
       }
     })
+    if (data.totp) {
+      try {
+        stateValue.totpSecret = window.services.decryptValue(keyIV, data.totp)
+      } catch (e) {
+        stateValue.totpSecret = ''
+        decryptFailed = true
+      }
+    } else {
+      stateValue.totpSecret = ''
+    }
+    // 密钥没变时保留已生成的验证码，避免父组件刷新时显示闪一下
+    const previousSecret = this.state ? this.state.totpSecret : ''
+    if (!stateValue.totpSecret || stateValue.totpSecret !== previousSecret) {
+      stateValue.totpCode = ''
+      stateValue.totpRemaining = 0
+    }
+    // 还有未落库的输入时保留界面上的值，避免父组件刷新把正在输入的内容顶回旧值
+    if (this.pendingFieldValues) {
+      Object.keys(this.pendingFieldValues).forEach(field => {
+        const stateKey = field + 'Value'
+        if (this.state && Object.prototype.hasOwnProperty.call(stateValue, stateKey)) {
+          stateValue[stateKey] = this.state[stateKey]
+        }
+      })
+    }
     stateValue.dataError = decryptFailed ? '部分账号数据无法解密，已隐藏原始密文以避免误用' : ''
     return stateValue
   }
 
   componentDidMount () {
-    this.setState(this.readAccountState(this.props.data, this.props.keyIV))
+    // 状态落地后再启动验证码计时，否则首次读取到的还是空的密钥
+    this.setState(this.readAccountState(this.props.data, this.props.keyIV), this.startTotpTimer)
     window.addEventListener('keydown', this.keydownAction, true)
   }
 
   componentWillUnmount () {
+    this.totpImageRequest = (this.totpImageRequest || 0) + 1
     this.flushPendingChanges()
     if (this.passwordBlurTimer) clearTimeout(this.passwordBlurTimer)
     if (this.randomPasswordTimer) clearTimeout(this.randomPasswordTimer)
+    this.stopTotpTimer()
     window.removeEventListener('keydown', this.keydownAction, true)
   }
 
+  startTotpTimer = () => {
+    if (this.totpTimer) return
+    this.totpTimer = setInterval(this.refreshTotpCode, 1000)
+    this.refreshTotpCode()
+  }
+
+  stopTotpTimer = () => {
+    if (this.totpTimer) clearInterval(this.totpTimer)
+    this.totpTimer = null
+  }
+
+  // 每秒重算一次动态验证码，只有内容变化时才更新界面
+  refreshTotpCode = () => {
+    const totpSecret = this.state.totpSecret
+    if (!totpSecret) {
+      if (this.state.totpCode) this.setState({ totpCode: '', totpRemaining: 0 })
+      return
+    }
+    try {
+      const result = window.services.generateTotpCode({ secret: totpSecret })
+      if (result.code === this.state.totpCode && result.remainingSeconds === this.state.totpRemaining) return
+      this.setState({ totpCode: result.code, totpRemaining: result.remainingSeconds, totpError: '' })
+    } catch (error) {
+      if (this.state.totpCode) this.setState({ totpCode: '', totpRemaining: 0 })
+      if (error.message !== this.state.totpError) this.setState({ totpError: error.message || '动态验证码生成失败' })
+    }
+  }
+
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
-    if (nextProps.data._id !== this.props.data._id) this.flushPendingChanges()
+    if (nextProps.data._id !== this.props.data._id) {
+      this.flushPendingChanges()
+      this.handleCloseTotpEditor()
+    }
     this.setState(this.readAccountState(nextProps.data, nextProps.keyIV))
   }
 
@@ -92,7 +164,10 @@ export default class AccountForm extends React.Component {
     if (field === 'title' || field === 'username') {
       this.props.decryptAccountDic[this.props.data._id][field] = value
       const listField = document.getElementById(this.props.data._id + '_' + field)
-      if (listField) listField.innerText = value
+      if (listField) {
+        listField.innerText = value
+        listField.title = value
+      }
     }
     const stateValue = {}
     stateValue[field + 'Value'] = value
@@ -173,6 +248,30 @@ export default class AccountForm extends React.Component {
   handleCopy = (target) => () => {
     const targetValue = this.state[target]
     window.utools.copyText(targetValue)
+    this.markAccountUsed()
+  }
+
+  // 收藏：直接写回当前帐号文档，和编辑字段走同一套冲突重试逻辑
+  handleToggleFavorite = () => {
+    const doc = this.props.data
+    if (!doc) return
+    const nextFavorite = !doc.favorite
+    if (nextFavorite) doc.favorite = true
+    else delete doc.favorite
+    if (this.props.onUpdate(doc)) {
+      this.setState({ dataError: '' })
+      return
+    }
+    if (nextFavorite) delete doc.favorite
+    else doc.favorite = true
+    this.setState({ dataError: '收藏状态保存失败' })
+  }
+
+  markAccountUsed = () => {
+    const doc = this.props.data
+    if (!doc || !doc._id) return
+    doc.lastUsedAt = Date.now()
+    this.props.onUpdate(doc)
   }
 
   handleAutofill = async () => {
@@ -199,6 +298,7 @@ export default class AccountForm extends React.Component {
         service: result
       })
       this.setState({ autofillError: '' })
+      this.markAccountUsed()
     } catch (error) {
       const failedAt = window.performance && window.performance.now ? window.performance.now() : Date.now()
       console.warn('[密码管理][自动填充失败]', {
@@ -290,6 +390,113 @@ export default class AccountForm extends React.Component {
     this.forceUpdate()
   }
 
+  handleOpenTotpEditor = () => {
+    this.setState({ totpOpen: true, totpInput: '', totpError: '', totpImageResult: '', totpImageBusy: false })
+  }
+
+  handleCloseTotpEditor = () => {
+    this.totpImageRequest = (this.totpImageRequest || 0) + 1
+    this.setState({ totpOpen: false, totpInput: '', totpError: '', totpImageResult: '', totpImageBusy: false })
+  }
+
+  handleTotpInputChange = (e) => {
+    this.totpImageRequest = (this.totpImageRequest || 0) + 1
+    this.setState({ totpInput: e.target.value, totpError: '', totpImageResult: '', totpImageBusy: false })
+  }
+
+  handleTotpImage = async (source) => {
+    const request = this.totpImageRequest = (this.totpImageRequest || 0) + 1
+    this.setState({ totpImageBusy: true, totpError: '', totpImageResult: '' })
+    try {
+      const input = await readTotpImage(source)
+      const parsed = window.services.parseTotpInput(input)
+      const algorithm = new URL(input).searchParams.get('algorithm') || 'SHA1'
+      if (algorithm.toUpperCase() !== 'SHA1' || parsed.period !== 30 || parsed.digits !== 6) {
+        throw new Error('此二维码使用特殊验证码参数，目前仅支持 SHA1、6 位、30 秒的验证码')
+      }
+      if (request !== this.totpImageRequest || !this.state.totpOpen) return
+      this.setState({ totpInput: input, totpImageResult: [parsed.issuer, parsed.account].filter(Boolean).join(' · ') || '已识别验证码密钥，请点击保存' })
+    } catch (error) {
+      if (request === this.totpImageRequest && this.state.totpOpen) this.setState({ totpError: error.message || '二维码识别失败' })
+    } finally {
+      if (request === this.totpImageRequest && this.state.totpOpen) this.setState({ totpImageBusy: false })
+    }
+  }
+
+  handleTotpImageFile = (event) => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (file) this.handleTotpImage(file)
+  }
+
+  handleTotpImagePaste = (event) => {
+    const items = Array.from(event.clipboardData?.items || [])
+    const image = items.find(item => item.type.startsWith('image/'))
+    if (!image) return
+    const file = image.getAsFile()
+    if (!file) return
+    event.preventDefault()
+    this.handleTotpImage(file)
+  }
+
+  handleTotpScreenshot = () => {
+    if (typeof window.utools.screenCapture !== 'function') {
+      this.setState({ totpError: '当前 uTools 不支持截图，请选择或粘贴图片' })
+      return
+    }
+    const request = this.totpImageRequest = (this.totpImageRequest || 0) + 1
+    try {
+      window.utools.hideMainWindow()
+      window.utools.screenCapture(image => {
+        if (request !== this.totpImageRequest) return
+        window.utools.showMainWindow()
+        if (image && this.state.totpOpen) this.handleTotpImage(image)
+      })
+    } catch (error) {
+      window.utools.showMainWindow()
+      this.setState({ totpError: error.message || '截图失败，请选择或粘贴图片' })
+    }
+  }
+
+  handleSaveTotp = () => {
+    const doc = this.props.data
+    if (!doc) return
+    let parsed = null
+    try {
+      parsed = window.services.parseTotpInput(this.state.totpInput)
+    } catch (error) {
+      return this.setState({ totpError: error.message || '动态验证码格式不正确' })
+    }
+    const previous = doc.totp
+    doc.totp = window.services.encryptValue(this.props.keyIV, parsed.secret)
+    if (!this.props.onUpdate(doc)) {
+      if (previous) doc.totp = previous
+      else delete doc.totp
+      return this.setState({ totpError: '动态验证码保存失败' })
+    }
+    this.setState({ totpSecret: parsed.secret, totpOpen: false, totpInput: '', totpError: '', dataError: '' })
+    // 立即刷新一次，避免要等一秒才看到验证码
+    setTimeout(this.refreshTotpCode, 0)
+  }
+
+  handleClearTotp = () => {
+    const doc = this.props.data
+    if (!doc || !doc.totp) return
+    const previous = doc.totp
+    delete doc.totp
+    if (!this.props.onUpdate(doc)) {
+      doc.totp = previous
+      this.setState({ dataError: '清除动态验证码失败' })
+      return
+    }
+    this.setState({ totpSecret: '', totpCode: '', totpRemaining: 0, totpError: '', dataError: '' })
+  }
+
+  handleCopyTotp = () => {
+    if (!this.state.totpCode) return
+    window.utools.copyText(this.state.totpCode)
+  }
+
   renderPasswordHistory () {
     const history = this.getPasswordHistory()
     return (
@@ -332,7 +539,7 @@ export default class AccountForm extends React.Component {
   }
 
   render () {
-    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordOpen, autofillSettingOpen, autofillCopyPassword, autofillError, dataError } = this.state
+    const { titleValue, usernameValue, passwordValue, linkValue, remarkValue, passwordEye, randomPasswordOpen, autofillSettingOpen, autofillCopyPassword, autofillError, dataError, totpSecret, totpCode, totpRemaining, totpError, totpOpen, totpInput } = this.state
     const passwordHistoryCount = Array.isArray(this.props.data.passwordHistory) ? this.props.data.passwordHistory.length : 0
     return (
       <div className='account-form'>
@@ -341,45 +548,59 @@ export default class AccountForm extends React.Component {
         {this.renderField('标题', (
           <Input
             id='accountFormTitle'
+            aria-label='标题'
             prefix={<ProfileOutlined className='account-form-prev-icon' />}
             onChange={this.handleInputChang('title')}
             value={titleValue}
             suffix={(
-              <Popover
-                open={autofillSettingOpen}
-                onOpenChange={this.handleAutofillSettingOpenChange}
-                placement='bottomRight'
-                trigger='click'
-                content={(
-                  <div className='autofill-setting-popover'>
-                    <div className='autofill-setting-title'>自动填充设置</div>
-                    <div className='autofill-setting-row'>
-                      <span>填充后复制密码</span>
-                      <Switch size='small' checked={autofillCopyPassword} onChange={this.handleAutofillCopyPasswordChange} />
-                    </div>
-                    <div className='autofill-setting-desc'>关闭后会在填充完成后清空剪贴板，减少密码残留。</div>
-                  </div>
-                )}
-              >
-                <Tooltip title='自动填充设置'>
-                  <Button type='text' icon={<SettingOutlined />} onMouseDown={(e) => e.preventDefault()} />
+              <span className='account-form-suffix-actions'>
+                <Tooltip title={this.props.data.favorite ? '取消收藏' : '收藏该帐号'}>
+                  <Button
+                    type='text'
+                    aria-label={this.props.data.favorite ? '取消收藏' : '收藏该帐号'}
+                    className={'account-form-favorite' + (this.props.data.favorite ? ' is-active' : '')}
+                    icon={this.props.data.favorite ? <StarFilled /> : <StarOutlined />}
+                    onClick={this.handleToggleFavorite}
+                    onMouseDown={(e) => e.preventDefault()}
+                  />
                 </Tooltip>
-              </Popover>
+                <Popover
+                  open={autofillSettingOpen}
+                  onOpenChange={this.handleAutofillSettingOpenChange}
+                  placement='bottomRight'
+                  trigger='click'
+                  content={(
+                    <div className='autofill-setting-popover'>
+                      <div className='autofill-setting-title'>自动填充设置</div>
+                      <div className='autofill-setting-row'>
+                        <span>填充后复制密码</span>
+                        <Switch size='small' checked={autofillCopyPassword} onChange={this.handleAutofillCopyPasswordChange} />
+                      </div>
+                      <div className='autofill-setting-desc'>关闭后会在填充完成后清空剪贴板，减少密码残留。</div>
+                    </div>
+                  )}
+                >
+                  <Tooltip title='自动填充设置'>
+                    <Button type='text' aria-label='自动填充设置' icon={<SettingOutlined />} onMouseDown={(e) => e.preventDefault()} />
+                  </Tooltip>
+                </Popover>
+              </span>
             )}
           />
         ))}
         {this.renderField('用户名', (
           <Input
+            aria-label='用户名'
             prefix={<UserOutlined className='account-form-prev-icon' />}
             onChange={this.handleInputChang('username')}
             value={usernameValue}
             suffix={(
               <span className='account-form-suffix-actions'>
                 <Tooltip title={'复制用户名，快捷键 ' + (this.isMacOs ? 'Command' : 'Ctrl') + '+U'}>
-                  <Button type='text' icon={<CopyOutlined />} onClick={this.handleCopy('usernameValue')} />
+                  <Button type='text' aria-label='复制用户名' icon={<CopyOutlined />} onClick={this.handleCopy('usernameValue')} />
                 </Tooltip>
                 <Tooltip title='自动填充用户名和密码'>
-                  <Button type='text' icon={<LoginOutlined />} disabled={!usernameValue && !passwordValue} onClick={this.handleAutofill} />
+                  <Button type='text' aria-label='自动填充用户名和密码' icon={<LoginOutlined />} disabled={!usernameValue && !passwordValue} onClick={this.handleAutofill} />
                 </Tooltip>
               </span>
             )}
@@ -388,6 +609,7 @@ export default class AccountForm extends React.Component {
         {this.renderField('密码', (
           <Input
             type={passwordEye ? 'text' : 'password'}
+            aria-label='密码'
             prefix={<KeyOutlined className='account-form-prev-icon' />}
             onChange={this.handleInputChang('password')}
             onFocus={this.handlePasswordFocus}
@@ -396,10 +618,10 @@ export default class AccountForm extends React.Component {
             suffix={(
               <span className='account-form-suffix-actions'>
                 <Tooltip title={'历史密码' + (passwordHistoryCount ? '（' + passwordHistoryCount + '）' : '')}>
-                  <Button type='text' icon={<ClockCircleOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={this.handleOpenPasswordHistory} />
+                  <Button type='text' aria-label='历史密码' icon={<ClockCircleOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={this.handleOpenPasswordHistory} />
                 </Tooltip>
                 <Tooltip title={passwordEye ? '关闭明文' : '明文显示'}>
-                  <Button type='text' icon={passwordEye ? <EyeInvisibleOutlined /> : <EyeOutlined />} onClick={this.handlePasswordVisible} />
+                  <Button type='text' aria-label={passwordEye ? '关闭明文' : '明文显示'} icon={passwordEye ? <EyeInvisibleOutlined /> : <EyeOutlined />} onClick={this.handlePasswordVisible} />
                 </Tooltip>
                 <Popover
                   open={randomPasswordOpen}
@@ -416,28 +638,53 @@ export default class AccountForm extends React.Component {
                   trigger='click'
                 >
                   <Tooltip title='生成随机密码'>
-                    <Button type='text' icon={<ReloadOutlined />} onClick={this.handleShowRandomPassword} />
+                    <Button type='text' aria-label='生成随机密码' icon={<ReloadOutlined />} onClick={this.handleShowRandomPassword} />
                   </Tooltip>
                 </Popover>
                 <Tooltip title={'复制密码，快捷键 ' + (this.isMacOs ? 'Command' : 'Ctrl') + '+P'}>
-                  <Button type='text' icon={<CopyOutlined />} onClick={this.handleCopy('passwordValue')} />
+                  <Button type='text' aria-label='复制密码' icon={<CopyOutlined />} onClick={this.handleCopy('passwordValue')} />
                 </Tooltip>
               </span>
             )}
           />
         ))}
+        {this.renderField('动态验证码', (
+          totpSecret
+            ? (
+              <div className='account-form-totp'>
+                <span className='account-form-totp-code'>{totpCode ? totpCode.replace(/(.{3})(?=.)/g, '$1 ') : '——— ———'}</span>
+                <span className='account-form-totp-timer' title='剩余有效时间'>{totpRemaining}s</span>
+                <span className='account-form-suffix-actions'>
+                  <Tooltip title='复制验证码'>
+                    <Button type='text' aria-label='复制验证码' icon={<CopyOutlined />} disabled={!totpCode} onClick={this.handleCopyTotp} />
+                  </Tooltip>
+                  <Tooltip title='更换密钥'>
+                    <Button type='text' aria-label='更换密钥' icon={<SettingOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={this.handleOpenTotpEditor} />
+                  </Tooltip>
+                  <Tooltip title='清除动态验证码'>
+                    <Button type='text' danger aria-label='清除动态验证码' icon={<DeleteOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={this.handleClearTotp} />
+                  </Tooltip>
+                </span>
+              </div>
+              )
+            : (
+              <Button block icon={<KeyOutlined />} onClick={this.handleOpenTotpEditor} className='account-form-totp-add'>添加动态验证码</Button>
+              )
+        ))}
+        {totpError && !totpOpen && <div className='account-form-error'>{totpError}</div>}
         {this.renderField('链接', (
           <Input
+            aria-label='链接'
             prefix={<LinkOutlined className='account-form-prev-icon' />}
             onChange={this.handleInputChang('link')}
             value={linkValue}
             suffix={(
               <span className='account-form-suffix-actions'>
                 <Tooltip title='浏览器中打开'>
-                  <Button type='text' icon={<SendOutlined />} onClick={this.handleOpenLink} />
+                  <Button type='text' aria-label='浏览器中打开' icon={<SendOutlined />} onClick={this.handleOpenLink} />
                 </Tooltip>
                 <Tooltip title='复制链接'>
-                  <Button type='text' icon={<CopyOutlined />} onClick={this.handleCopy('linkValue')} />
+                  <Button type='text' aria-label='复制链接' icon={<CopyOutlined />} onClick={this.handleCopy('linkValue')} />
                 </Tooltip>
               </span>
             )}
@@ -445,6 +692,7 @@ export default class AccountForm extends React.Component {
         ))}
         {this.renderField('说明', (
           <Input.TextArea
+            aria-label='说明'
             rows={5}
             value={remarkValue}
             onChange={this.handleInputChang('remark')}
@@ -452,6 +700,34 @@ export default class AccountForm extends React.Component {
           />
         ), 'account-form-remark-wrap')}
         {this.renderPasswordHistory()}
+        <Modal
+          open={totpOpen}
+          title={totpSecret ? '更换动态验证码密钥' : '添加动态验证码'}
+          okText='保存'
+          cancelText='取消'
+          width={440}
+          centered
+          okButtonProps={{ disabled: this.state.totpImageBusy || !totpInput.trim() }}
+          onCancel={this.handleCloseTotpEditor}
+          onOk={this.handleSaveTotp}
+        >
+          <div className='account-form-totp-editor' onPaste={this.handleTotpImagePaste}>
+            <div>截取或选择网站的两步验证二维码，也可在此粘贴图片、密钥或 otpauth:// 链接。图片仅在本机识别。</div>
+            <div className='account-form-totp-image-actions'>
+              <Button icon={<ScissorOutlined />} disabled={this.state.totpImageBusy} onClick={this.handleTotpScreenshot}>截图识别</Button>
+              <Button icon={<PictureOutlined />} loading={this.state.totpImageBusy} onClick={() => this.totpImageFileInput.click()}>选择图片</Button>
+              <input ref={node => { this.totpImageFileInput = node }} type='file' accept='image/png,image/jpeg,image/webp,image/bmp' hidden onChange={this.handleTotpImageFile} />
+            </div>
+            <Input.Password
+              autoFocus
+              value={totpInput}
+              onChange={this.handleTotpInputChange}
+              placeholder='例如 JBSWY3DPEHPK3PXP 或 otpauth://totp/...'
+            />
+            {this.state.totpImageResult && <div role='status'>已识别：{this.state.totpImageResult}</div>}
+            {totpError && <div className='account-form-error'>{totpError}</div>}
+          </div>
+        </Modal>
       </div>
     )
   }

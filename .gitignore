@@ -5,6 +5,13 @@
 **/node_modules
 # build output
 **/dist
+/dist-edge/
+/windows-build/
+/artifacts/
+
+# 本地临时预览 / 校验脚手架
+/tmp/
+/.impeccable/
 
 # local development documents and generated handoff material
 /docs/
@@ -12,3 +19,16 @@
 **/DESIGN-*.md
 **/PROJECT_STATUS.md
 **/AI_HANDOFF.md
+
+# Android generated outputs and machine-specific paths
+/mobile/android/.gradle/
+/mobile/android/.kotlin/
+/mobile/android/.cxx/
+/mobile/android/app/.cxx/
+/mobile/android/app/build/
+/mobile/android/build/
+/mobile/android/local.properties
+/mobile/coverage/
+*.jks
+*.keystore
+!/mobile/android/app/debug.keystore

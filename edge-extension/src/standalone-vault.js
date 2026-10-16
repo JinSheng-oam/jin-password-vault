@@ -1,0 +1,481 @@
+import { scryptAsync } from '@noble/hashes/scrypt.js'
+import bcrypt from 'bcryptjs'
+import core from '../../public/mobile-sync-core'
+import { createTransport } from '../../public/mobile-sync-transport'
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+const bytes = text => {
+  if (typeof text !== 'string' || !/^(?:[a-f0-9]{2})*$/i.test(text)) throw new Error('密文格式异常')
+  return Uint8Array.from(text.match(/.{2}/g) || [], value => parseInt(value, 16))
+}
+const randomId = () => hex(crypto.getRandomValues(new Uint8Array(16)))
+const headerFor = record => core.envelopeHeader(record)
+export const deriveVaultKey = async (password, salt) => {
+  const input = encoder.encode(password)
+  try {
+    const raw = await scryptAsync(input, bytes(salt), { N: 16384, r: 8, p: 1, dkLen: 32 })
+    try { return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']) } finally { raw.fill(0) }
+  } finally { input.fill(0) }
+}
+const sealValue = async (key, value, header) => {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const plain = encoder.encode(JSON.stringify(value))
+  try {
+    const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(core.stable(header)) }, key, plain))
+    return { ...header, iv: hex(iv), tag: hex(encrypted.slice(-16)), ciphertext: hex(encrypted.slice(0, -16)) }
+  } finally { plain.fill(0) }
+}
+const openValue = async (key, envelope, header) => {
+  if (!/^[a-f0-9]{24}$/i.test(envelope.iv || '') || !/^[a-f0-9]{32}$/i.test(envelope.tag || '') || String(envelope.ciphertext || '').length > 64 * 1024 * 1024) throw new Error('密文格式异常')
+  const data = bytes(envelope.ciphertext + envelope.tag)
+  let plain
+  try {
+    plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(envelope.iv), additionalData: encoder.encode(core.stable(header)) }, key, data))
+    return JSON.parse(decoder.decode(plain))
+  } catch (_) { throw new Error('主密码错误或同步数据认证失败') } finally { plain?.fill(0) }
+}
+export const openSyncEnvelope = async (key, envelope) => {
+  const state = await openValue(key, envelope, headerFor(envelope))
+  core.validateState(state)
+  if (state.vaultId !== envelope.vaultId || state.epoch !== envelope.epoch) throw new Error('同步文件标识不一致')
+  return state
+}
+export const sealSyncEnvelope = (key, state, header) => sealValue(key, core.validateState(state), headerFor(header))
+
+// Only this worker owns the decrypted key and credentials. Suspension locks it.
+export function createStandaloneVault (storage, sessionStorage, requestFetch = fetch, credentialStorage = null, onLock = () => {}) {
+  let key = null
+  let local = null
+  let header = null
+  let expiresAt = 0
+  let generation = 0
+  let tail = Promise.resolve()
+  let syncing = false
+  let error = ''
+  let timer = null
+  let sessionTimer = null
+  const controllers = new Set()
+  const previews = new Map()
+  const lock = () => {
+    generation++
+    key = null; local = null; header = null; expiresAt = 0
+    clearTimeout(timer); clearTimeout(sessionTimer); timer = null; previews.clear()
+    controllers.forEach(controller => controller.abort())
+    try { onLock() } catch (_) {}
+    return { unlocked: false }
+  }
+  const assertKey = (expected = key, revision = generation, touch = true) => {
+    if (Date.now() >= expiresAt && key) lock()
+    if (!key || expected !== key || revision !== generation) throw new Error('独立密码库已锁定，请重新解锁')
+    if (touch) { expiresAt = Date.now() + 300000; clearTimeout(sessionTimer); sessionTimer = setTimeout(lock, 300000) }
+    return key
+  }
+  const status = () => {
+    if (key && Date.now() >= expiresAt) lock()
+    return { initialized: Boolean(local), unlocked: Boolean(key), expiresAt }
+  }
+  const syncStatus = () => ({ enabled: Boolean(local?.connection), requiresCredentials: Boolean(local?.connection && !local.connection.password), busy: syncing, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0, error, url: local?.connection?.url || '', username: local?.connection?.username || '', warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : '' })
+  const queue = operation => {
+    const task = tail.then(operation)
+    tail = task.catch(() => {})
+    return task
+  }
+  const persist = async (next, expected = key, revision = generation) => {
+    assertKey(expected, revision, false)
+    let stored = next
+    if (credentialStorage && next.connection) {
+      if (next.connection.password) await credentialStorage.save(next.connection)
+      stored = { ...next, connection: { ...next.connection, password: '' } }
+    }
+    const envelope = await sealValue(expected, stored, { ...header, app: 'utpm-edge-local', version: 1 })
+    assertKey(expected, revision, false)
+    await storage.set({ standaloneVault: envelope })
+    // A lock during persistence may save ciphertext, but never resurrect a session.
+    assertKey(expected, revision, false)
+    local = next
+  }
+  const transport = (connection, mode, expected = key, revision = generation) => {
+    const directory = core.syncUrl(connection.url, connection.allowHttp)
+    const authorization = 'Basic ' + btoa(String.fromCharCode(...encoder.encode(connection.username + ':' + connection.password)))
+    return createTransport(async (method, url, headers, body) => {
+      if (expected) assertKey(expected, revision, false)
+      const controller = new AbortController()
+      controllers.add(controller)
+      const timeout = setTimeout(() => controller.abort(), 20000)
+      try {
+        const response = await requestFetch(url, { method, headers: { ...headers, Authorization: authorization }, body: ['GET', 'HEAD'].includes(method) ? undefined : body, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+        const reader = response.body?.getReader()
+        const chunks = []; let size = 0
+        if (reader) {
+          while (true) {
+            const part = await reader.read()
+            if (part.done) break
+            size += part.value.length
+            if (size > 32 * 1024 * 1024) { controller.abort(); throw new Error('同步文件过大') }
+            chunks.push(part.value)
+          }
+        }
+        const content = new Uint8Array(size); let offset = 0
+        chunks.forEach(chunk => { content.set(chunk, offset); offset += chunk.length })
+        return { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: decoder.decode(content) }
+      } catch (failure) {
+        if (failure.message === '同步文件过大') throw failure
+        throw new Error('WebDAV 连接失败，请检查地址、网络、凭据和证书')
+      } finally { clearTimeout(timeout); controllers.delete(controller) }
+    }, directory, randomId, { writeMode: mode })
+  }
+  const sync = async (automatic = false) => {
+    const expected = assertKey(undefined, undefined, !automatic); const revision = generation
+    if (!local.connection) throw new Error('尚未配置 WebDAV 同步')
+    syncing = true; error = ''
+    try {
+      const remoteTransport = transport(local.connection, local.writeMode, expected, revision)
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const remote = await remoteTransport.read()
+        assertKey(expected, revision, false)
+        if (!remote) throw new Error('云端密码库不存在，未上传本地数据')
+        if (core.stable(headerFor(remote.envelope)) !== core.stable(header)) throw new Error('云端密钥或同步代次已变化，请重新连接')
+        const merged = core.merge(local.state, await openSyncEnvelope(expected, remote.envelope))
+        await persist({ ...local, state: merged }, expected, revision)
+        const uploaded = core.stable(merged) === core.stable(await openSyncEnvelope(expected, remote.envelope)) || await remoteTransport.put(await sealSyncEnvelope(expected, merged, header), remote.etag)
+        assertKey(expected, revision, false)
+        if (!uploaded) continue
+        await persist({ ...local, pending: 0, lastSuccess: Date.now() }, expected, revision)
+        return syncStatus()
+      }
+      throw new Error('其他设备正在同步，请稍后重试')
+    } catch (failure) { error = failure.message; throw failure } finally { syncing = false }
+  }
+  const schedule = () => {
+    clearTimeout(timer)
+    if (!local?.connection) return
+    timer = setTimeout(() => { timer = null; queue(() => sync(true)).catch(() => {}) }, 1000)
+  }
+  const unlock = async password => {
+    const { standaloneFailures = { count: 0, until: 0 } } = await sessionStorage.get('standaloneFailures')
+    if (standaloneFailures.until > Date.now()) throw new Error('尝试次数过多，请 30 秒后再试')
+    const { standaloneVault } = await storage.get('standaloneVault')
+    if (!standaloneVault || standaloneVault.app !== 'utpm-edge-local' || standaloneVault.version !== 1) throw new Error('独立密码库尚未建立')
+    const revision = generation
+    try {
+      const nextHeader = headerFor({ ...standaloneVault, app: 'utpm-mobile-sync' })
+      const nextKey = await deriveVaultKey(password, nextHeader.salt)
+      const next = await openValue(nextKey, standaloneVault, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      core.validateState(next.state)
+      if (credentialStorage && next.connection) {
+        const saved = await credentialStorage.get()
+        if (saved && saved.url === next.connection.url && saved.username === next.connection.username) next.connection = { ...next.connection, password: saved.password }
+      }
+      if (revision !== generation) throw new Error('解锁已取消')
+      key = nextKey; local = next; header = nextHeader; expiresAt = Date.now() + 300000; error = ''; assertKey()
+      await sessionStorage.remove('standaloneFailures')
+      schedule()
+      return status()
+    } catch (failure) {
+      const count = standaloneFailures.count + 1
+      await sessionStorage.set({ standaloneFailures: { count: count >= 5 ? 0 : count, until: count >= 5 ? Date.now() + 30000 : 0 } })
+      throw failure
+    }
+  }
+  const createLocal = async password => {
+    if (!password || password.length > 4096) throw new Error('请输入主密码')
+    if ((await storage.get('standaloneVault')).standaloneVault) throw new Error('本机密码库已经建立')
+    const revision = generation
+    const salt = randomId()
+    const nextKey = await deriveVaultKey(password, salt)
+    const nextHeader = {
+      app: 'utpm-mobile-sync',
+      protocol: 1,
+      vaultId: randomId(),
+      epoch: randomId(),
+      salt,
+      passwordHash: await bcrypt.hash(password, 10)
+    }
+    const deviceId = randomId()
+    const state = core.createState(nextHeader.vaultId, nextHeader.epoch, deviceId, [
+      { _id: 'group/default', name: '默认分组', parentId: '' }
+    ])
+    key = nextKey
+    header = nextHeader
+    expiresAt = Date.now() + 300000
+    assertKey(nextKey, revision)
+    await persist({ state, connection: null, writeMode: 'conditional', deviceId, pending: 0, lastSuccess: 0 }, nextKey, revision)
+    return status()
+  }
+  const connect = async params => {
+    const existing = (await storage.get('standaloneVault')).standaloneVault
+    if (existing) throw new Error('已有独立密码库，请先解锁并在同步设置中重新连接')
+    if (!params.masterPassword || params.masterPassword.length > 4096) throw new Error('请输入主密码')
+    const revision = generation
+    const connection = { url: String(params.url || '').trim(), username: String(params.username || ''), password: String(params.password || ''), allowHttp: params.allowHttp === true }
+    if (connection.username.length + connection.password.length > 8192) throw new Error('WebDAV 凭据过长')
+    const remoteTransport = transport(connection, undefined, null)
+    syncing = true
+    try {
+      const remote = await remoteTransport.read()
+      if (!remote && !params.create) throw new Error('此目录没有同步密码库，请选择创建新库或核对地址')
+      if (remote && params.create) throw new Error('此目录已有密码库，请使用连接已有库，避免覆盖')
+      let nextHeader; let nextKey; let state
+      if (remote) {
+        nextHeader = headerFor(remote.envelope)
+        nextKey = await deriveVaultKey(params.masterPassword, nextHeader.salt)
+        state = await openSyncEnvelope(nextKey, remote.envelope)
+      } else {
+        const salt = randomId()
+        nextKey = await deriveVaultKey(params.masterPassword, salt)
+        nextHeader = { app: 'utpm-mobile-sync', protocol: 1, vaultId: randomId(), epoch: randomId(), salt, passwordHash: await bcrypt.hash(params.masterPassword, 10) }
+        state = core.createState(nextHeader.vaultId, nextHeader.epoch, randomId(), [{ _id: 'group/default', name: '默认分组', parentId: '' }])
+      }
+      const capabilities = await remoteTransport.probe()
+      if (revision !== generation) throw new Error('连接已取消')
+      if (!remote && !await remoteTransport.put(await sealSyncEnvelope(nextKey, state, nextHeader), null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
+      if (revision !== generation) throw new Error('连接已取消')
+      key = nextKey; header = nextHeader; expiresAt = Date.now() + 300000; assertKey()
+      await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), pending: 0, lastSuccess: Date.now() }, nextKey, revision)
+      await storage.set({ vaultMode: 'standalone' })
+      return status()
+    } catch (failure) { lock(); throw failure } finally { syncing = false }
+  }
+  const decodeField = async value => {
+    if (!value) return ''
+    const parts = String(value).split(':')
+    if (parts.length !== 4 || parts[0] !== 'v2') throw new Error('账号密文不兼容')
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(parts[1]) }, assertKey(undefined, undefined, false), Uint8Array.from([...bytes(parts[3]), ...bytes(parts[2])])))
+    try { return decoder.decode(plain) } finally { plain.fill(0) }
+  }
+  const encodeField = async value => {
+    if (!value) return ''
+    const iv = crypto.getRandomValues(new Uint8Array(12)); const plain = encoder.encode(value)
+    try {
+      const result = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, assertKey(), plain))
+      return 'v2:' + hex(iv) + ':' + hex(result.slice(-16)) + ':' + hex(result.slice(0, -16))
+    } finally { plain.fill(0) }
+  }
+  const revisionFor = id => core.stable(local.state.records[id])
+  const documents = () => core.materialize(local.state)
+  const getDoc = id => {
+    const doc = documents().find(item => item._id === id)
+    if (!doc) throw new Error('记录不存在，请刷新')
+    return doc
+  }
+  const view = async (doc, includePassword = false) => {
+    if (doc._id.startsWith('group/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name, parentId: doc.parentId || '', icon: doc.icon || '' }
+    const result = { id: doc._id, rev: revisionFor(doc._id), groupId: doc.groupId, favorite: Boolean(doc.favorite), lastUsedAt: doc.lastUsedAt || 0, updateAt: doc.updateAt || 0, createAt: doc.createAt || 0, groupPath: [] }
+    for (const field of ['title', 'username', 'link', 'remark', ...(includePassword ? ['password'] : [])]) result[field] = await decodeField(doc[field])
+    let group = documents().find(item => item._id === doc.groupId); const seen = new Set()
+    while (group && !seen.has(group._id)) { seen.add(group._id); result.groupPath.unshift(group.name); group = documents().find(item => item._id === group.parentId) }
+    return result
+  }
+  const writeDoc = async (id, doc) => {
+    if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
+    await persist({ ...local, state: core.write(local.state, local.deviceId, id, doc), pending: local.pending + 1 })
+    schedule()
+  }
+  const text = (value, length = 4096) => {
+    if (value !== undefined && typeof value !== 'string') throw new Error('输入格式无效')
+    if ((value || '').length > length) throw new Error('输入内容过长')
+    return value || ''
+  }
+  const rpc = async (method, params = {}) => {
+    assertKey(undefined, undefined, !['groups.list', 'accounts.search', 'sync.status'].includes(method) && !(method === 'sync.run' && params.automatic))
+    if (method === 'sync.status') return syncStatus()
+    if (method === 'ai.snapshot') return { revision: core.stable(local.state), docs: documents() }
+    if (method === 'ai.commit') {
+      const changes = params.changes
+      if (params.expectedRevision !== core.stable(local.state)) throw new Error('密码库已变化，请刷新范围并重新预览')
+      if (!Array.isArray(changes) || changes.length < 1 || changes.length > 300) throw new Error('AI 调整数量无效')
+      const seen = new Set()
+      let state = local.state
+      for (const change of changes) {
+        const id = String(change?.id || '')
+        if (!core.isRecord(id) || seen.has(id) || (change.doc && change.doc._id !== id)) throw new Error('AI 调整记录格式无效')
+        if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
+        seen.add(id)
+        state = core.write(state, local.deviceId, id, change.doc || null)
+      }
+      await persist({ ...local, state, pending: local.pending + changes.length })
+      schedule()
+      return { revision: core.stable(state), pending: local.pending }
+    }
+    if (method === 'sync.run') return sync(params.automatic === true)
+    if (method === 'sync.disconnect') { await persist({ ...local, connection: null }); clearTimeout(timer); return syncStatus() }
+    if (method === 'sync.enable') {
+      const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
+      if (!connection.url || !connection.username || !connection.password) throw new Error('请填写 WebDAV 地址、用户名和密码')
+      const remoteTransport = transport(connection)
+      const remote = await remoteTransport.read()
+      if (remote) {
+        if (core.stable(headerFor(remote.envelope)) !== core.stable(header)) throw new Error('目录中已有其他密码库，未覆盖任何数据')
+        const remoteState = await openSyncEnvelope(assertKey(), remote.envelope)
+        const merged = core.merge(local.state, remoteState)
+        await persist({ ...local, state: merged, connection }, undefined, generation)
+        local = { ...local, state: merged, connection }
+        const capabilities = await remoteTransport.probe()
+        local = { ...local, writeMode: capabilities.writeMode }
+        await persist(local)
+        schedule()
+        await sync()
+        return syncStatus()
+      }
+      const capabilities = await remoteTransport.probe()
+      const envelope = await sealSyncEnvelope(assertKey(), local.state, header)
+      if (!await remoteTransport.put(envelope, null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
+      await persist({ ...local, connection, writeMode: capabilities.writeMode, pending: 0, lastSuccess: Date.now() })
+      schedule()
+      return syncStatus()
+    }
+    if (method === 'sync.configure') {
+      const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
+      const remoteTransport = transport(connection)
+      const remote = await remoteTransport.read()
+      if (!remote) throw new Error('目录中没有当前密码库，未上传或覆盖任何数据')
+      if (core.stable(headerFor(remote.envelope)) !== core.stable(header)) throw new Error('目标不是同一密码库或同步代次')
+      await openSyncEnvelope(assertKey(), remote.envelope)
+      const capabilities = await remoteTransport.probe()
+      await persist({ ...local, connection, writeMode: capabilities.writeMode }); schedule(); return syncStatus()
+    }
+    if (method === 'sync.conflicts') {
+      return Promise.all(core.conflicts(local.state).map(async conflict => ({ id: conflict.id, fingerprint: core.stable(conflict.entries), versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc) : {}), clock: entry.clock }))) })))
+    }
+    if (method === 'sync.resolve') {
+      if (params.fingerprint !== revisionFor(params.id)) throw new Error('冲突版本已变化，请刷新')
+      const state = core.resolve(local.state, local.deviceId, params.id, params.index)
+      await persist({ ...local, state, pending: local.pending + 1 }); schedule(); return syncStatus()
+    }
+    if (method === 'groups.list') return Promise.all(documents().filter(doc => doc._id.startsWith('group/')).map(doc => view(doc)))
+    if (method === 'accounts.search') {
+      const query = String(params.query || '').toLocaleLowerCase()
+      const accounts = await Promise.all(documents().filter(doc => doc._id.startsWith('account/')).map(doc => view(doc)))
+      return accounts.filter(account => [account.title, account.username, account.link, ...account.groupPath].join('\n').toLocaleLowerCase().includes(query))
+    }
+    if (method === 'accounts.get') return view(getDoc(params.id), params.includePassword !== false)
+    if (method === 'imports.previewBrowserCsv') {
+      const content = text(params.content, 1024 * 1024).replace(/^\uFEFF/, '')
+      const rows = []; let row = []; let field = ''; let quoted = false
+      for (let i = 0; i < content.length; i++) {
+        const char = content[i]
+        if (char === '"') {
+          if (quoted && content[i + 1] === '"') { field += '"'; i++ } else quoted = !quoted
+        } else if (!quoted && char === ',') { row.push(field); field = '' }
+        else if (!quoted && char === '\n') { row.push(field); rows.push(row); row = []; field = '' }
+        else if (char !== '\r' || quoted) field += char
+      }
+      if (quoted) throw new Error('CSV 引号未闭合')
+      row.push(field); rows.push(row)
+      const headers = (rows.shift() || []).map(value => value.trim().toLowerCase())
+      if (!headers.some(value => ['password', '密码'].includes(value))) throw new Error('CSV 缺少 password 或密码表头')
+      const accounts = rows.filter(values => values.some(Boolean)).map(values => {
+        const record = Object.fromEntries(headers.map((name, index) => [name, values[index] || '']))
+        const link = record.url || record.originurl || record.网址 || ''
+        let title = record.name || record.title || record.名称 || record.标题 || ''
+        if (!title) { try { title = new URL(link).hostname } catch (_) {} }
+        return { title: title || record.username || '浏览器导入账号', username: record.username || record.用户名 || '', password: record.password || record.密码 || '', link, remark: record.note || record.notes || record.备注 || '' }
+      })
+      if (!accounts.length || accounts.length > 5000) throw new Error('CSV 需要 1 至 5000 条账号记录')
+      const token = randomId(); const expiresAt = Date.now() + 600000
+      previews.clear(); previews.set(token, { accounts, expiresAt })
+      return { token, expiresAt, count: accounts.length, accounts: accounts.slice(0, 100).map((account, index) => ({ title: account.title, username: account.username, link: account.link, sourceId: String(index), hasPassword: Boolean(account.password) })) }
+    }
+    if (method === 'imports.commit') {
+      const preview = previews.get(params.token)
+      if (!preview || preview.expiresAt <= Date.now()) throw new Error('导入预览已过期，请重新选择 CSV')
+      const groupId = text(params.groupId, 200)
+      if (!groupId.startsWith('group/')) throw new Error('请选择分组')
+      getDoc(groupId)
+      let state = local.state
+      for (const account of preview.accounts) {
+        const doc = { _id: 'account/' + randomId(), groupId, createAt: Date.now(), updateAt: Date.now() }
+        for (const field of ['title', 'username', 'password', 'link', 'remark']) doc[field] = await encodeField(text(account[field], field === 'remark' ? 20000 : 4096))
+        state = core.write(state, local.deviceId, doc._id, doc)
+      }
+      await persist({ ...local, state, pending: local.pending + preview.accounts.length })
+      previews.delete(params.token); schedule(); return { imported: preview.accounts.length, groupId }
+    }
+    if (method === 'backup.exportEncrypted') return { fileName: 'utpm-edge-sync-backup-' + Date.now() + '.json', content: JSON.stringify(await sealSyncEnvelope(assertKey(), local.state, header)) }
+    if (method === 'backup.importEncrypted') {
+      const envelope = params.envelope
+      if (core.stable(headerFor(envelope)) !== core.stable(header)) throw new Error('备份属于其他密码库或同步代次')
+      const state = await openSyncEnvelope(assertKey(), envelope)
+      await persist({ ...local, state, pending: local.connection ? local.pending + 1 : 0 })
+      schedule()
+      return { imported: Object.keys(state.records).length }
+    }
+    if (method === 'migration.importUtools') {
+      const inputDocs = params.docs
+      if (!Array.isArray(inputDocs) || inputDocs.length > 100000) throw new Error('uTools 备份文档格式异常')
+      const currentDocs = documents()
+      if (currentDocs.some(doc => doc._id.startsWith('account/')) || currentDocs.some(doc => doc._id.startsWith('group/') && doc._id !== 'group/default')) throw new Error('只有新建后尚未录入数据的密码库才能导入')
+      const docs = []
+      for (const input of inputDocs) {
+        if (!input || typeof input._id !== 'string') continue
+        if (input._id.startsWith('group/')) {
+          docs.push({ _id: input._id, name: text(input.name, 100), parentId: text(input.parentId, 200), sort: Number(input.sort || 0) })
+        } else if (input._id.startsWith('account/')) {
+          const doc = { _id: input._id, groupId: text(input.groupId, 200), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
+          for (const field of ['title', 'username', 'password', 'remark', 'link', 'totp']) {
+            if (input[field]) doc[field] = await encodeField(text(input[field], field === 'remark' ? 20000 : 4096))
+          }
+          if (Array.isArray(input.passwordHistory)) {
+            doc.passwordHistory = []
+            for (const item of input.passwordHistory.slice(-10)) {
+              if (item && item.value) doc.passwordHistory.push({ value: await encodeField(text(item.value)), updateAt: Number(item.updateAt || Date.now()) })
+            }
+          }
+          if (input.favorite === true) doc.favorite = true
+          docs.push(doc)
+        }
+      }
+      if (!docs.some(doc => doc._id === 'group/default') && !docs.some(doc => doc._id.startsWith('group/'))) docs.unshift({ _id: 'group/default', name: '默认分组', parentId: '' })
+      const state = core.createState(header.vaultId, header.epoch, local.deviceId, docs)
+      await persist({ ...local, state, pending: local.connection ? local.pending + docs.length : 0 })
+      schedule()
+      return { imported: docs.filter(doc => doc._id.startsWith('account/')).length }
+    }
+    const isGroup = method.startsWith('groups.')
+    if (!isGroup && !method.startsWith('accounts.')) throw new Error('独立密码库不支持此操作')
+    const creating = method.endsWith('.create')
+    const id = creating ? (isGroup ? 'group/' : 'account/') + randomId() : params.id
+    if (!String(id).startsWith(isGroup ? 'group/' : 'account/')) throw new Error('记录类型不匹配')
+    let doc = creating ? { _id: id, createAt: Date.now() } : getDoc(id)
+    if (!creating && params.expectedRev !== undefined && params.expectedRev !== revisionFor(id)) throw new Error('数据已变化，请刷新后重试')
+    if (method.endsWith('.delete')) {
+      if (isGroup && documents().some(item => item.groupId === id || item.parentId === id)) throw new Error('请先移走分组中的账号或子分组')
+      await writeDoc(id, null); return { deleted: true, id }
+    }
+    if (method === 'accounts.markUsed') doc.lastUsedAt = Date.now()
+    else if (isGroup) {
+      doc.name = text(params.name, 100).trim(); doc.parentId = text(params.parentId, 200)
+      if (params.icon !== undefined) doc.icon = text(params.icon, 50).trim()
+      if (!doc.name) throw new Error('请输入分组名称')
+      if (doc.parentId) {
+        if (!doc.parentId.startsWith('group/')) throw new Error('父分组标识无效')
+        let parent = getDoc(doc.parentId); const seen = new Set([id])
+        while (parent) { if (seen.has(parent._id)) throw new Error('分组不能循环嵌套'); seen.add(parent._id); parent = parent.parentId ? getDoc(parent.parentId) : null }
+      }
+    } else {
+      if (params.groupId !== undefined || creating) { doc.groupId = text(params.groupId, 200); if (!doc.groupId.startsWith('group/')) throw new Error('请选择分组'); getDoc(doc.groupId) }
+      if ((creating || params.title !== undefined) && !text(params.title).trim()) throw new Error('请输入账号标题')
+      for (const field of core.FIELDS) if (params[field] !== undefined) {
+        if (field === 'password' && doc.password && await decodeField(doc.password) !== params.password) doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
+        doc[field] = await encodeField(text(params[field], field === 'remark' ? 20000 : 4096))
+      }
+      if (params.favorite !== undefined) doc.favorite = params.favorite === true
+      doc.updateAt = Date.now()
+    }
+    await writeDoc(id, doc)
+    return view(doc, !isGroup && method !== 'accounts.markUsed')
+  }
+  return { connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, call: (method, params) => {
+    if (method === 'session.lock') return Promise.resolve(lock())
+    if (method === 'session.status') return Promise.resolve(status())
+    return queue(async () => {
+      if (method === 'session.unlock') return unlock(params.password)
+      const expected = key; const revision = generation
+      const result = await rpc(method, params)
+      assertKey(expected, revision, false)
+      return result
+    })
+  } }
+}

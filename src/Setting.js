@@ -1,5 +1,6 @@
 import React from 'react'
 import { Button, Input } from 'antd'
+import { LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import zxcvbn from 'zxcvbn'
 
 export default class Setting extends React.Component {
@@ -48,22 +49,34 @@ export default class Setting extends React.Component {
   render () {
     const { score, password, confirmPassword, confirmPasswordVerifyFail } = this.state
     return (
-      <div className='setting-body'>
-        <h2>请先设置开门密码</h2>
-        <div className='setting-container'>
-          <div>
-            <Input.Password
-              autoFocus
-              status={password && score < 2 ? 'error' : ''}
-              placeholder='开门密码'
-              value={password}
-              onChange={this.handlePasswordChange}
-              size='large'
-            />
-            <div className='setting-field-help'>{password ? this.scoreWords[score] : ''}</div>
+      <div className='setting-body setting-init-body'>
+        <div className='setting-init-card'>
+          <div className='setting-init-icon-wrapper'>
+            <SafetyCertificateOutlined className='setting-init-icon' />
           </div>
+          <h2 className='setting-init-title'>请先设置开门密码</h2>
+          <p className='setting-init-subtitle'>开门密码用于加密本地数据并验证进入，忘记无法找回</p>
+        <div className='setting-container'>
+            <div>
+              <Input.Password
+                autoFocus
+                prefix={<LockOutlined className='setting-input-prefix-icon' />}
+                status={password && score < 2 ? 'error' : ''}
+                placeholder='开门密码'
+                value={password}
+                onChange={this.handlePasswordChange}
+                size='large'
+              />
+              <div className={password ? 'setting-strength score-' + score : 'setting-strength'}>
+                <span className='setting-strength-bars' aria-hidden='true'>
+                  {[1, 2, 3, 4].map(level => <i key={level} className={password && (score >= level || (score === 0 && level === 1)) ? 'is-active' : ''} />)}
+                </span>
+                <span className='setting-strength-text'>{password ? this.scoreWords[score] : ''}</span>
+              </div>
+            </div>
           <div>
             <Input.Password
+              prefix={<LockOutlined className='setting-input-prefix-icon' />}
               status={confirmPasswordVerifyFail ? 'error' : ''}
               placeholder='确认开门密码'
               value={confirmPassword}
@@ -77,6 +90,7 @@ export default class Setting extends React.Component {
             {this.props.errorMessage && <div className='setting-field-help setting-field-error'>{this.props.errorMessage}</div>}
             <div className='setting-remark'>开门密码用于验证进入及加密数据，忘记开门密码无法找回</div>
           </div>
+        </div>
         </div>
       </div>)
   }

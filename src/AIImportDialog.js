@@ -1,12 +1,34 @@
 import React from 'react'
-import { Alert, AutoComplete, Button, Checkbox, Divider, Input, Modal, Segmented, Select, Spin } from 'antd'
-import { CopyOutlined, DownloadOutlined, FileSearchOutlined, ReloadOutlined, RobotOutlined, UploadOutlined } from '@ant-design/icons'
+import { Alert, AutoComplete, Button, Checkbox, Divider, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd'
+import { CopyOutlined, DeleteOutlined, DownloadOutlined, FileSearchOutlined, ReloadOutlined, RobotOutlined, UploadOutlined } from '@ant-design/icons'
+
+const normalizeMatchText = (value) => String(value || '').trim().toLocaleLowerCase()
+
+// 以「标题+用户名」或「网址+用户名」判定是否和本地已有帐号重复
+const findDuplicateAccount = (account, existingAccounts) => {
+  const title = normalizeMatchText(account.title)
+  const username = normalizeMatchText(account.username)
+  const link = normalizeMatchText(account.link)
+  if (!username && !title && !link) return null
+  for (const existing of existingAccounts || []) {
+    const existingTitle = normalizeMatchText(existing.title)
+    const existingUsername = normalizeMatchText(existing.username)
+    const existingLink = normalizeMatchText(existing.link)
+    if (title && username && title === existingTitle && username === existingUsername) {
+      return { account: existing, reason: '标题和用户名相同' }
+    }
+    if (link && username && link === existingLink && username === existingUsername) {
+      return { account: existing, reason: '登录地址和用户名相同' }
+    }
+  }
+  return null
+}
 
 export default class AIImportDialog extends React.Component {
   modelCacheKey = 'aiImport.modelsCache'
 
   state = {
-    apiKey: '',
+    apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
     baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
     apiMode: window.localStorage.getItem('aiImport.apiMode') || 'responses',
     model: window.localStorage.getItem('aiImport.model') || 'gpt-5',
@@ -27,24 +49,32 @@ export default class AIImportDialog extends React.Component {
     externalResultText: '',
     doing: false,
     result: null,
+    draftGroups: [],
+    draftAccounts: [],
+    accountDecisions: [],
     errorMessage: ''
   }
 
   componentDidUpdate (prevProps) {
     if (!prevProps.open && this.props.open) {
-      const cachedModels = this.readCachedModels()
+      const apiMode = window.localStorage.getItem('aiImport.apiMode') || 'responses'
+      const cachedModels = this.readCachedModels(apiMode)
+      const savedApiKey = window.localStorage.getItem('aiImport.apiKey') || ''
       this.setState({
+        apiKey: savedApiKey,
+        baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
+        apiMode,
+        model: window.localStorage.getItem('aiImport.model') || 'gpt-5',
         doing: false,
-        result: null,
         errorMessage: '',
         modelOptions: cachedModels.models,
         modelListLoadedAt: cachedModels.updatedAt,
         autoLoadedModels: cachedModels.models.length > 0,
-        privacyAccepted: false
+        privacyAccepted: false,
+        ...this.getResultResetState()
+      }, () => {
+        if ((savedApiKey || apiMode.startsWith('cli_')) && cachedModels.models.length === 0) this.scheduleAutoLoadModels(savedApiKey)
       })
-      if (this.state.apiKey && cachedModels.models.length === 0) {
-        this.scheduleAutoLoadModels(this.state.apiKey)
-      }
     }
     if (prevProps.open && !this.props.open) {
       if (this.autoLoadTimer) {
@@ -52,7 +82,7 @@ export default class AIImportDialog extends React.Component {
         this.autoLoadTimer = null
       }
       this.setState({
-        apiKey: '',
+        apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
         sourceText: '',
         fileName: '',
         fileContent: '',
@@ -72,11 +102,13 @@ export default class AIImportDialog extends React.Component {
     }
   }
 
-  readCachedModels = () => {
+  readCachedModels = (source = this.state.apiMode) => {
     const raw = window.localStorage.getItem(this.modelCacheKey)
     if (!raw) return { models: [], updatedAt: '' }
     try {
       const parsed = JSON.parse(raw)
+      if (source === 'cli_codex' && parsed.source !== source) return { models: [], updatedAt: '' }
+      if (source !== 'cli_codex' && parsed.source === 'cli_codex') return { models: [], updatedAt: '' }
       return {
         models: Array.isArray(parsed.models) ? parsed.models : [],
         updatedAt: parsed.updatedAt || ''
@@ -86,14 +118,21 @@ export default class AIImportDialog extends React.Component {
     }
   }
 
+  getResultResetState = () => ({
+    result: null,
+    draftGroups: [],
+    draftAccounts: [],
+    accountDecisions: []
+  })
+
   writeCachedModels = (models) => {
     const updatedAt = new Date().toLocaleString('zh-CN')
-    window.localStorage.setItem(this.modelCacheKey, JSON.stringify({ models, updatedAt }))
+    window.localStorage.setItem(this.modelCacheKey, JSON.stringify({ models, updatedAt, source: this.state.apiMode }))
     this.setState({ modelOptions: models, modelListLoadedAt: updatedAt, autoLoadedModels: true })
   }
 
   scheduleAutoLoadModels = (apiKey) => {
-    if (!apiKey || this.state.autoLoadedModels || this.state.modelListLoading) return
+    if ((!apiKey && !this.state.apiMode.startsWith('cli_')) || this.state.autoLoadedModels || this.state.modelListLoading) return
     if (this.autoLoadTimer) clearTimeout(this.autoLoadTimer)
     this.autoLoadTimer = setTimeout(() => {
       this.autoLoadTimer = null
@@ -115,7 +154,10 @@ export default class AIImportDialog extends React.Component {
 
   handleApiModeChange = (value) => {
     window.localStorage.setItem('aiImport.apiMode', value)
-    this.setState({ apiMode: value, errorMessage: '' })
+    const cache = this.readCachedModels(value)
+    this.setState({ apiMode: value, modelOptions: cache.models, modelListLoadedAt: cache.updatedAt, autoLoadedModels: cache.models.length > 0, errorMessage: '' }, () => {
+      if (this.props.open && !cache.models.length) this.scheduleAutoLoadModels(this.state.apiKey)
+    })
   }
 
   handleModelChange = (value) => {
@@ -125,8 +167,9 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleFetchModels = async (silent = false) => {
-    const { apiKey, baseUrl } = this.state
-    if (!apiKey) {
+    const { apiKey, baseUrl, apiMode } = this.state
+    const isCli = apiMode?.startsWith('cli_')
+    if (!apiKey && !isCli) {
       if (!silent) this.setState({ errorMessage: '请先输入 OpenAI API Key' })
       return
     }
@@ -134,12 +177,30 @@ export default class AIImportDialog extends React.Component {
     if (!silent) this.setState({ errorMessage: '' })
     let loaded = false
     try {
-      const models = await window.services.listOpenAIModels({ apiKey, baseUrl })
-      this.writeCachedModels(models)
-      loaded = true
-      if (!this.state.model && models.length > 0) {
-        window.localStorage.setItem('aiImport.model', models[0])
-        this.setState({ model: models[0] })
+      if (isCli) {
+        const cliType = apiMode === 'cli_agy' ? 'agy' : 'codex'
+        const res = await window.services.checkLocalCli({ cliType })
+        if (this.state.apiMode !== apiMode) return
+        if (res.ok && Array.isArray(res.models)) {
+          this.writeCachedModels(res.models)
+          loaded = true
+          if (!res.models.includes(this.state.model) && res.models.length > 0) {
+            const model = res.defaultModel || res.models[0]
+            window.localStorage.setItem('aiImport.model', model)
+            this.setState({ model })
+          }
+        } else {
+          if (!silent) this.setState({ errorMessage: res.error || '获取本地 CLI 模型列表失败' })
+        }
+      } else {
+        const models = await window.services.listOpenAIModels({ apiKey, baseUrl })
+        if (this.state.apiMode !== apiMode) return
+        this.writeCachedModels(models)
+        loaded = true
+        if (!this.state.model && models.length > 0) {
+          window.localStorage.setItem('aiImport.model', models[0])
+          this.setState({ model: models[0] })
+        }
       }
     } catch (error) {
       if (!silent) {
@@ -158,17 +219,17 @@ export default class AIImportDialog extends React.Component {
       browserPasswordCount: 0,
       browserCredentials: [],
       privacyAccepted: false,
-      result: null,
-      errorMessage: ''
+      errorMessage: '',
+      ...this.getResultResetState()
     })
   }
 
   handleAnalyzeModeChange = (value) => {
-    this.setState({ analyzeMode: value, result: null, errorMessage: '' })
+    this.setState({ analyzeMode: value, errorMessage: '', ...this.getResultResetState() })
   }
 
   handleSourceTextChange = (e) => {
-    this.setState({ sourceText: e.target.value, result: null, errorMessage: '', privacyAccepted: false })
+    this.setState({ sourceText: e.target.value, errorMessage: '', privacyAccepted: false, ...this.getResultResetState() })
   }
 
   handleSelectFile = () => {
@@ -191,8 +252,8 @@ export default class AIImportDialog extends React.Component {
           browserPasswordCount: prepared.count,
           browserCredentials: prepared.credentials || [],
           privacyAccepted: false,
-          result: null,
-          errorMessage: ''
+          errorMessage: '',
+          ...this.getResultResetState()
         })
         return
       }
@@ -202,8 +263,8 @@ export default class AIImportDialog extends React.Component {
         browserPasswordCount: 0,
         browserCredentials: [],
         privacyAccepted: false,
-        result: null,
-        errorMessage: ''
+        errorMessage: '',
+        ...this.getResultResetState()
       })
     } catch (error) {
       this.setState({ errorMessage: error.message || '文件读取失败，请换成 UTF-8 文本文件重试' })
@@ -212,7 +273,8 @@ export default class AIImportDialog extends React.Component {
 
   handleAnalyze = async () => {
     const { apiKey, baseUrl, apiMode, model, sourceType, sourceText, fileName, fileContent, privacyAccepted } = this.state
-    if (!apiKey) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
+    const isCli = apiMode?.startsWith('cli_')
+    if (!apiKey && !isCli) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
     if (!privacyAccepted) return this.setState({ errorMessage: '请先确认数据发送范围' })
     const isFileSource = sourceType === 'file' || sourceType === 'browser_password'
     const content = isFileSource ? fileContent : sourceText
@@ -230,7 +292,8 @@ export default class AIImportDialog extends React.Component {
         fileName,
         content
       })
-      this.setState({ doing: false, result: this.mergeBrowserCredentials(result) })
+      this.setState({ doing: false })
+      this.applyResult(this.mergeBrowserCredentials(result))
     } catch (error) {
       this.setState({ doing: false, errorMessage: error.message || 'AI 分析失败' })
     }
@@ -255,6 +318,77 @@ export default class AIImportDialog extends React.Component {
         return { ...account, password: localPassword === undefined ? (account.password || '') : localPassword }
       })
     }
+  }
+
+  buildDraft = (result) => {
+    const existingAccounts = this.props.existingAccounts || []
+    const groups = ((result && result.groups) || []).map(group => ({
+      path: Array.isArray(group.path) ? group.path.filter(Boolean) : [],
+      reason: group.reason || ''
+    }))
+    const accounts = ((result && result.accounts) || []).map(account => ({
+      title: account.title || '',
+      username: account.username || '',
+      password: account.password || '',
+      link: account.link || '',
+      remark: account.remark || '',
+      group_path: Array.isArray(account.group_path) ? account.group_path.filter(Boolean) : []
+    }))
+    const accountDecisions = accounts.map(account => {
+      const duplicate = findDuplicateAccount(account, existingAccounts)
+      return {
+        selected: true,
+        action: duplicate ? 'update' : 'create',
+        targetId: duplicate ? duplicate.account.id : '',
+        targetTitle: duplicate ? duplicate.account.title : '',
+        duplicateReason: duplicate ? duplicate.reason : ''
+      }
+    })
+    // 返回 state 里实际使用的字段名，否则草稿列表不会出现在预览里
+    return { draftGroups: groups, draftAccounts: accounts, accountDecisions }
+  }
+
+  applyResult = (result) => {
+    const draft = this.buildDraft(result)
+    this.setState({ result, ...draft, errorMessage: '' })
+  }
+
+  handleDraftAccountChange = (index, field, value) => {
+    const draftAccounts = this.state.draftAccounts.slice()
+    draftAccounts[index] = { ...draftAccounts[index], [field]: value }
+    this.setState({ draftAccounts })
+  }
+
+  handleDraftGroupPathChange = (index, value) => {
+    const groupPath = String(value || '')
+      .split('/')
+      .map(item => item.trim())
+      .filter(Boolean)
+    this.handleDraftAccountChange(index, 'group_path', groupPath)
+  }
+
+  handleDecisionChange = (index, value) => {
+    const accountDecisions = this.state.accountDecisions.slice()
+    accountDecisions[index] = { ...accountDecisions[index], action: value, selected: value !== 'skip' }
+    this.setState({ accountDecisions })
+  }
+
+  handleDecisionSelect = (index, checked) => {
+    const accountDecisions = this.state.accountDecisions.slice()
+    accountDecisions[index] = { ...accountDecisions[index], selected: checked }
+    this.setState({ accountDecisions })
+  }
+
+  handleRemoveDraftAccount = (index) => {
+    this.setState({
+      draftAccounts: this.state.draftAccounts.filter((item, itemIndex) => itemIndex !== index),
+      accountDecisions: this.state.accountDecisions.filter((item, itemIndex) => itemIndex !== index)
+    })
+  }
+
+  handleSelectAllDraft = () => {
+    const allSelected = this.state.accountDecisions.every(item => item.selected)
+    this.setState({ accountDecisions: this.state.accountDecisions.map(item => ({ ...item, selected: !allSelected })) })
   }
 
   handlePrivacyAcceptedChange = (e) => {
@@ -289,7 +423,7 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleExternalResultChange = (e) => {
-    this.setState({ externalResultText: e.target.value, result: null, errorMessage: '' })
+    this.setState({ externalResultText: e.target.value, errorMessage: '', ...this.getResultResetState() })
   }
 
   handleParseExternalResult = () => {
@@ -303,20 +437,37 @@ export default class AIImportDialog extends React.Component {
         sourceType,
         fileName
       })
-      this.setState({ result: this.mergeBrowserCredentials(result), errorMessage: '' })
+      this.applyResult(this.mergeBrowserCredentials(result))
     } catch (error) {
       this.setState({ errorMessage: error.message || '外部分析结果解析失败' })
     }
   }
 
   handleImport = async () => {
-    if (!this.state.result) return
+    const { result, draftGroups, draftAccounts, accountDecisions } = this.state
+    if (!result) return
+    const selectedIndexes = accountDecisions
+      .map((decision, index) => (decision.selected ? index : -1))
+      .filter(index => index !== -1)
+    if (draftGroups.length === 0 && selectedIndexes.length === 0) {
+      return this.setState({ errorMessage: '请至少保留一条要导入的帐号记录' })
+    }
     this.setState({ doing: true, errorMessage: '' })
     try {
-      await this.props.onImport(this.state.result)
+      await this.props.onImport({
+        summary: result.summary,
+        confidence: result.confidence,
+        warnings: result.warnings,
+        meta: result.meta,
+        groups: draftGroups,
+        accounts: selectedIndexes.map(index => ({
+          ...draftAccounts[index],
+          action: accountDecisions[index].action,
+          targetId: accountDecisions[index].targetId
+        }))
+      })
       this.setState({
         doing: false,
-        result: null,
         sourceText: '',
         fileName: '',
         fileContent: '',
@@ -324,7 +475,8 @@ export default class AIImportDialog extends React.Component {
         browserCredentials: [],
         privacyAccepted: false,
         externalResultText: '',
-        errorMessage: ''
+        errorMessage: '',
+        ...this.getResultResetState()
       })
       this.props.onClose()
     } catch (error) {
@@ -333,11 +485,13 @@ export default class AIImportDialog extends React.Component {
   }
 
   renderResult () {
-    const { result } = this.state
+    const { result, draftGroups, draftAccounts, accountDecisions } = this.state
     if (!result) return null
     const warnings = Array.isArray(result.warnings) ? result.warnings : []
-    const groups = Array.isArray(result.groups) ? result.groups : []
-    const accounts = Array.isArray(result.accounts) ? result.accounts : []
+    const groupPathOptions = (this.props.groupPaths || []).map(path => ({ value: path }))
+    const selectedCount = accountDecisions.filter(item => item.selected).length
+    const createCount = accountDecisions.filter(item => item.selected && item.action === 'create').length
+    const updateCount = accountDecisions.filter(item => item.selected && item.action === 'update').length
     return (
       <div className='ai-import-preview'>
         <Divider />
@@ -349,37 +503,82 @@ export default class AIImportDialog extends React.Component {
           {result.meta && result.meta.external && <div>当前结果来自外部 AI 粘贴解析。</div>}
         </div>
         {warnings.length > 0 && <Alert type='warning' message={warnings.join('；')} showIcon className='ai-import-preview-alert' />}
+        {draftGroups.length > 0 && (
+          <div className='ai-import-preview-section'>
+            <div className='ai-import-preview-title'>将创建的分组（{draftGroups.length}）</div>
+            <div className='ai-import-chip-list'>
+              {draftGroups.map((group, index) => (
+                <Tag key={index} className='ai-import-chip'>{group.path.join(' / ') || 'AI 导入'}</Tag>
+              ))}
+            </div>
+          </div>
+        )}
         <div className='ai-import-preview-section'>
-          <div className='ai-import-preview-title'>建议创建分组（{groups.length}）</div>
+          <div className='ai-import-preview-head'>
+            <div className='ai-import-preview-title'>待导入帐号（已选 {selectedCount} / {draftAccounts.length}）</div>
+            <div className='ai-import-preview-tools'>
+              <span className='ai-import-preview-count'>新建 {createCount} · 更新 {updateCount}</span>
+              {draftAccounts.length > 0 && <Button size='small' type='link' onClick={this.handleSelectAllDraft}>全选 / 全不选</Button>}
+            </div>
+          </div>
           <div className='ai-import-preview-list'>
-            {groups.length > 0 ? groups.map((group, index) => (
-              <div key={index} className='ai-import-preview-item'>
-                <div>{group.path.join(' / ') || 'AI 导入'}</div>
-                <div className='ai-import-preview-item-sub'>{group.reason}</div>
-              </div>
-            )) : <div className='ai-import-preview-empty'>未识别到独立分组，导入时会按帐号记录自动补分组。</div>}
+            {draftAccounts.length === 0
+              ? <div className='ai-import-preview-empty'>未识别到可导入的帐号记录。</div>
+              : draftAccounts.map((account, index) => {
+                const decision = accountDecisions[index] || { selected: true, action: 'create', targetId: '' }
+                return (
+                  <div key={index} className={'ai-import-row' + (decision.selected ? '' : ' is-skipped')}>
+                    <Checkbox checked={decision.selected} onChange={event => this.handleDecisionSelect(index, event.target.checked)} />
+                    <div className='ai-import-row-body'>
+                      <div className='ai-import-row-fields'>
+                        <Input size='small' value={account.title} placeholder='标题' onChange={event => this.handleDraftAccountChange(index, 'title', event.target.value)} />
+                        <Input size='small' value={account.username} placeholder='用户名' onChange={event => this.handleDraftAccountChange(index, 'username', event.target.value)} />
+                        <Input.Password size='small' value={account.password} placeholder='密码' onChange={event => this.handleDraftAccountChange(index, 'password', event.target.value)} />
+                      </div>
+                      <div className='ai-import-row-fields'>
+                        <AutoComplete
+                          size='small'
+                          value={account.group_path.join(' / ')}
+                          options={groupPathOptions}
+                          placeholder='分组，例如 工作 / 邮箱'
+                          onChange={value => this.handleDraftGroupPathChange(index, value)}
+                        />
+                        <Input size='small' value={account.link} placeholder='登录地址' onChange={event => this.handleDraftAccountChange(index, 'link', event.target.value)} />
+                      </div>
+                      {decision.action === 'update' && decision.targetId && (
+                        <div className='ai-import-row-note'>将更新已有帐号「{decision.targetTitle || '未命名'}」（{decision.duplicateReason}）</div>
+                      )}
+                      {decision.action === 'update' && !decision.targetId && (
+                        <div className='ai-import-row-note is-warn'>本地没有匹配的帐号，这条会按新建处理。</div>
+                      )}
+                    </div>
+                    <div className='ai-import-row-side'>
+                      <Segmented
+                        size='small'
+                        value={decision.action}
+                        onChange={value => this.handleDecisionChange(index, value)}
+                        options={[{ label: '新建', value: 'create' }, { label: '更新', value: 'update' }, { label: '跳过', value: 'skip' }]}
+                      />
+                      <Tooltip title='移除这条记录'>
+                        <Button size='small' type='text' aria-label='移除这条记录' icon={<DeleteOutlined />} onClick={() => this.handleRemoveDraftAccount(index)} />
+                      </Tooltip>
+                    </div>
+                  </div>
+                )
+              })}
           </div>
         </div>
-        <div className='ai-import-preview-section'>
-          <div className='ai-import-preview-title'>建议创建密码记录（{accounts.length}）</div>
-          <div className='ai-import-preview-list'>
-            {accounts.length > 0 ? accounts.map((account, index) => (
-              <div key={index} className='ai-import-preview-item'>
-                <div>{account.title || ('AI 导入记录 ' + (index + 1))}</div>
-                <div className='ai-import-preview-item-sub'>
-                  {(account.group_path && account.group_path.length > 0 ? account.group_path.join(' / ') : 'AI 导入') + ' | ' + (account.username || '无用户名')}
-                </div>
-              </div>
-            )) : <div className='ai-import-preview-empty'>未识别到可导入的帐号记录。</div>}
-          </div>
-        </div>
+        {draftAccounts.length > 0 && (
+          <div className='ai-import-preview-hint'>可以直接修改标题、用户名、密码和分组；重复帐号默认按「更新」处理，也可以改成新建或跳过。</div>
+        )}
       </div>
     )
   }
 
   render () {
     const { open, onClose } = this.props
-    const { apiKey, baseUrl, apiMode, model, modelOptions, modelListLoading, analyzeMode, sourceType, sourceText, fileName, browserPasswordCount, doing, errorMessage, result, externalPromptOpen, externalPromptText, externalResultText, privacyAccepted } = this.state
+    const { apiKey, baseUrl, apiMode, model, modelOptions, modelListLoading, analyzeMode, sourceType, sourceText, fileName, browserPasswordCount, doing, errorMessage, result, accountDecisions, externalPromptOpen, externalPromptText, externalResultText, privacyAccepted } = this.state
+    const pendingImportCount = result ? accountDecisions.filter(item => item.selected).length : 0
     return (
       <Modal
         open={open}
@@ -394,7 +593,7 @@ export default class AIImportDialog extends React.Component {
             {doing ? '分析中' : '开始分析'}
           </Button>,
           <Button key='import' type='primary' icon={<DownloadOutlined />} onClick={this.handleImport} disabled={doing || !result}>
-            导入到密码库
+            {pendingImportCount > 0 ? ('导入 ' + pendingImportCount + ' 条到密码库') : '导入到密码库'}
           </Button>
         ]}
       >
@@ -456,14 +655,26 @@ export default class AIImportDialog extends React.Component {
             {analyzeMode === 'builtin' ? (
               <div className='ai-import-card'>
                 <div className='ai-import-connection-grid'>
-                  <Input.Password value={apiKey} onChange={this.handleApiKeyChange} placeholder='OpenAI API Key' />
-                  <Input value={baseUrl} onChange={this.handleBaseUrlChange} placeholder='接口地址，例如 https://api.openai.com/v1' />
+                  <Input.Password
+                    value={apiMode?.startsWith('cli_') ? '' : apiKey}
+                    disabled={apiMode?.startsWith('cli_')}
+                    onChange={this.handleApiKeyChange}
+                    placeholder={apiMode?.startsWith('cli_') ? 'CLI 模式免 API Key' : 'OpenAI API Key'}
+                  />
+                  <Input
+                    value={apiMode?.startsWith('cli_') ? '本地 CLI 执行通道' : baseUrl}
+                    disabled={apiMode?.startsWith('cli_')}
+                    onChange={this.handleBaseUrlChange}
+                    placeholder={apiMode?.startsWith('cli_') ? '本地命令行执行通道' : '接口地址，例如 https://api.openai.com/v1'}
+                  />
                   <Select
                     value={apiMode}
                     onChange={this.handleApiModeChange}
                     options={[
                       { value: 'responses', label: 'Responses' },
-                      { value: 'chat_completions', label: 'Chat Completions' }
+                      { value: 'chat_completions', label: 'Chat Completions' },
+                      { value: 'cli_agy', label: 'Antigravity CLI (本地 agy)' },
+                      { value: 'cli_codex', label: 'Codex CLI (本地 codex)' }
                     ]}
                   />
                   <div className='ai-import-model-box'>
@@ -480,6 +691,13 @@ export default class AIImportDialog extends React.Component {
                     </Button>
                   </div>
                 </div>
+                {this.props.onOpenSettings && (
+                  <div style={{ textAlign: 'right', marginTop: 4, marginBottom: 8 }}>
+                    <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
+                      前往系统 AI 设置（可管理服务商预设）
+                    </Button>
+                  </div>
+                )}
                 <Checkbox checked={privacyAccepted} onChange={this.handlePrivacyAcceptedChange} className='ai-import-privacy-confirm'>
                   我确认当前内容将发送到所填 AI 接口；浏览器 CSV 的密码列只在本地合并，不会发送。
                 </Checkbox>

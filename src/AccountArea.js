@@ -49,14 +49,23 @@ export default class AccountArea extends React.Component {
     if (sortPreference.mode !== this.state.sortMode || sortPreference.order !== this.state.sortOrder) {
       this.setState(sortPreference)
     }
-    let selectedIndex = window.localStorage.getItem('accountContent.selectedIndex')
-    if (selectedIndex) {
-      selectedIndex = parseInt(selectedIndex, 10)
+    // 从密码健康检查定位过来时优先选中目标帐号，否则恢复上次选中的位置
+    const focusAccountId = this.props.focusAccountId
+    if (focusAccountId) {
       this.restoreSelectionTimer = setTimeout(() => {
-        if (this.props.data && selectedIndex < this.props.data.length) {
-          this.setState({ selectedIndex })
-        }
-      }, 10)
+        this.selectAccountById(focusAccountId)
+        if (this.props.onFocusConsumed) this.props.onFocusConsumed()
+      }, 20)
+    } else {
+      let selectedIndex = window.localStorage.getItem('accountContent.selectedIndex')
+      if (selectedIndex) {
+        selectedIndex = parseInt(selectedIndex, 10)
+        this.restoreSelectionTimer = setTimeout(() => {
+          if (this.props.data && selectedIndex < this.props.data.length) {
+            this.setState({ selectedIndex })
+          }
+        }, 10)
+      }
     }
     window.addEventListener('keydown', this.keydownAction)
   }
@@ -81,8 +90,40 @@ export default class AccountArea extends React.Component {
         this.setState({ selectedIndex: index, selectedIndexes: [index] })
         return
       }
+      // 帐号内容更新或排序变化时按 ID 保持当前选择，避免复制等操作后跳到首条。
+      if (this.props.data === nextProps.data) {
+        const nextList = this.getAccountList(nextProps)
+        const selectedIds = this.renderedSelectedAccountIds || []
+        const nextIndexes = selectedIds
+          .map(id => nextList.findIndex(account => account._id === id))
+          .filter(index => index !== -1)
+        const nextIndex = this.renderedSelectedAccountId
+          ? nextList.findIndex(account => account._id === this.renderedSelectedAccountId)
+          : -1
+        this.setState({
+          selectedIndex: nextIndex === -1 ? 0 : nextIndex,
+          selectedIndexes: nextIndexes.length > 0 ? nextIndexes : [nextIndex === -1 ? 0 : nextIndex]
+        })
+        return
+      }
       this.setState({ selectedIndex: 0, selectedIndexes: [0] })
     }
+  }
+
+  // 从密码健康检查等入口定位到指定帐号
+  componentDidUpdate (prevProps) {
+    const focusAccountId = this.props.focusAccountId
+    if (!focusAccountId || focusAccountId === prevProps.focusAccountId) return
+    this.selectAccountById(focusAccountId)
+    if (this.props.onFocusConsumed) this.props.onFocusConsumed()
+  }
+
+  selectAccountById = (accountId) => {
+    const list = this.getAccountList()
+    const index = list.findIndex(account => account._id === accountId)
+    if (index === -1) return false
+    this.setState({ selectedIndex: index, selectedIndexes: [index] })
+    return true
   }
 
   handleSelect = (index, event) => {
@@ -134,7 +175,9 @@ export default class AccountArea extends React.Component {
             { key: 'title', label: SORT_MODE_LABELS.title },
             { key: 'username', label: SORT_MODE_LABELS.username },
             { key: 'created', label: SORT_MODE_LABELS.created },
-            { key: 'updated', label: SORT_MODE_LABELS.updated }
+            { key: 'updated', label: SORT_MODE_LABELS.updated },
+            { key: 'recent', label: SORT_MODE_LABELS.recent },
+            { key: 'favorite', label: SORT_MODE_LABELS.favorite }
           ]
         },
         { type: 'divider' },
@@ -251,8 +294,25 @@ export default class AccountArea extends React.Component {
         password,
         copyPasswordAfter: window.localStorage.getItem('autofill.copyPasswordAfter') !== '0'
       })
+      this.markAccountUsed(account)
     } catch (error) {
       console.warn('[密码管理][自动填充失败]', error)
+    }
+  }
+
+  // 记录最近使用时间，供「按最近使用」排序；写入失败只影响排序，不影响当前操作
+  markAccountUsed = (account) => {
+    if (!account || !account._id) return
+    try {
+      const doc = window.utools.db.get(account._id)
+      if (!doc) return
+      doc.lastUsedAt = Date.now()
+      const result = window.services.vaultDb.put(doc)
+      if (!result || result.error) return
+      account.lastUsedAt = doc.lastUsedAt
+      account._rev = result.rev
+    } catch (error) {
+      console.warn('[密码管理][最近使用时间写入失败]', error)
     }
   }
 
@@ -271,6 +331,12 @@ export default class AccountArea extends React.Component {
     const sortLabel = getSortLabel(sortMode, sortOrder)
     const selectedCount = selectedIndexes.filter(index => accountList[index]).length
     const currentAccount = accountList[selectedIndex] || null
+    // 生命周期收到更新前保留本次实际渲染的帐号 ID；索引会随排序变化，ID 不会。
+    this.renderedSelectedAccountId = currentAccount ? currentAccount._id : null
+    this.renderedSelectedAccountIds = selectedIndexes
+      .map(index => accountList[index])
+      .filter(Boolean)
+      .map(account => account._id)
     return (
       <div className='account-area'>
         <div className='account-list'>
@@ -280,7 +346,6 @@ export default class AccountArea extends React.Component {
               <span className='account-list-count'>{selectedIndexes.length > 1 ? ('已选 ' + selectedCount + ' / ' + accountList.length) : accountList.length}</span>
               <Dropdown trigger={['click']} placement='bottomRight' menu={this.buildSortMenu()}>
                 <Button
-                  tabIndex={-1}
                   type='text'
                   size='small'
                   className={'account-list-sort' + (manualSort ? '' : ' account-list-sort-active')}
@@ -298,7 +363,20 @@ export default class AccountArea extends React.Component {
                   <AccountRoot onMove={this.handleMoveSort} index={accountList.length} sortable={manualSort}>
                   {
                     accountList.map((a, i) => (
-                      <div key={a._id} onClick={(e) => this.handleSelect(i, e)}>
+                      <div
+                        key={a._id}
+                        className='account-list-entry'
+                        role='button'
+                        tabIndex={0}
+                        aria-pressed={selectedIndexes.includes(i)}
+                        onClick={(e) => this.handleSelect(i, e)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            this.handleSelect(i, e)
+                          }
+                        }}
+                      >
                         <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} sortable={manualSort} data={decryptAccountDic[a._id]} />
                       </div>))
                   }
@@ -309,17 +387,17 @@ export default class AccountArea extends React.Component {
           <div className='account-list-footer'>
             <Tooltip title={'新增帐号 ' + (this.isMacOs ? '⌘' : 'Ctrl') + '+N'}>
               <div>
-                <Button tabIndex={-1} type='text' icon={<PlusOutlined />} onClick={this.handleCreate} />
+                <Button type='text' aria-label='新增帐号' icon={<PlusOutlined />} onClick={this.handleCreate} />
               </div>
             </Tooltip>
             <Tooltip title='删除帐号'>
               <div>
-                <Button tabIndex={-1} type='text' icon={<DeleteOutlined />} disabled={accountList.length === 0 || selectedCount === 0} onClick={this.handleShowDeleteConfirm} />
+                <Button type='text' aria-label='删除帐号' icon={<DeleteOutlined />} disabled={accountList.length === 0 || selectedCount === 0} onClick={this.handleShowDeleteConfirm} />
               </div>
             </Tooltip>
             <Tooltip title='设置'>
               <div>
-                <Button tabIndex={-1} type='text' icon={<SettingOutlined />} onClick={this.props.onOpenSettings} />
+                <Button type='text' aria-label='设置' icon={<SettingOutlined />} onClick={this.props.onOpenSettings} />
               </div>
             </Tooltip>
             <Modal open={showDeleteConfirm} onCancel={this.handleCloseDeleteConfirm} onOk={this.handleDelete} okText='删除' cancelText='取消' title={'确认删除选中的 ' + selectedCount + ' 个帐号?'} destroyOnHidden />
@@ -327,7 +405,7 @@ export default class AccountArea extends React.Component {
         </div>
         <div className='account-area-right'>
           <div className='account-form-header'>详情</div>
-          {currentAccount ? <AccountForm keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
+          {currentAccount ? <AccountForm ref={form => { this.accountFormRef = form }} keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
         </div>
       </div>)
   }

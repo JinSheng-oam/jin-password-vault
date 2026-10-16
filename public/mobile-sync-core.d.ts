@@ -1,0 +1,31 @@
+export interface VaultDoc {
+  _id: string;
+  name?: string;
+  parentId?: string;
+  groupId?: string;
+  sort?: number;
+  favorite?: boolean;
+  title?: string;
+  username?: string;
+  password?: string;
+  remark?: string;
+  link?: string;
+  totp?: string;
+  passwordHistory?: {value: string; updateAt: number}[];
+  [key: string]: unknown;
+}
+export interface Version {clock: Record<string, number>; doc: VaultDoc | null}
+export interface SyncState {protocol: 1; vaultId: string; epoch: string; records: Record<string, Version[]>}
+export interface Conflict {id: string; entries: Version[]}
+export interface Envelope {app: string; protocol: number; vaultId: string; epoch: string; salt: string; passwordHash: string; iv: string; tag: string; ciphertext: string}
+export const FIELDS: string[];
+export function stable(value: unknown): string;
+export function cleanDoc(doc: VaultDoc): VaultDoc;
+export function validateState(state: SyncState): SyncState;
+export function materialize(state: SyncState): VaultDoc[];
+export function merge(a: SyncState, b: SyncState): SyncState;
+export function write(state: SyncState, device: string, id: string, doc: VaultDoc | null): SyncState;
+export function conflicts(state: SyncState): Conflict[];
+export function resolve(state: SyncState, device: string, id: string, index: number): SyncState;
+export function envelopeHeader(envelope: Envelope): Omit<Envelope, 'iv' | 'tag' | 'ciphertext'>;
+export function syncUrl(url: string, allowHttp?: boolean): string;

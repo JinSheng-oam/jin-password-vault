@@ -1,0 +1,19 @@
+const React = require('react')
+const ReactDOM = require('react-dom')
+const { ConfigProvider, theme } = require('antd')
+const AIVaultDialog = require('../../src/AIVaultDialog').default
+const Home = require('../../src/Home').default
+window.AiSettings = require('../../src/Reset').default
+window.AiImport = require('../../src/AIImportDialog').default
+require('../../src/home.less')
+
+window.mountAiVault = () => {
+  ReactDOM.render(
+    React.createElement(ConfigProvider, { theme: { algorithm: window.matchMedia('(prefers-color-scheme: dark)').matches ? theme.darkAlgorithm : theme.defaultAlgorithm } },
+      React.createElement(AIVaultDialog, { groupId: 'group/work', accountIds: ['account/work'], onApplied: () => { window.appliedCount++ }, onClose: () => ReactDOM.unmountComponentAtNode(document.getElementById('root')), onRecoveryRequired: () => { throw new Error('unexpected recovery') } })
+    ), document.getElementById('root')
+  )
+}
+window.mountHome = () => {
+  ReactDOM.render(React.createElement(Home, { ref: instance => { window.homeRef = instance }, keyIV: {}, onOut: () => ReactDOM.unmountComponentAtNode(document.getElementById('root')) }), document.getElementById('root'))
+}

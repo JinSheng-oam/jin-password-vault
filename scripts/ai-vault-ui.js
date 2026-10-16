@@ -1,0 +1,215 @@
+const path = require('node:path')
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const webpack = require('webpack')
+const { chromium } = require('@playwright/test')
+
+async function main () {
+  const root = path.resolve(__dirname, '..')
+  const out = path.join(root, 'artifacts', 'qa', 'ai-vault')
+  const config = require('../webpack.config')
+  await new Promise((resolve, reject) => {
+    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/ai-vault-ui.js'), output: { path: out, filename: 'ui.js' }, plugins: [], optimization: { minimize: false } })
+    compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
+  })
+  const browser = await chromium.launch({ headless: true })
+  try {
+    for (const viewport of [{ width: 800, height: 600 }, { width: 683, height: 358 }, { width: 360, height: 600 }]) {
+      const page = await browser.newPage({ viewport })
+      const errors = []
+      const imageRequests = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.route('https://markdown-image.test/**', route => {
+        imageRequests.push(route.request().url())
+        return route.fulfill({ status: 204, body: '' })
+      })
+      await page.route('http://ai-vault.test/', route => route.fulfill({ contentType: 'text/html', body: '<html><body style="margin:0"><div id="root"></div></body></html>' }))
+      await page.goto('http://ai-vault.test/')
+      await page.evaluate(() => {
+        window.appliedCount = 0
+        window.undoCount = 0
+        window.localStorage.setItem('aiImport.apiKey', 'test-key')
+        window.localStorage.setItem('aiImport.model', 'test-model')
+        let history = []
+        const reply = [
+          '已生成草案，请预览后确认。', '', '## 整理建议', '',
+          '**工作邮箱**与 *日常使用*，使用 `account/work` 标识。', '',
+          '- 保留现有分组', '- 补充账号说明', '',
+          '1. 检查调整', '2. 确认后应用', '',
+          '> 只修改密码库记录', '', '- [x] 已检查', '- [ ] 待确认', '',
+          '| 分组 | 账号 | 说明 | 目标 | 原标题 | 新标题 | 网址 | 状态 |',
+          '| --- | --- | --- | --- | --- | --- | --- | --- |',
+          '| 工作 | 邮箱 | 日常使用 | 工作 | 邮件 | 邮箱 | example.com | 待确认 |', '',
+          '```text', 'example-' + 'x'.repeat(240), '```', '',
+          '[查看文档](https://example.com/docs)', '',
+          '[危险链接](javascript:alert%281%29) [本地文件](file:///test.txt)', '',
+          '![图片说明](https://markdown-image.test/beacon.png)', '',
+          '<img src="https://markdown-image.test/raw.png" onerror="window.markdownUnsafe=true">',
+          '<script>window.markdownUnsafe=true</script>'
+        ].join('\n')
+        const operations = [{ type: 'update_account', id: 'account/work', field: 'remark', value: '工作邮箱，用于登录内部服务。'.repeat(8), targetId: '', reason: '根据用途补充说明' }, { type: 'replace_password', id: 'account/work', field: '', value: '', targetId: '', reason: '本机设置新密码' }]
+        const rows = [{ index: 0, before: '原说明', after: '新说明' }, { index: 1, before: '密码隐藏', after: '本机设置' }]
+        window.services = {
+          listOpenAIModels: async () => ['test-model'],
+          aiVault: {
+            context: () => ({ contextToken: 'context', groups: [], destinations: [{ id: 'group/work', name: '工作' }], accounts: [{ id: 'account/work', title: '工作邮箱', username: 'test@example.com', remark: '原说明', groupId: 'group/work' }] }),
+            analyze: async args => { window.sentArgs = args; return { reply, operations, preview: { previewToken: 'preview', rows, deleteCount: 0 } } },
+            validate: args => ({ previewToken: 'preview', rows: args.operations.map(() => ({})), deleteCount: 0 }),
+            apply: args => { window.appliedArgs = args; return { count: 1, canUndo: true } },
+            undoLast: () => { window.undoCount++ }, canUndo: () => false, close: () => {}, cancelRequest: () => {},
+            recover: () => false,
+            randomPassword: () => 'local-generated-password',
+            listConversations: () => history,
+            saveConversation: args => { history = [{ id: 'history', title: args.messages[0].content, updatedAt: Date.now(), ...args }]; return 'history' },
+            deleteConversation: () => { history = [] }, clearConversations: () => { history = [] }
+          }
+        }
+      })
+      await page.addScriptTag({ path: path.join(out, 'ui.js') })
+      await page.evaluate(() => window.mountAiVault())
+      await page.getByText('AI 管理密码库').waitFor()
+      await page.screenshot({ path: path.join(out, 'default-' + viewport.width + 'x' + viewport.height + '.png') })
+      await page.getByRole('textbox', { name: '管理指令' }).fill('补充工作账号说明，并更换密码')
+      if (viewport.width === 800) {
+        for (const size of [{ width: 1200, height: 800 }, { width: 683, height: 358 }, { width: 360, height: 600 }, viewport]) {
+          await page.setViewportSize(size)
+          await page.waitForFunction(() => {
+            const box = document.querySelector('.ai-vault-modal .ant-modal-content').getBoundingClientRect()
+            return Math.abs(box.width - (innerWidth - 24)) <= 1 && Math.abs(box.height - (innerHeight - 24)) <= 1
+          }, null, { timeout: 3000 })
+          const layout = await page.evaluate(() => {
+            const rect = selector => {
+              const r = document.querySelector(selector).getBoundingClientRect()
+              return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }
+            }
+            const wrap = document.querySelector('.ant-modal-wrap')
+            return { modal: rect('.ant-modal-content'), footer: rect('.ant-modal-footer'), compose: rect('.ai-vault-compose-box'), wrapOverflow: wrap.scrollHeight - wrap.clientHeight }
+          })
+          assert.ok(layout.modal.top >= 0 && layout.modal.bottom <= size.height + 1, JSON.stringify(layout))
+          assert.ok(layout.modal.left >= 0 && layout.modal.right <= size.width + 1, JSON.stringify(layout))
+          assert.ok(layout.compose.bottom <= layout.footer.top + 1, JSON.stringify(layout))
+          assert.ok(layout.footer.bottom <= size.height + 1 && layout.wrapOverflow <= 1, JSON.stringify(layout))
+          assert.equal(await page.getByRole('textbox', { name: '管理指令' }).inputValue(), '补充工作账号说明，并更换密码')
+          await page.screenshot({ path: path.join(out, 'resize-' + size.width + 'x' + size.height + '.png') })
+        }
+        console.log('PASS open AI dialog follows live window resizing and preserves input')
+      }
+      await page.screenshot({ path: path.join(out, 'chat-' + viewport.width + 'x' + viewport.height + '.png') })
+      await page.getByRole('button', { name: /发\s*送/ }).click()
+      await page.getByText('已生成草案，请预览后确认。', { exact: true }).waitFor()
+      const markdown = page.locator('.ai-vault-message-assistant .ai-vault-markdown')
+      assert.equal(await markdown.locator('h2').innerText(), '整理建议')
+      assert.equal(await markdown.locator('strong').innerText(), '工作邮箱')
+      assert.equal(await markdown.locator('ol > li').count(), 2)
+      assert.equal(await markdown.locator('blockquote').innerText(), '只修改密码库记录')
+      assert.equal(await markdown.locator('pre code').count(), 1)
+      assert.equal(await markdown.locator('table tbody tr').count(), 1)
+      assert.equal(await markdown.locator('input[type="checkbox"][disabled]').count(), 2)
+      assert.equal(await markdown.locator('img, script, a[href^="javascript:"], a[href^="file:"]').count(), 0)
+      assert.equal(await page.evaluate(() => Boolean(window.markdownUnsafe)), false)
+      assert.deepEqual(imageRequests, [])
+      await page.evaluate(() => { window.utools = { shellOpenExternal: url => { window.openedUrl = url } } })
+      await markdown.getByRole('link', { name: '查看文档' }).click()
+      assert.equal(await page.evaluate(() => window.openedUrl), 'https://example.com/docs')
+      const overflow = await page.locator('.ai-vault-scroll').evaluate(el => el.scrollWidth - el.clientWidth)
+      assert.ok(overflow <= 1, 'Markdown must not widen the message area: ' + overflow)
+      await page.screenshot({ path: path.join(out, 'markdown-' + viewport.width + 'x' + viewport.height + '.png') })
+      if (viewport.width === 800) {
+        await page.emulateMedia({ colorScheme: 'dark' })
+        assert.equal(await markdown.evaluate(el => getComputedStyle(el).getPropertyValue('--md-link').trim()), '#93c5fd')
+        await page.screenshot({ path: path.join(out, 'markdown-dark.png') })
+        await page.emulateMedia({ colorScheme: 'light' })
+      }
+      assert.equal(await page.evaluate(() => window.appliedCount), 0)
+      await page.getByText('调整预览（2）', { exact: true }).click()
+      await page.getByRole('button', { name: /生\s*成/ }).click()
+      await page.getByRole('button', { name: '检查调整' }).click()
+      await page.screenshot({ path: path.join(out, 'preview-' + viewport.width + 'x' + viewport.height + '.png') })
+      const boxes = await page.evaluate(() => {
+        const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right, left: r.left } }
+        return { modal: rect('.ant-modal-content'), footer: rect('.ant-modal-footer'), pageWidth: document.documentElement.scrollWidth, width: innerWidth, height: innerHeight }
+      })
+      assert.ok(boxes.modal.top >= 0 && boxes.modal.bottom <= boxes.height + 1, JSON.stringify(boxes))
+      assert.ok(boxes.footer.bottom <= boxes.height + 1, JSON.stringify(boxes))
+      assert.ok(boxes.pageWidth <= boxes.width, JSON.stringify(boxes))
+      await page.getByRole('button', { name: /应用所选调整/ }).click()
+      assert.equal(await page.evaluate(() => window.appliedCount), 1)
+      assert.equal(await page.evaluate(() => window.appliedArgs.passwords['account/work']), 'local-generated-password')
+      assert.ok(!(await page.evaluate(() => JSON.stringify(window.sentArgs))).includes('local-generated-password'))
+      await page.getByRole('button', { name: '撤销最近一批' }).click()
+      assert.equal(await page.evaluate(() => window.undoCount), 1)
+      if (viewport.width === 800) {
+        await page.getByRole('button', { name: 'Close' }).click()
+        await page.evaluate(() => {
+          const values = [
+            { _id: 'group/work', name: '工作', parentId: '' },
+            { _id: 'group/target', name: '目标', parentId: '' },
+            { _id: 'account/work', groupId: 'group/work', title: '工作邮箱', username: 'test@example.com', remark: '原说明', sort: 0 }
+          ]
+          window.uiDocs = values
+          window.utools = { isMacOs: () => false, setSubInput: () => {}, db: {
+            allDocs: prefix => JSON.parse(JSON.stringify(values.filter(d => d._id.startsWith(prefix)))),
+            get: id => values.find(d => d._id === id), put: doc => ({ ok: true, rev: 'test' })
+          } }
+          window.services.decryptValue = (key, text) => text
+          window.services.getSecureSetting = () => ''
+          window.services.getVaultSessionStatus = () => ({ unlocked: true, expiresAt: Date.now() + 600000 })
+          window.mountHome()
+        })
+        await page.getByRole('textbox', { name: '搜索账号或分组' }).waitFor()
+        await page.waitForFunction(() => window.homeRef.state.selectedGroupId === 'group/work')
+        await page.evaluate(() => {
+          window.uiDocs.find(d => d._id === 'account/work').groupId = 'group/target'
+          window.homeRef.reloadAfterAi()
+        })
+        await page.waitForFunction(() => window.homeRef.state.selectedGroupId === 'group/target' && window.homeRef.accountAreaRef.renderedSelectedAccountId === 'account/work')
+        // Allow the tree's delayed restored selection to run; it must not clear the selected group.
+        await page.waitForTimeout(50)
+        assert.equal(await page.evaluate(() => window.homeRef.state.selectedGroupId), 'group/target')
+        console.log('PASS home reload preserves moved account and restores group by ID')
+        const cliModels = await page.evaluate(async () => {
+          const storage = window.localStorage
+          storage.setItem('aiImport.apiMode', 'cli_codex')
+          storage.setItem('aiImport.model', 'obsolete-model')
+          storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['obsolete-model'] }))
+          window.services.getEdgeBridgeStatus = () => ({})
+          let apiCalls = 0
+          window.services.listOpenAIModels = async () => { apiCalls++; return ['wrong-api-model'] }
+          window.services.checkLocalCli = async () => ({ ok: true, version: 'fixture-cli', models: ['fixture-a', 'fixture-b'], defaultModel: 'fixture-b' })
+          const sync = instance => {
+            instance.setState = (update, callback) => {
+              Object.assign(instance.state, typeof update === 'function' ? update(instance.state) : update)
+              if (callback) callback()
+            }
+            return instance
+          }
+          const settings = sync(new window.AiSettings({}))
+          const ignoredLegacyCache = settings.state.aiModels.length === 0
+          await settings.handleFetchModelsOnly()
+          const refreshed = { models: settings.state.aiModels, model: settings.state.aiModel, source: JSON.parse(storage.getItem('aiImport.modelsCache')).source }
+          window.services.checkLocalCli = async () => ({ ok: false, error: 'fixture CLI unavailable' })
+          await settings.handleFetchModelsOnly()
+          const failure = settings.state.aiTestResult
+          storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['wrong-api-model'] }))
+          const importer = sync(new window.AiImport({ open: true }))
+          const importIgnoredLegacyCache = importer.readCachedModels().models.length === 0
+          window.services.checkLocalCli = async () => ({ ok: true, models: ['fixture-b'], defaultModel: 'fixture-b' })
+          await importer.handleFetchModels()
+          return { ignoredLegacyCache, importIgnoredLegacyCache, refreshed, failure, apiCalls, importModel: importer.state.model, importOptions: importer.state.modelOptions }
+        })
+        assert.equal(cliModels.ignoredLegacyCache, true)
+        assert.equal(cliModels.importIgnoredLegacyCache, true)
+        assert.deepEqual(cliModels.refreshed, { models: ['fixture-a', 'fixture-b'], model: 'fixture-b', source: 'cli_codex' })
+        assert.deepEqual(cliModels.failure, { success: false, message: 'fixture CLI unavailable' })
+        assert.equal(cliModels.apiCalls, 0)
+        assert.equal(cliModels.importModel, 'fixture-b')
+        assert.deepEqual(cliModels.importOptions, ['fixture-b'])
+        console.log('PASS CLI settings/import use discovered models, replace legacy cache and never fall back to API')
+      }
+      assert.deepEqual(errors, [])
+      await page.close()
+      console.log('PASS AI management UI ' + viewport.width + 'x' + viewport.height)
+    }
+  } finally { await browser.close() }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

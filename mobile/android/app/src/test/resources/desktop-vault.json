@@ -1,0 +1,59 @@
+{
+  "notice": "TEST ONLY: invented credentials, never a user vault",
+  "password": "测试主密码!中文🔐",
+  "keyHex": "e5530d543f101c64630f993fd0e8faff6843bffc8e0fecb6d23a86dc4dafdaf2",
+  "envelope": {
+    "app": "utpm-mobile-sync",
+    "protocol": 1,
+    "vaultId": "fixture-vault-1234",
+    "epoch": "fixture-epoch-1234",
+    "salt": "00112233445566778899aabbccddeeff",
+    "passwordHash": "$2b$10$AGcknT.2YDX.4yiYbRtfReibRYhn/b.HcjM3XHJx.Kd2mYuiXIL7u",
+    "iv": "4e232a00dc4fd37f7b6254c0",
+    "tag": "4e47653c37b3b336cf5c2a823d098f8f",
+    "ciphertext": "f5899c308625fba657776161c5d65154e394054f1fbfe3b1a217f16a874780b3e6081860cbb3746362585c0bf6847354304d7d340d3dd4f1c66c1fdff264a9d7cdb005328045be68164938bb3c265dbd49484f8e1746e58fdc70ba60698f285cdd2adc2bb220819f7eb5fdef71049f6fe40c0e1ac93605140a706a755c392866a7b7886c1396d8fd5fa38bbb6b173341d8f3cbae310be6d674822685d09a0de2f6cb121bd273b4d4074d555f1d4b85592e536e0b56aaa2f252278262ef50c3553617f2e126ae93834fa55f8265c65a1028fad8b577b4985319198c0d870c8ac28865a0f80856419f452e2aefc7ae2a7f22e86f450ca9672ef00968e0663623c457f355d8b86becee67c8ee3920bdeaf63bcbf13387194d4e1e4b77c6e6a8834d74d701806faf0f4d5cbb587497a796e89ef75f2e84956e64464c01d43aeb3bb3401756505c113b080f083f297c34fe24ff28a107a409600b8747e4f51b3d30b458f69ed7bb8484cd9e0ea540d49a9853f231c240349b5a211d885aeb2698d082ea6ce064ad51337371ccd3712c0fe596d24609086038dc480bc4521d085ad119331958537f01acdf80e7b138d5fd85ed7c8f954f7df54fabf95eceab93958ec60957ab489496e60d77965e26b80e79c6d2d2f7195b4e5ac3a6e1b6ecfea927aec2a9e35fa18cc53bd81f028f1623825badef216c72c3666014912a53700ab9387946dccf9e30122ba31f03cd24ef9237940c963587bff520050cd0d3c749c31044e5ff44e4caf604d27055ae082542599948d19050c5b27f5d5fd4e6955758ad999a222f47ede51a90b4d28f8032e29d6053ecd0370c0c5d8737034b28e2f7e5a3abc6f8fc43150db31f432c0de5d37422c0436899ff7718565c17c1cd3f95432274bd4733cf4edc02355bf9b77c69846e31bd2202ed4cec358d296ee878c144507670667b4a1390da2cadc2144dc436d4fa9b47b4bf37233516aa597dda1f309f06e4d94e13bcd5fe89e04d3bc2a2a7098f919ff4442196ad5d2000164243d6a4c674fbad3433d4e652832d947817aadaec099a88b9bb10041dd9c6fd063482b303d92a164276246703c89d84d5ba184ac6fdc27c60266eb7eef80bef9db1a24222036bc4ee12543cb54a03aafe3001e37105d2b94307e7d2b8a47d29072513796aee9c7f3a10059e1cbf8ca236a0908b9ce5a36dfb56d11551daedb25d97dc86f651a1a2db5ad3abf016d873d4256facb56b25832596d3db337030c87745c9e2814060f7ee9980d37d680603cf572cde3a182e26e7063a4efdc8dac4d6ec88d26250f4f8aaa0bdd1b4ba0668d982cea77c249babaf23d610592bbe3e0ca8f7cb71d47de5f6251b5277ef46cc4606568598ab1993baef25fb1d9429bd99dc64a76cf59e992025c571a63b07cbd871edd784486900de5de8bb40ee01bd16e6b85ff54b688c4755fee086f50acc6c325bb367d8c6b717d4b071bcd2ffef65e300d99a8331f59c06d1c2"
+  },
+  "state": {
+    "protocol": 1,
+    "vaultId": "fixture-vault-1234",
+    "epoch": "fixture-epoch-1234",
+    "records": {
+      "group/fixture": [
+        {
+          "clock": {
+            "fixture-desktop-1234": 1
+          },
+          "doc": {
+            "_id": "group/fixture",
+            "name": "中文分组",
+            "parentId": ""
+          }
+        }
+      ],
+      "account/fixture": [
+        {
+          "clock": {
+            "fixture-desktop-1234": 1
+          },
+          "doc": {
+            "_id": "account/fixture",
+            "groupId": "group/fixture",
+            "title": "v2:f2a4f16fe21ab348742f3834:b76eaa27df2cafd216782f92bf2ba440:315d90fe960dc578db6106bb",
+            "username": "v2:7189e96a5b2f486d0da0b7b3:8d1e60d269483e4e2f1c89be6e4c4e87:4c9407a60e86fbb6cc33e810e3928d561184d733177d11c40bf5eb",
+            "password": "v2:2c376c597b6537c793d494e5:73c07c279efdf891b1a6d7cac4dfcfff:c53ea6ed7e47a30141f697fcef0a6f90",
+            "remark": "",
+            "link": "v2:07202f9cfeee094cc7b7f398:fa03992669ffec73783de60b1703d607:85136b5538ac3d6ebd2cf2f6d28ae6a5df57c5875e07643bc812223107",
+            "totp": "v2:49ac783b6c89cec925ed1122:0cbeaf0ae8908c3b1116612a98c6497c:a0410b58dff34e1f44111c19eb4c7e3a91db99faf3b46705c632e8f73550d1b8",
+            "passwordHistory": [
+              {
+                "value": "v2:fd87c68b9c53ee52ecac41e2:f298fe3475e29e349f136bdfed007715:f1b196bd64982e2ad7019552",
+                "updateAt": 12345
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "aad": "{\"app\":\"utpm-mobile-sync\",\"epoch\":\"fixture-epoch-1234\",\"passwordHash\":\"$2b$10$AGcknT.2YDX.4yiYbRtfReibRYhn/b.HcjM3XHJx.Kd2mYuiXIL7u\",\"protocol\":1,\"salt\":\"00112233445566778899aabbccddeeff\",\"vaultId\":\"fixture-vault-1234\"}"
+}

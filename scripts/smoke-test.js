@@ -3,6 +3,9 @@ const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const http = require('node:http')
 const { performance } = require('node:perf_hooks')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 
 const clone = value => JSON.parse(JSON.stringify(value))
 
@@ -81,17 +84,25 @@ const createLegacyCiphertext = (password, value) => {
 
 test('password manager critical data paths', async (t) => {
   const db = new MockDb()
+  const historyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'utools-ai-history-smoke-'))
   global.window = {
     performance,
     localStorage: createStorage(),
     utools: {
       db,
       dbCryptoStorage: createStorage(),
+      getPath: () => historyDir,
       isMacOs: () => false
     }
   }
   require('../public/preload.js')
   const services = global.window.services
+  t.after(() => {
+    services.lockVaultSession()
+    assert.equal(path.dirname(historyDir), path.resolve(os.tmpdir()))
+    assert.ok(path.basename(historyDir).startsWith('utools-ai-history-smoke-'))
+    fs.rmSync(historyDir, { recursive: true, force: true })
+  })
 
   await t.test('uses randomized authenticated encryption and migrates legacy data', () => {
     db.failPutPrefix = 'account/'
@@ -124,6 +135,75 @@ test('password manager critical data paths', async (t) => {
     const secondId = services.createDocumentId('account')
     assert.match(firstId, /^account\/\d+-[a-f0-9]{16}$/)
     assert.notEqual(firstId, secondId)
+
+    assert.throws(() => services.unlockVaultSession('wrong-passphrase'), error => error.code === 'PASSWORD_INVALID')
+    assert.ok(services.unlockVaultSession('old-passphrase'))
+    assert.equal(services.getVaultSessionStatus().unlocked, true)
+    services.aiVault.saveConversation({ messages: [{ role: 'user', content: '整理测试账号说明' }] })
+    services.lockVaultSession()
+    assert.equal(services.getVaultSessionStatus().unlocked, false)
+  })
+
+  await t.test('password-free entry still requires a master-password session for sync initialization', async () => {
+    const keyIV = services.verifyPassword('old-passphrase')
+    services.setSecureSetting('dangerousEnabled', '1')
+    services.setSecureSetting('dangerousKeyIV', JSON.stringify(keyIV))
+    assert.equal(services.getVaultSessionStatus().unlocked, false)
+    await assert.rejects(services.mobileSync.enable({ url: 'http://localhost/' }), /请先使用主密码解锁/)
+    assert.throws(() => services.unlockVaultSession('wrong-passphrase'), error => error.code === 'PASSWORD_INVALID')
+    assert.equal(services.getVaultSessionStatus().unlocked, false)
+    assert.equal(services.mobileSync.getStatus().enabled, false)
+    services.unlockVaultSession('old-passphrase')
+    assert.equal(services.getVaultSessionStatus().unlocked, true)
+    // A valid session advances to URL validation without making a network request.
+    await assert.rejects(services.mobileSync.enable({ url: 'ftp://localhost/' }), /WebDAV 目录地址/)
+    services.lockVaultSession()
+    services.removeSecureSetting('dangerousEnabled')
+    services.removeSecureSetting('dangerousKeyIV')
+  })
+
+  await t.test('password-free AI conversations survive session polling and keep previews usable', async () => {
+    const keyIV = services.verifyPassword('old-passphrase')
+    services.lockVaultSession()
+    services.setSecureSetting('dangerousEnabled', '1')
+    services.setSecureSetting('dangerousKeyIV', JSON.stringify(keyIV))
+    const output = { reply: '可以继续整理', operations: [] }
+    const server = http.createServer((request, response) => {
+      request.resume()
+      request.on('end', () => {
+        // Polling an absent master-password session must not close the AI session.
+        assert.equal(services.getVaultSessionStatus().unlocked, false)
+        assert.equal(services.getVaultSessionKeyIV(), null)
+        services.mobileSync.getStatus()
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }))
+      })
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+      const messages = []
+      for (const content of ['检查当前分组', '继续检查说明']) {
+        const context = services.aiVault.context({ scope: 'group', groupId: 'group/test' })
+        messages.push({ role: 'user', content })
+        const result = await services.aiVault.analyze({ contextToken: context.contextToken, messages, apiKey: 'test-only-key', baseUrl, apiMode: 'chat_completions', model: 'test-model' })
+        assert.equal(result.reply, output.reply)
+        assert.equal(services.aiVault.hasContext(context.contextToken), true)
+        services.aiVault.validate({ contextToken: context.contextToken, operations: [] })
+        messages.push({ role: 'assistant', content: result.reply })
+        services.aiVault.saveConversation({ id: 'password-free-test', messages, operations: [] })
+        assert.equal(services.aiVault.hasContext(context.contextToken), true)
+      }
+      services.aiVault.close()
+      const context = services.aiVault.context({ scope: 'group', groupId: 'group/test' })
+      services.lockVaultSession()
+      assert.equal(services.aiVault.hasContext(context.contextToken), false)
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+      services.aiVault.deleteConversation('password-free-test')
+      services.removeSecureSetting('dangerousEnabled')
+      services.removeSecureSetting('dangerousKeyIV')
+    }
   })
 
   await t.test('changes the master password and rolls back failed writes', () => {
@@ -131,6 +211,8 @@ test('password manager critical data paths', async (t) => {
     assert.equal(services.verifyPassword('old-passphrase'), false)
     assert.ok(services.verifyPassword('new-passphrase'))
     assert.equal(services.decryptValue(newKeyIV, db.get('account/test').title), '旧版标题')
+    services.unlockVaultSession('new-passphrase')
+    assert.equal(services.aiVault.listConversations()[0].messages[0].content, '整理测试账号说明')
 
     db.failNextBulk = true
     assert.throws(
@@ -141,6 +223,37 @@ test('password manager critical data paths', async (t) => {
     assert.ok(recoveredKeyIV)
     assert.equal(services.verifyPassword('broken-passphrase'), false)
     assert.equal(services.decryptValue(recoveredKeyIV, db.get('account/test').title), '旧版标题')
+    services.unlockVaultSession('new-passphrase')
+    assert.equal(services.aiVault.listConversations().length, 1)
+  })
+
+  await t.test('AI management uses both configured endpoints without credentials in context', async () => {
+    const requests = []
+    const output = { reply: '没有需要调整的内容', operations: [] }
+    const server = http.createServer((request, response) => {
+      let text = ''
+      request.on('data', chunk => { text += chunk })
+      request.on('end', () => {
+        requests.push({ url: request.url, body: JSON.parse(text) })
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(request.url.endsWith('/chat/completions') ? JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }) : JSON.stringify({ output_text: JSON.stringify(output) }))
+      })
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+      for (const apiMode of ['chat_completions', 'responses']) {
+        const context = services.aiVault.context({ scope: 'all' })
+        const result = await services.aiVault.analyze({ contextToken: context.contextToken, messages: [{ role: 'user', content: '检查账号分组' }], apiKey: 'test-only-key', baseUrl, apiMode, model: 'test-model' })
+        assert.equal(result.operations.length, 0)
+      }
+      assert.deepEqual(requests.map(r => r.url), ['/v1/chat/completions', '/v1/responses'])
+      assert.equal(requests[1].body.store, false)
+      const contextText = requests[0].body.messages[1].content
+      assert.ok(!contextText.includes('"password":'))
+      assert.ok(!contextText.includes('"passwordHistory":'))
+      assert.ok(!contextText.includes('test-only-key'))
+    } finally { await new Promise(resolve => server.close(resolve)) }
   })
 
   await t.test('keeps browser passwords out of AI content', () => {
@@ -164,6 +277,13 @@ test('password manager critical data paths', async (t) => {
     assert.match(prompt, /accounts\[\]\.password 必须返回空字符串/)
     assert.match(prompt, /首字符必须是 \{/)
     assert.match(prompt, /<source_data>/)
+
+    const exactPrepared = services.prepareBrowserPasswordImport({
+      fileName: 'exact.csv',
+      content: 'name,url,username,password\nExact,https://example.com," user "," secret "'
+    })
+    assert.equal(exactPrepared.credentials[0].username, ' user ')
+    assert.equal(exactPrepared.credentials[0].password, ' secret ')
   })
 
   await t.test('sends source-aware instructions to the built-in AI endpoint', async () => {
@@ -235,6 +355,9 @@ test('password manager critical data paths', async (t) => {
       await assert.rejects(services.restoreFromWebdav({ url }), /请先预览/)
       await services.restoreFromWebdav({ url, previewToken: preview.previewToken })
       assert.equal(db.get('group/test').name, '云端分组')
+      services.unlockVaultSession('new-passphrase')
+      assert.equal(services.aiVault.listConversations().length, 0)
+      services.aiVault.saveConversation({ messages: [{ role: 'user', content: '恢复后保留的历史' }] })
 
       const failedDocs = db.allDocs().filter(doc => !doc._id.startsWith('system/') || doc._id === 'system/crypto-config')
       failedDocs.find(doc => doc._id === 'group/test').name = '不应提交'
@@ -246,6 +369,7 @@ test('password manager critical data paths', async (t) => {
         /已自动恢复操作前的本地数据/
       )
       assert.equal(db.get('group/test').name, '云端分组')
+      assert.equal(services.aiVault.listConversations()[0].messages[0].content, '恢复后保留的历史')
     } finally {
       await new Promise(resolve => server.close(resolve))
     }
@@ -258,5 +382,53 @@ test('password manager critical data paths', async (t) => {
     assert.throws(() => services.clearAllPasswordData(), /已自动恢复/)
     assert.deepEqual(db.allDocs().map(doc => doc._id).sort(), before)
     assert.ok(db.get('bcryptpass'))
+    services.unlockVaultSession('new-passphrase')
+    assert.equal(services.aiVault.listConversations().length, 1)
+  })
+
+  await t.test('generates RFC 6238 compliant TOTP codes and validates secrets', () => {
+    const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+    ;[
+      { t: 59, expected: '94287082' },
+      { t: 1111111109, expected: '07081804' },
+      { t: 1111111111, expected: '14050471' },
+      { t: 1234567890, expected: '89005924' },
+      { t: 2000000000, expected: '69279037' },
+      { t: 20000000000, expected: '65353130' }
+    ].forEach(vector => {
+      assert.equal(services.generateTotpCode({ secret, digits: 8, timestamp: vector.t * 1000 }).code, vector.expected)
+    })
+    assert.equal(services.generateTotpCode({ secret, timestamp: 59000 }).code, '287082')
+    assert.equal(services.generateTotpCode({ secret, timestamp: 59000 }).remainingSeconds, 1)
+
+    const parsed = services.parseTotpInput('otpauth://totp/ACME%20Co:john@example.com?secret=JBSWY3DPEHPK3PXP&issuer=ACME%20Co')
+    assert.equal(parsed.secret, 'JBSWY3DPEHPK3PXP')
+    assert.equal(parsed.issuer, 'ACME Co')
+    assert.equal(services.parseTotpInput('jbsw y3dp ehpk 3pxp').secret, 'JBSWY3DPEHPK3PXP')
+    assert.throws(() => services.parseTotpInput('not-a-base32-!!!'), /Base32/)
+    assert.throws(() => services.generateTotpCode({ secret: '' }), /请输入动态验证码密钥/)
+  })
+
+  await t.test('stores the auto lock interval as a secure setting', () => {
+    assert.equal(services.getAutoLockMinutes(), 5)
+    assert.equal(services.setAutoLockMinutes(30), 30)
+    assert.equal(services.getAutoLockMinutes(), 30)
+    assert.equal(services.setAutoLockMinutes(999), 240)
+    assert.equal(services.setAutoLockMinutes('abc'), 5)
+  })
+
+  await t.test('keeps diagnostic logs free of credentials', () => {
+    services.clearDiagnostics()
+    services.logDiagnostic('warn', 'webdav', '连接 https://user:pass@example.com/dav/backup.json 失败', {
+      password: 'super-secret-password',
+      backupUrl: 'https://example.com/dav/'
+    })
+    const text = services.getDiagnosticText()
+    assert.equal(services.getDiagnostics().length, 1)
+    assert.ok(!text.includes('super-secret-password'))
+    assert.ok(!text.includes('user:pass@'))
+    assert.ok(text.includes('***'))
+    services.clearDiagnostics()
+    assert.equal(services.getDiagnostics().length, 0)
   })
 })

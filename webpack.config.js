@@ -21,7 +21,7 @@ module.exports = {
   },
   optimization: {
     minimizer: [
-      new TerserPlugin({ exclude: /(?:^|[\\/])preload\.js$|bcrypt[\\/].*\.js$/ })
+      new TerserPlugin({ exclude: /(?:^|[\\/])(?:preload|edge-bridge|ai-vault|codex-models|mobile-sync|mobile-sync-core|mobile-sync-transport|mobile-pairing)\.js$|bcrypt[\\/].*\.js$/ })
     ]
   },
   module: {

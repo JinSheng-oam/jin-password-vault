@@ -141,7 +141,7 @@ export default class RandomPassword extends React.Component {
           <div className='random-password-label'><VerticalAlignMiddleOutlined /><span>密码长度</span></div>
           <div className='random-password-length-box'>
             <div>
-              <Slider min={1} max={256} tooltip={{ open: true }} value={lengthValue} onChange={this.handleLengthChange} />
+              <Slider min={1} max={256} tooltip={{ open: this.props.from === 'accountform' ? false : true }} value={lengthValue} onChange={this.handleLengthChange} />
             </div>
             <div>
               <Input type='number' value={lengthValue} onChange={this.handleLengthChange} />
