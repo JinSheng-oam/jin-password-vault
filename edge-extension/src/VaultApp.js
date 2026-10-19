@@ -14,12 +14,17 @@ import {
   Tooltip
 } from 'antd'
 import {
+  AppstoreOutlined,
   CopyOutlined,
   ArrowLeftOutlined,
+  DownOutlined,
   MoreOutlined,
   DeleteOutlined,
+  DisconnectOutlined,
   EditOutlined,
   ExportOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
   KeyOutlined,
   LockOutlined,
   LoginOutlined,
@@ -35,6 +40,7 @@ import {
 import { CloudSyncOutlined } from '@ant-design/icons'
 import WebdavDialog from './WebdavDialog'
 import AutofillSettings from './AutofillSettings'
+import { AccountMark } from './service-icons'
 import { DEFAULT_PREFERENCES } from './preferences'
 import { callVault, copyAccountField, generatePassword, sendUiMessage } from './ui-api'
 
@@ -95,16 +101,30 @@ const StatusBadge = ({ connection, independent }) => {
     locked: '已锁定',
     unlocked: independent ? '已解锁' : '已连接'
   }[connection] || '连接中'
-  return <span className={'vault-status vault-status-' + connection}>{text}</span>
+  return (
+    <span className={'vault-status vault-status-' + connection}>
+      <span className='vault-status-dot' />
+      <span className='vault-status-text'>{text}</span>
+    </span>
+  )
 }
 
 const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, onSettings, compact }) => (
   <header className='vault-header'>
     <div className='vault-brand'>
-      <img src='logo.png' alt='' />
-      <div>
-        <strong>密码助手</strong>
-        {!compact && <span>{snapshot.vaultMode === 'standalone' ? 'WebDAV 独立密码库' : 'uTools 本地密码库'}</span>}
+      <div className='brand-seal' title='墨匣 密码管理器'>
+        <span>墨</span>
+      </div>
+      <div className='vault-brand-text'>
+        <div className='vault-brand-title'>
+          <strong className='brand-name'>墨匣</strong>
+          <span className='brand-sub-title'>密码管理器</span>
+        </div>
+        {!compact && (
+          <span className='vault-mode-caption'>
+            {snapshot.vaultMode === 'standalone' ? 'WebDAV 独立密码库' : 'uTools 本地密码库'}
+          </span>
+        )}
       </div>
     </div>
     <div className='vault-header-actions'>
@@ -121,7 +141,7 @@ const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, onSettin
       )}
       {!compact && snapshot.vaultMode !== 'standalone' && snapshot.connection !== 'unpaired' && (
         <Tooltip title='断开当前扩展'>
-          <Button aria-label='断开当前扩展' danger icon={<DeleteOutlined />} onClick={onUnpair} />
+          <Button aria-label='断开当前扩展' danger icon={<DisconnectOutlined />} onClick={onUnpair} />
         </Tooltip>
       )}
     </div>
@@ -172,7 +192,7 @@ const UnlockPanel = ({ onUnlock, onRetry, busy, error, offline, independent }) =
     <form className='vault-gate' onSubmit={submit}>
       <div className='vault-gate-icon'><KeyOutlined /></div>
       <h1>{offline ? '无法连接 uTools' : '解锁密码库'}</h1>
-      <p>{offline ? '请先在 uTools 中打开一次密码管理插件，并保持它在后台运行。' : independent ? '解锁本地加密密码库即可使用，无需 uTools。5 分钟无操作或浏览器停止扩展后台时自动锁定。' : '解锁状态仅保存在 uTools 进程内存中，5 分钟无操作后自动锁定。'}</p>
+      <p>{offline ? '请先在 uTools 中打开一次密码管理插件，并保持它在后台运行。' : independent ? '解锁本地加密密码库即可使用，无需 uTools。5 分钟无操作或浏览器重启时自动锁定。' : '解锁状态仅保存在 uTools 进程内存中，5 分钟无操作后自动锁定。'}</p>
       {!offline && (
         <>
           <label htmlFor='vault-password'>开门密码</label>
@@ -239,24 +259,27 @@ const AccountMatchList = ({ accounts, onFill, onCopy, busyId, copying, canFill, 
       ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={searching ? '没有找到账号，试试其他关键词' : allAccounts ? '密码库暂无账号，可在侧边栏新增或导入' : '当前网站没有匹配账号，可搜索密码库'} />
       : accounts.map(account => (
         <div className='match-item' key={account.id}>
-          <div className='match-item-content'>
-            <strong title={account.title}>
-              {account.favorite && <StarFilled className='match-item-favorite' aria-label='已收藏' />}
-              {account.title || '未命名账号'}
-            </strong>
-            <span title={account.username}>{account.username || '未填写用户名'}</span>
-            <span className='match-item-meta' title={account.link}>{account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}</span>
+          <div className='match-item-head'>
+            <AccountMark account={account} />
+            <div className='match-item-content'>
+              <strong title={account.title}>
+                {account.favorite && <StarFilled className='match-item-favorite' aria-label='已收藏' />}
+                {account.title || '未命名账号'}
+              </strong>
+              <span title={account.username}>{account.username || '未填写用户名'}</span>
+              <span className='match-item-meta' title={account.link}>{account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}</span>
+            </div>
           </div>
           <div className='match-item-actions'>
-          <Button
-            type='primary'
-            icon={<LoginOutlined />}
-            loading={busyId === account.id}
-            disabled={!canFill || Boolean(copying) || Boolean(busyId && busyId !== account.id)}
-            onClick={() => onFill(account)}
-          >填充</Button>
-          <Button icon={<CopyOutlined />} aria-label={`复制用户名：${account.title || '未命名账号'}`} disabled={!account.username || Boolean(busyId) || Boolean(copying)} onClick={() => onCopy(account, 'username')}>用户名</Button>
-          <Button icon={<KeyOutlined />} aria-label={`复制密码：${account.title || '未命名账号'}`} loading={copying === account.id + ':password'} disabled={Boolean(busyId) || Boolean(copying && copying !== account.id + ':password')} onClick={() => onCopy(account, 'password')}>密码</Button>
+            <Button
+              type='primary'
+              icon={<LoginOutlined />}
+              loading={busyId === account.id}
+              disabled={!canFill || Boolean(copying) || Boolean(busyId && busyId !== account.id)}
+              onClick={() => onFill(account)}
+            >填充</Button>
+            <Button icon={<CopyOutlined />} aria-label={`复制用户名：${account.title || '未命名账号'}`} disabled={!account.username || Boolean(busyId) || Boolean(copying)} onClick={() => onCopy(account, 'username')}>用户名</Button>
+            <Button icon={<KeyOutlined />} aria-label={`复制密码：${account.title || '未命名账号'}`} loading={copying === account.id + ':password'} disabled={Boolean(busyId) || Boolean(copying && copying !== account.id + ':password')} onClick={() => onCopy(account, 'password')}>密码</Button>
           </div>
         </div>
       ))}
@@ -292,11 +315,20 @@ export default function VaultApp ({ mode }) {
   const [groupDialog, setGroupDialog] = useState(null)
   const [groupName, setGroupName] = useState('')
   const [groupDelete, setGroupDelete] = useState(null)
+  const [revealedPassword, setRevealedPassword] = useState('')
+  const [revealing, setRevealing] = useState(false)
   const importInputRef = useRef(null)
   const searchInputRef = useRef(null)
   const titleInputRef = useRef(null)
   const snapshotRequestRef = useRef(0)
   const generatorDefaults = JSON.stringify(snapshot.preferences?.generator)
+  useEffect(() => {
+    const lockWhenClosed = () => {
+      chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'EXTENSION_UI_CLOSED' }).catch(() => {})
+    }
+    window.addEventListener('pagehide', lockWhenClosed)
+    return () => window.removeEventListener('pagehide', lockWhenClosed)
+  }, [])
   useEffect(() => {
     if (!generatorDefaults) return
     const options = JSON.parse(generatorDefaults)
@@ -379,6 +411,7 @@ export default function VaultApp ({ mode }) {
   const lock = () => run(async () => {
     setSelectedAccount(null)
     setAccountDraft(emptyAccount())
+    setRevealedPassword('')
     commitSnapshot(await sendUiMessage('LOCK'))
   })
 
@@ -486,10 +519,31 @@ export default function VaultApp ({ mode }) {
   const selectAccount = async account => {
     const result = await run(() => callVault('accounts.get', { id: account.id }))
     if (result) {
-      setEditorOpen(true)
+      setEditorOpen(false)
       setSelectedAccount(result)
       setAccountDraft({ ...result })
-      window.requestAnimationFrame(() => titleInputRef.current?.focus())
+      setRevealedPassword('')
+    }
+  }
+
+  const toggleRevealPassword = async () => {
+    if (revealedPassword) {
+      setRevealedPassword('')
+      return
+    }
+    if (!selectedAccount) return
+    if (selectedAccount.password) {
+      setRevealedPassword(selectedAccount.password)
+    } else {
+      setRevealing(true)
+      try {
+        const full = await callVault('accounts.get', { id: selectedAccount.id })
+        setRevealedPassword(full.password || '(空密码)')
+      } catch (failure) {
+        setError(failure.message || '解密密码失败')
+      } finally {
+        setRevealing(false)
+      }
     }
   }
 
@@ -498,7 +552,28 @@ export default function VaultApp ({ mode }) {
     const draft = emptyAccount(groupFilter || (snapshot.groups[0] && snapshot.groups[0].id) || '')
     setSelectedAccount(null)
     setAccountDraft(draft)
+    setRevealedPassword('')
     window.requestAnimationFrame(() => titleInputRef.current?.focus())
+  }
+
+  const editSelectedAccount = () => {
+    if (!selectedAccount) return
+    setAccountDraft({ ...selectedAccount })
+    setEditorOpen(true)
+    window.requestAnimationFrame(() => titleInputRef.current?.focus())
+  }
+
+  const closeInspector = () => {
+    setRevealedPassword('')
+    if (editorOpen && selectedAccount) {
+      setEditorOpen(false)
+      setAccountDraft({ ...selectedAccount })
+      return
+    }
+    setEditorOpen(false)
+    setSelectedAccount(null)
+    setAccountDraft(emptyAccount())
+    window.requestAnimationFrame(() => searchInputRef.current?.focus())
   }
 
   const updateDraft = field => eventOrValue => {
@@ -535,6 +610,7 @@ export default function VaultApp ({ mode }) {
   const deleteSelectedAccount = () => run(async () => {
     await callVault('accounts.delete', { id: accountDraft.id, expectedRev: accountDraft.rev })
     setDeleteAccountOpen(false)
+    setEditorOpen(false)
     setSelectedAccount(null)
     setAccountDraft(emptyAccount(groupFilter || (snapshot.groups[0] && snapshot.groups[0].id) || ''))
     await refresh()
@@ -614,12 +690,30 @@ export default function VaultApp ({ mode }) {
   }
 
   const openSidePanel = async () => {
+    let handoffPrepared = false
     try {
       if (!snapshot.tab) throw new Error('未找到浏览器窗口，请切换到网页后重试')
+      await sendUiMessage('PREPARE_SURFACE_HANDOFF')
+      handoffPrepared = true
       await chrome.sidePanel.open({ windowId: snapshot.tab.windowId })
       window.close()
     } catch (panelError) {
+      if (handoffPrepared) await sendUiMessage('CANCEL_SURFACE_HANDOFF').catch(() => {})
       setError(panelError.message || '侧边栏打开失败，请重试')
+    }
+  }
+
+  const openVaultWindow = async () => {
+    try {
+      const screenWidth = window.screen && window.screen.availWidth || 1200
+      const screenHeight = window.screen && window.screen.availHeight || 900
+      await sendUiMessage('OPEN_VAULT_WINDOW', {
+        width: Math.min(1320, Math.max(760, Math.round(screenWidth * 0.94))),
+        height: Math.min(1000, Math.max(620, Math.round(screenHeight * 0.9)))
+      })
+      window.close()
+    } catch (windowError) {
+      setError(windowError.message || '独立窗口打开失败，请重试')
     }
   }
 
@@ -628,6 +722,7 @@ export default function VaultApp ({ mode }) {
       {settingsOpen && <AutofillSettings snapshot={snapshot} onSaved={preferences => setSnapshot(current => ({ ...current, preferences }))} onClose={() => setSettingsOpen(false)} />}
       {webdavOpen && <WebdavDialog snapshot={snapshot} onSnapshot={next => { setSelectedAccount(null); setAccountDraft(emptyAccount()); setEditorOpen(false); commitSnapshot(next) }} onClose={() => setWebdavOpen(false)} />}
       <Modal
+        className='mismatch-modal'
         open={Boolean(mismatch)}
         title='账号与当前网站不匹配'
         okText='仍然填充'
@@ -641,6 +736,7 @@ export default function VaultApp ({ mode }) {
         <Alert type='warning' showIcon message='仅在确认当前页面可信时继续，避免将密码填入仿冒网站。' />
       </Modal>
       <Modal
+        className='generator-modal'
         open={generatorOpen}
         title='安全随机密码'
         okText={compact ? '复制密码' : '填入账号表单'}
@@ -719,7 +815,12 @@ export default function VaultApp ({ mode }) {
         </main>
         <footer className='popup-footer'>
           <Button icon={<KeyOutlined />} onClick={openGenerator}>生成密码</Button>
-          <Button type='primary' onClick={openSidePanel}>打开密码库侧边栏</Button>
+          <Dropdown trigger={['click']} placement='topRight' menu={{ items: [
+            { key: 'sidepanel', icon: <AppstoreOutlined />, label: '在侧边栏打开', onClick: openSidePanel },
+            { key: 'window', icon: <ExportOutlined />, label: '在独立窗口打开', onClick: openVaultWindow }
+          ] }}>
+            <Button className='vault-open-menu' type='primary' aria-label='选择密码库打开方式' icon={<KeyOutlined />}>打开密码库 <DownOutlined /></Button>
+          </Dropdown>
         </footer>
         {sharedDialogs}
       </div>
@@ -730,15 +831,17 @@ export default function VaultApp ({ mode }) {
   return (
     <div className='vault-shell vault-shell-sidepanel'>
       <ShellHeader snapshot={snapshot} onRefresh={refresh} onLock={lock} onUnpair={unpair} onWebdav={() => setWebdavOpen(true)} onSettings={() => setSettingsOpen(true)} />
-      <main className={'sidepanel-content' + (editorOpen ? ' is-editing' : '')}>
+      <main className={'sidepanel-content' + (editorOpen ? ' is-editing' : '') + (selectedAccount ? ' is-inspecting' : '')}>
         {refreshError && <Alert type='error' showIcon message={refreshError} />}
         {error && <Alert type='error' showIcon closable onClose={() => setError('')} message={error} />}
         {notice && <Alert type='success' showIcon closable onClose={() => setNotice('')} message={notice} />}
         {snapshot.insecurePage && <Alert type='warning' showIcon message='当前标签页使用 HTTP，填充前请核对网站地址。' />}
         <PendingCapture snapshot={snapshot} onSave={saveCapture} onDismiss={dismissCapture} busy={busy} />
-        {canFill && snapshot.matchedAccounts.length > 0 && <section className='site-quick-access' aria-label='当前网站快捷操作'>
-          <div className='site-quick-heading'><strong>当前网站</strong><span title={site}>{site}</span></div>
-          <AccountMatchList accounts={sortedMatchedAccounts} onFill={fill} onCopy={copyCredential} copying={copying} busyId={busyFillId} canFill={canFill} />
+        {canFill && <section className='site-quick-access' aria-label='当前网站快捷操作'>
+          <div className='site-quick-heading'><strong>当前网站</strong><span title={site}>{site}</span><small>{snapshot.matchedAccounts.length ? `匹配 ${snapshot.matchedAccounts.length} 个账号` : '暂无同源账号'}</small></div>
+          {snapshot.matchedAccounts.length
+            ? <AccountMatchList accounts={sortedMatchedAccounts} onFill={fill} onCopy={copyCredential} copying={copying} busyId={busyFillId} canFill={canFill} />
+            : <p className='site-no-match'>登录时可以先核对网站地址，或从下方搜索全部账号。</p>}
         </section>}
         <div className='vault-toolbar'>
           <Input ref={searchInputRef} aria-label='搜索密码库' prefix={<SearchOutlined />} value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索标题、用户名或网址' allowClear />
@@ -752,34 +855,22 @@ export default function VaultApp ({ mode }) {
             <input ref={importInputRef} className='visually-hidden-file' type='file' accept='.csv,text/csv' onChange={chooseImportFile} />
           </div>
         </div>
-        <div className='vault-workspace'>
-          <div className='compact-group-filter'>
-            <Select aria-label='筛选账号分组' value={groupFilter} onChange={setGroupFilter} options={[
-              { value: '', label: `全部账号 · ${snapshot.accounts.length}` },
-              ...snapshot.groups.map(group => ({ value: group.id, label: group.name }))
-            ]} />
-            <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'create', label: '新建分组', icon: <PlusOutlined />, onClick: () => { setGroupDialog({}); setGroupName('') } },
-              { key: 'edit', label: '编辑分组', icon: <EditOutlined />, disabled: !currentGroup, onClick: () => { setGroupDialog(currentGroup); setGroupName(currentGroup.name) } },
-              { key: 'delete', label: '删除分组', icon: <DeleteOutlined />, danger: true, disabled: !currentGroup, onClick: () => setGroupDelete(currentGroup) }
-            ] }}><Button aria-label='管理分组' icon={<SettingOutlined />} /></Dropdown>
-          </div>
-          <aside className='vault-sidebar'>
-            <div className='group-toolbar'>
-              <strong>分组</strong>
-              <div>
-                <Button aria-label='新建分组' icon={<PlusOutlined />} onClick={() => { setGroupDialog({}); setGroupName('') }} />
-                <Button aria-label='编辑分组' icon={<EditOutlined />} disabled={!currentGroup} onClick={() => { setGroupDialog(currentGroup); setGroupName(currentGroup.name) }} />
-                <Button aria-label='删除分组' danger icon={<DeleteOutlined />} disabled={!currentGroup} onClick={() => setGroupDelete(currentGroup)} />
-              </div>
-            </div>
-            <button className={'group-item' + (!groupFilter ? ' is-active' : '')} onClick={() => setGroupFilter('')}>全部账号 <span>{snapshot.accounts.length}</span></button>
+        <div className='group-navigation'>
+          <nav className='group-tabs' aria-label='分组筛选'>
+            <button className={!groupFilter ? 'is-active' : ''} onClick={() => setGroupFilter('')}>全部账号 <span>{snapshot.accounts.length}</span></button>
             {snapshot.groups.map(group => (
-              <button key={group.id} className={'group-item' + (groupFilter === group.id ? ' is-active' : '')} onClick={() => setGroupFilter(group.id)}>
+              <button key={group.id} className={groupFilter === group.id ? 'is-active' : ''} onClick={() => setGroupFilter(group.id)}>
                 {group.name}<span>{snapshot.accounts.filter(account => account.groupId === group.id).length}</span>
               </button>
             ))}
-          </aside>
+          </nav>
+          <Dropdown trigger={['click']} menu={{ items: [
+            { key: 'create', label: '新建分组', icon: <PlusOutlined />, onClick: () => { setGroupDialog({}); setGroupName('') } },
+            { key: 'edit', label: '编辑当前分组', icon: <EditOutlined />, disabled: !currentGroup, onClick: () => { setGroupDialog(currentGroup); setGroupName(currentGroup.name) } },
+            { key: 'delete', label: '删除当前分组', icon: <DeleteOutlined />, danger: true, disabled: !currentGroup, onClick: () => setGroupDelete(currentGroup) }
+          ] }}><Button className='group-manage' aria-label='管理分组' icon={<MoreOutlined />} /></Dropdown>
+        </div>
+        <div className='vault-workspace'>
           <section className='account-list-panel' aria-label='账号列表'>
             <div className='panel-heading panel-heading-split'>
               <div className='panel-heading-main'><strong>账号</strong><span>{filteredAccounts.length}</span></div>
@@ -797,20 +888,30 @@ export default function VaultApp ({ mode }) {
                 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyAccountHint()} />
                 : filteredAccounts.map(account => (
                   <button key={account.id} className={'account-row' + (selectedAccount && selectedAccount.id === account.id ? ' is-active' : '')} onClick={() => selectAccount(account)}>
-                    <strong>
-                      {account.favorite && <StarFilled className='account-row-favorite' aria-label='已收藏' />}
-                      {account.title || '未命名账号'}
-                    </strong>
-                    <span>{account.username || account.link || '未填写账号信息'}</span>
+                    <div className='account-row-head'>
+                      <AccountMark account={account} />
+                      <div className='account-row-content'>
+                        <span className='account-row-title'>
+                          <strong>{account.title || '未命名账号'}</strong>
+                          {account.favorite && <StarFilled className='account-row-favorite' aria-label='已收藏' />}
+                        </span>
+                        <span className='account-row-user'>{account.username || '未填写用户名'}</span>
+                        <span className='account-row-link'>{account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}</span>
+                      </div>
+                      <span className='account-group-tag' title={account.groupPath?.join(' / ')}>
+                        {account.groupPath?.at(-1) || snapshot.groups.find(group => group.id === account.groupId)?.name || '未分组'}
+                      </span>
+                    </div>
                   </button>
                 ))}
             </div>
           </section>
-          <section className='account-editor' aria-label='账号编辑'>
+          <section className={'account-editor' + (editorOpen ? ' is-editing' : '')} aria-label={editorOpen ? '账号编辑' : '账号详情'}>
             <div className='panel-heading account-editor-heading'>
-              <Button className='editor-back' type='text' icon={<ArrowLeftOutlined />} aria-label='返回账号列表' onClick={() => { setEditorOpen(false); setSelectedAccount(null); setAccountDraft(emptyAccount()); window.requestAnimationFrame(() => searchInputRef.current?.focus()) }} />
-              <strong>{!editorOpen ? '账号详情' : accountDraft.id ? '编辑账号' : '新增账号'}</strong>
-              {accountDraft.id && <Tooltip title={accountDraft.favorite ? '取消收藏' : '收藏该账号'}>
+              <Button className='editor-back' type='text' icon={<ArrowLeftOutlined />} aria-label={editorOpen && selectedAccount ? '返回账号详情' : '返回账号目录'} onClick={closeInspector} />
+              <strong>{editorOpen ? accountDraft.id ? '编辑账号' : '新增账号' : '账号详情'}</strong>
+              {selectedAccount && !editorOpen && <Button className='detail-edit' aria-label='编辑账号' icon={<EditOutlined />} onClick={editSelectedAccount}>编辑</Button>}
+              {selectedAccount && <Tooltip title={accountDraft.favorite ? '取消收藏' : '收藏该账号'}>
                 <Button
                   type='text'
                   aria-label={accountDraft.favorite ? '取消收藏' : '收藏该账号'}
@@ -820,7 +921,77 @@ export default function VaultApp ({ mode }) {
                 />
               </Tooltip>}
             </div>
-            {!editorOpen ? <div className='editor-placeholder'><KeyOutlined /><strong>选择一个账号</strong><span>查看和编辑账号信息，或新增账号。</span></div> : <div className='account-editor-scroll'>
+            {!editorOpen && !selectedAccount
+              ? <div className='editor-placeholder'><KeyOutlined /><strong>选择一个账号</strong><span>查看详情，或新增账号。</span></div>
+              : !editorOpen && selectedAccount
+                ? <div className='account-detail-scroll'>
+                  <div className='account-detail-head-card'>
+                    <AccountMark account={selectedAccount} large />
+                    <div className='account-detail-title'>
+                      <h1>{selectedAccount.title || '未命名账号'}</h1>
+                      <span className='account-detail-group'>{(selectedAccount.groupPath || []).join(' / ') || '未分组'}</span>
+                    </div>
+                  </div>
+                  <div className='account-detail-field'>
+                    <label>用户名</label>
+                    <div>
+                      <span className='account-detail-text'>{selectedAccount.username || '未填写用户名'}</span>
+                      <Tooltip title='复制用户名'>
+                        <Button aria-label='复制用户名' icon={<CopyOutlined />} disabled={!selectedAccount.username} onClick={() => copyCredential(selectedAccount, 'username')} />
+                      </Tooltip>
+                    </div>
+                  </div>
+                  <div className='account-detail-field'>
+                    <label>密码</label>
+                    <div>
+                      <span className={'account-detail-password ' + (revealedPassword ? 'plain-password' : 'masked-password')}>
+                        {revealedPassword || (selectedAccount.password ? '••••••••••••' : '未填写密码')}
+                      </span>
+                      <div className='field-tools'>
+                        <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
+                          <Button
+                            type='text'
+                            loading={revealing}
+                            icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                            onClick={toggleRevealPassword}
+                          />
+                        </Tooltip>
+                        <Tooltip title='复制密码'>
+                          <Button aria-label='复制密码' icon={<KeyOutlined />} loading={copying === selectedAccount.id + ':password'} disabled={!selectedAccount.password || Boolean(copying)} onClick={() => copyCredential(selectedAccount, 'password')} />
+                        </Tooltip>
+                      </div>
+                    </div>
+                  </div>
+                  <div className='account-detail-field'>
+                    <label>登录地址</label>
+                    <div>
+                      <span className='account-detail-url' title={selectedAccount.link}>{selectedAccount.link || '未设置登录地址'}</span>
+                      {selectedAccount.link && (
+                        <Tooltip title='在浏览器中打开'>
+                          <Button
+                            type='text'
+                            icon={<ExportOutlined />}
+                            onClick={() => window.open(selectedAccount.link, '_blank', 'noopener,noreferrer')}
+                          />
+                        </Tooltip>
+                      )}
+                    </div>
+                  </div>
+                  {selectedAccount.remark && (
+                    <div className='account-detail-field account-detail-remark'>
+                      <label>说明与备注</label>
+                      <div className='remark-box'>
+                        <p>{selectedAccount.remark}</p>
+                      </div>
+                    </div>
+                  )}
+                  <div className='account-detail-meta'>
+                    {selectedAccount.lastUsedAt > 0 && <span>上次使用 <strong>{new Date(selectedAccount.lastUsedAt).toLocaleString('zh-CN')}</strong></span>}
+                    {selectedAccount.updateAt > 0 && <span>修改时间 <strong>{new Date(selectedAccount.updateAt).toLocaleString('zh-CN')}</strong></span>}
+                  </div>
+                  <div className='account-detail-actions'><Button type='primary' icon={<LoginOutlined />} disabled={!canFill || Boolean(busyFillId) || Boolean(copying)} loading={busyFillId === selectedAccount.id} onClick={() => fill(selectedAccount)}>填充到当前网站</Button>{selectedAccount.id && <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteAccountOpen(true)}>删除</Button>}</div>
+                </div>
+                : <div className='account-editor-scroll'>
               <label htmlFor='account-group'>分组</label>
               <Select id='account-group' value={accountDraft.groupId || undefined} onChange={updateDraft('groupId')} placeholder='选择分组' options={snapshot.groups.map(group => ({ value: group.id, label: group.name }))} />
               <label htmlFor='account-title'>标题</label>
@@ -835,9 +1006,10 @@ export default function VaultApp ({ mode }) {
               <Input.TextArea id='account-remark' rows={4} value={accountDraft.remark} onChange={updateDraft('remark')} />
               <div className='editor-actions'>
                 {accountDraft.id && <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteAccountOpen(true)}>删除</Button>}
+                <Button disabled={busy} onClick={closeInspector}>取消</Button>
                 <Button type='primary' loading={busy} onClick={saveAccount}>{accountDraft.id ? '保存修改' : '创建账号'}</Button>
               </div>
-            </div>}
+              </div>}
           </section>
         </div>
       </main>

@@ -721,9 +721,9 @@ export default class Tree extends React.Component {
               <Button type='text' aria-label='导出分组帐号数据' disabled={!isEdit} icon={<DownloadOutlined />} onClick={this.handleExport} />
             </div>
           </Tooltip>
-          <Tooltip title='AI 智能导入'>
+          <Tooltip title='AI 管理'>
             <div>
-              <Button type='text' aria-label='AI 智能导入' icon={<RobotOutlined />} onClick={this.props.onAiImport} />
+              <Button type='text' aria-label='AI 管理' icon={<RobotOutlined />} onClick={this.props.onAiImport} />
             </div>
           </Tooltip>
           <Tooltip title='删除分组'>

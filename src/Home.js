@@ -10,9 +10,8 @@ import ExportDialog from './ExportDialog'
 import AIImportDialog from './AIImportDialog'
 import Reset from './Reset'
 import HealthCheckDialog from './HealthCheckDialog'
-import AIVaultDialog from './AIVaultDialog'
-import { Button, Input } from 'antd'
-import { RobotOutlined, SearchOutlined } from '@ant-design/icons'
+import { Input } from 'antd'
+import { SearchOutlined } from '@ant-design/icons'
 
 const getSavedWebdavSyncStatus = () => {
   const status = window.localStorage.getItem('webdavBackup.lastStatus') || 'idle'
@@ -39,7 +38,6 @@ class Home extends React.Component {
     snackbarMessage: { key: 0, type: 'info', body: '' },
     exportData: null,
     aiImportOpen: false,
-    aiVaultOpen: false,
     aiVaultAccountIds: [],
     vaultRevision: 0,
     settingOpen: false,
@@ -325,7 +323,7 @@ class Home extends React.Component {
     this.setState({ selectedGroupId: node ? node._id : '' })
   }
 
-  handleOpenAiVault = () => {
+  handleOpenAiImport = () => {
     const area = this.accountAreaRef || this.searchAreaRef
     if (area?.accountFormRef) area.accountFormRef.flushPendingChanges()
     let ids = []
@@ -348,7 +346,7 @@ class Home extends React.Component {
       effectiveGroupId = this.state.groupTree[0]._id
     }
     this.setState({
-      aiVaultOpen: true,
+      aiImportOpen: true,
       aiVaultAccountIds: ids,
       selectedGroupId: effectiveGroupId || this.state.selectedGroupId
     })
@@ -527,10 +525,6 @@ class Home extends React.Component {
 
   handleExport = (node) => {
     this.setState({ exportData: { group: node } })
-  }
-
-  handleOpenAiImport = () => {
-    this.setState({ aiImportOpen: true })
   }
 
   handleCloseAiImport = () => {
@@ -869,8 +863,7 @@ class Home extends React.Component {
             onWebdavSyncSuccess={this.markWebdavSyncSuccess}
             onWebdavSyncError={this.markWebdavSyncError}
             onOpenHealthCheck={this.handleOpenHealthCheck}
-            onOpenAiVault={() => this.setState({ settingOpen: false }, () => this.handleOpenAiVault())}
-            onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.setState({ aiImportOpen: true }))}
+            onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.handleOpenAiImport())}
           />
           <HealthCheckDialog
             open={healthCheckOpen}
@@ -885,7 +878,6 @@ class Home extends React.Component {
       <div className='home'>
         <header className='home-toolbar'>
           <span className='home-toolbar-title'>{searchKey.trim() ? '搜索结果' : '密码库'}</span>
-          <Button className='home-toolbar-ai' size='small' icon={<RobotOutlined />} onClick={this.handleOpenAiVault}>AI 管理</Button>
           <div className='home-toolbar-search'>
             <Input
               ref={input => { this.searchInputRef = input }}
@@ -961,23 +953,17 @@ class Home extends React.Component {
         <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
         <AIImportDialog
           open={aiImportOpen}
+          groupId={selectedGroupId}
+          accountIds={this.state.aiVaultAccountIds}
+          groups={aiImportOpen ? window.utools.db.allDocs('group/') : []}
+          onApplied={this.reloadAfterAi}
+          onRecoveryRequired={this.props.onOut}
           onClose={this.handleCloseAiImport}
           onImport={this.handleAiImport}
           onOpenSettings={this.handleOpenSettings}
           existingAccounts={aiImportOpen ? this.getExistingAccountsForImport() : []}
           groupPaths={aiImportOpen ? this.collectGroupPaths() : []}
         />
-        {this.state.aiVaultOpen && (
-          <AIVaultDialog
-            groupId={selectedGroupId}
-            accountIds={this.state.aiVaultAccountIds}
-            groups={window.utools?.db?.allDocs ? window.utools.db.allDocs('group/') : []}
-            onClose={() => this.setState({ aiVaultOpen: false })}
-            onApplied={this.reloadAfterAi}
-            onRecoveryRequired={this.props.onOut}
-            onOpenSettings={this.handleOpenSettings}
-          />
-        )}
       </div>
     )
   }

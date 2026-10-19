@@ -9,7 +9,7 @@ const core = require('../public/mobile-sync-core')
 
 async function run () {
   const root = path.resolve(__dirname, '..')
-  const artifacts = path.join(root, 'artifacts/qa')
+  const artifacts = process.env.EDGE_E2E_ARTIFACTS || path.join(root, 'artifacts/qa')
   const temporary = path.join(root, 'tmp')
   fs.mkdirSync(artifacts, { recursive: true }); fs.mkdirSync(temporary, { recursive: true })
   const profile = fs.mkdtempSync(path.join(temporary, 'edge-webdav-e2e-'))
@@ -59,7 +59,9 @@ async function run () {
     await dialog.getByLabel('再次输入主密码', { exact: true }).fill('fixture-master-password')
     await panel.screenshot({ path: path.join(artifacts, 'edge-webdav-setup.png'), animations: 'disabled' })
     await dialog.getByRole('button', { name: '创建并启用独立同步' }).click()
-    await dialog.waitFor({ state: 'hidden' })
+    try { await dialog.waitFor({ state: 'hidden', timeout: 10000 }) } catch (failure) {
+      throw new Error(`${failure.message}\nWebDAV dialog: ${await dialog.innerText()}`)
+    }
     await panel.getByRole('button', { name: '新增账号' }).click()
     await panel.getByLabel('标题', { exact: true }).fill('虚构 WebDAV 账号')
     await panel.getByLabel('用户名', { exact: true }).fill('fixture-login-user')
@@ -67,7 +69,10 @@ async function run () {
     await panel.getByLabel('登录地址').fill(url + '/login')
     await panel.getByRole('button', { name: '创建账号' }).click()
     await panel.getByText('账号已创建', { exact: true }).waitFor()
-    await panel.getByRole('button', { name: '返回账号列表' }).click()
+    await panel.getByRole('button', { name: '返回账号详情' }).click()
+    await panel.getByRole('region', { name: '账号详情' }).waitFor({ state: 'visible' })
+    await panel.getByRole('button', { name: '返回账号目录' }).click()
+    await panel.getByRole('region', { name: '账号列表' }).waitFor({ state: 'visible' })
     const login = await context.newPage()
     await login.goto(url + '/login')
     await login.bringToFront()
@@ -95,6 +100,75 @@ async function run () {
     await dialog.getByText(/读取同步文件失败/).first().waitFor()
     online = true
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'time', autoLockMinutes: 1 }
+    }))
+    await panel.waitForTimeout(5200)
+    await panel.bringToFront()
+    await panel.setViewportSize({ width: 800, height: 1000 })
+    await panel.getByRole('button', { name: '自动填充设置', exact: true }).click()
+    const settings = panel.getByRole('dialog', { name: '自动填充设置' })
+    assert.equal(await settings.locator('.ant-select-selection-item').nth(1).innerText(), '1 分钟', '设置界面应显示已保存的 1 分钟超时')
+    await settings.getByRole('switch', { name: '输入框旁显示账号入口' }).click()
+    await settings.getByRole('button', { name: '保存设置' }).click()
+    await settings.waitFor({ state: 'hidden', timeout: 10000 })
+    const timeoutState = await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'GET_STATE', payload: {}
+    }))
+    assert.equal(timeoutState.result.preferences.autoLockMode, 'time')
+    assert.equal(timeoutState.result.preferences.autoLockMinutes, 1, '设置界面保存的无操作时长必须持久化')
+    const timeoutDeadline = timeoutState.result.session.expiresAt
+    assert.ok(timeoutDeadline > Date.now() && timeoutDeadline - Date.now() <= 61_000, '保存超时后应按新的 1 分钟时长重新计时')
+    await panel.waitForTimeout(5200)
+    const afterRefresh = await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'GET_STATE', payload: {}
+    }))
+    assert.equal(afterRefresh.result.session.expiresAt, timeoutDeadline, '侧栏状态轮询不得延长空闲超时')
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMinutes: 5 }
+    }))
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'immediately' }
+    }))
+    const windowLauncher = await context.newPage()
+    await windowLauncher.setViewportSize({ width: 380, height: 700 })
+    await windowLauncher.goto(`chrome-extension://${id}/popup.html`)
+    await windowLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
+    const independentWindowPromise = context.waitForEvent('page', page => page.url().startsWith(`chrome-extension://${id}/sidepanel.html`))
+    await windowLauncher.getByRole('menuitem', { name: '在独立窗口打开' }).click()
+    const independentWindow = await independentWindowPromise
+    await independentWindow.getByRole('button', { name: '新增账号' }).waitFor()
+    await independentWindow.screenshot({ path: path.join(artifacts, 'edge-webdav-independent-window.png'), fullPage: true })
+    await independentWindow.close()
+    await panel.waitForFunction(async () => {
+      const response = await chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} })
+      return response.ok && response.result.connection === 'locked'
+    })
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'time' }
+    }))
+    await panel.getByRole('heading', { name: '解锁密码库' }).waitFor()
+    await panel.getByLabel('开门密码').fill('fixture-master-password')
+    await panel.locator('form button[type=submit]').click()
+    await panel.getByRole('button', { name: '新增账号' }).waitFor()
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'immediately' }
+    }))
+    const sidepanelLauncher = await context.newPage()
+    await sidepanelLauncher.setViewportSize({ width: 380, height: 700 })
+    await sidepanelLauncher.goto(`chrome-extension://${id}/popup.html`)
+    await sidepanelLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
+    const sidepanelLauncherClosed = sidepanelLauncher.waitForEvent('close', { timeout: 10000 })
+    await sidepanelLauncher.getByRole('menuitem', { name: '在侧边栏打开' }).click()
+    await sidepanelLauncherClosed
+    await panel.waitForTimeout(300)
+    const sidepanelHandoffState = await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'GET_STATE', payload: {}
+    }))
+    assert.equal(sidepanelHandoffState.result.connection, 'unlocked', '立即锁定模式下打开侧边栏不应锁定密码库')
+    await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'time' }
+    }))
     await panel.getByRole('button', { name: '锁定密码库' }).click()
     await panel.getByRole('heading', { name: '解锁密码库' }).waitFor()
     assert.equal(await panel.getByLabel('开门密码').inputValue(), '')

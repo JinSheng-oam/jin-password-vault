@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { PassThrough, Writable } = require('node:stream')
+const vm = require('node:vm')
 const fs = require('node:fs')
 const { listCodexModels, spawnCodex } = require('../public/codex-models')
 const { runCodexCli } = require('../windows/ai-runtime')
@@ -63,6 +64,25 @@ test('Codex failures never fabricate models or leak server error text', async ()
 test('Codex discovery has a bounded timeout', async () => {
   const cli = fakeCli(() => {})
   await assert.rejects(listCodexModels({ start: cli.start, timeoutMs: 10 }), /超时/)
+})
+
+test('Codex model results settle with browser-style numeric timers', async t => {
+  const timers = new Map()
+  const module = { exports: {} }
+  let serial = 0
+  vm.runInNewContext(fs.readFileSync(require.resolve('../public/codex-models'), 'utf8'), {
+    require, module, process, Buffer,
+    setTimeout: (callback, ms) => { const id = ++serial; timers.set(id, setTimeout(callback, ms)); return id },
+    clearTimeout: id => { clearTimeout(timers.get(id)); timers.delete(id) }
+  })
+  t.after(() => { for (const timer of timers.values()) clearTimeout(timer) })
+  const proc = new EventEmitter()
+  proc.stdout = new PassThrough(); proc.stderr = new PassThrough(); proc.stdin = new PassThrough()
+  proc.kill = () => {}
+  const pending = module.exports.listCodexModels({ start: () => proc })
+  proc.stdout.write('{"id":1,"result":{"userAgent":"fixture"}}\n')
+  assert.doesNotThrow(() => proc.stdout.write('{"id":2,"result":{"data":[{"model":"fixture-model"}]}}\n'))
+  assert.equal((await pending).models[0], 'fixture-model')
 })
 
 test('Codex AI uses an ephemeral read-only temp workspace and returns structured output', async () => {

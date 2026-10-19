@@ -59,7 +59,10 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   assert.equal(created.password, 'fixture-account-secret')
   const stored = JSON.stringify(local.inspect())
   for (const secret of [params.username, params.password, params.masterPassword, created.username, created.password, created.title]) assert.ok(!stored.includes(secret), '本地存储不应含明文')
-  assert.deepEqual(Object.keys(session.inspect()), [])
+  const sessionState = session.inspect().standaloneSession
+  assert.match(sessionState.key, /^[a-f0-9]{64}$/i)
+  assert.ok(sessionState.expiresAt > Date.now())
+  assert.ok(!JSON.stringify(local.inspect()).includes(sessionState.key), '派生密钥不得写入持久化密码库')
   await vault.call('sync.run')
   const file = core.syncUrl(params.url) + 'vault.json'
   const remote = JSON.parse(dav.files.get(file).body)
@@ -87,7 +90,7 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   assert.equal((await vault.call('sync.status')).conflicts, 0)
   await vault.call('sync.run')
   assert.ok(remoteDoc.password.startsWith('v2:'))
-  vault.lock()
+  await vault.lock()
   await assert.rejects(vault.call('accounts.get', { id: created.id }), /已锁定/)
   const restarted = createStandaloneVault(local, session, dav.request)
   t.after(() => restarted.lock())
@@ -139,7 +142,12 @@ test('CSV import commits atomically and a lock during network I/O cannot restore
   await assert.rejects(vault.call('accounts.update', { id: account.id, expectedRev: account.rev, title: '' }), /标题/)
   await assert.rejects(vault.call('groups.create', { name: 'fake', parentId: account.id }), /父分组/)
   await vault.call('sync.run')
-  const before = JSON.stringify(local.inspect())
+  const cleanInspect = () => {
+    const data = { ...local.inspect() }
+    delete data.standaloneSessionActive
+    return JSON.stringify(data)
+  }
+  const before = cleanInspect()
   const started = new Promise(resolve => { entered = resolve })
   hold = true
   const operation = vault.call('sync.run')
@@ -147,5 +155,83 @@ test('CSV import commits atomically and a lock during network I/O cannot restore
   vault.lock(); release()
   await assert.rejects(operation, /已锁定/)
   assert.equal((await vault.call('session.status')).unlocked, false)
-  assert.equal(JSON.stringify(local.inspect()), before)
+  assert.equal(cleanInspect(), before)
+})
+
+test('standalone idle timeout follows the saved duration and directory polling does not extend it', async t => {
+  const local = storage(); const dav = fixtureDav()
+  let now = Date.now(); let nextId = 0
+  const timers = new Map()
+  const sessionTimerApi = {
+    setTimeout (callback, delay) {
+      const id = ++nextId
+      timers.set(id, { callback, dueAt: now + delay })
+      return id
+    },
+    clearTimeout (id) { timers.delete(id) },
+    advance (milliseconds) {
+      now += milliseconds
+      const due = [...timers.entries()].filter(([, timer]) => timer.dueAt <= now)
+      for (const [id, timer] of due) {
+        timers.delete(id)
+        timer.callback()
+      }
+    },
+    nextDueAt () { return Math.min(...[...timers.values()].map(timer => timer.dueAt)) }
+  }
+  const vault = createStandaloneVault(local, storage(), dav.request, null, () => {}, sessionTimerApi)
+  t.after(() => vault.lock())
+  await vault.connect({ url: 'https://dav.example.invalid/', username: 'fixture-user', password: 'fixture-dav-secret', masterPassword: 'fixture-master-secret', create: true })
+  vault.setAutoLockPolicy('time', 1, 'lock')
+  const deadline = sessionTimerApi.nextDueAt()
+  assert.equal(deadline - now, 60_000)
+  for (let i = 0; i < 8; i++) {
+    await vault.call('session.status')
+    await vault.call('groups.list')
+    await vault.call('accounts.search', { query: '' })
+    await vault.call('sync.status')
+    sessionTimerApi.advance(5_000)
+    assert.equal(sessionTimerApi.nextDueAt(), deadline, '只读状态刷新不得重置空闲计时')
+  }
+  assert.equal((await vault.call('session.status')).unlocked, true)
+  sessionTimerApi.advance(20_000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await vault.call('session.status')).unlocked, false, '达到设置的 1 分钟后必须锁定')
+})
+
+test('unlocked session and remaining timeout survive a service worker restart within the browser session', async t => {
+  const local = storage(); const session = storage(); const dav = fixtureDav()
+  const makeTimers = () => {
+    let now = Date.now(); let nextId = 0
+    const timers = new Map()
+    return {
+      setTimeout (callback, delay) {
+        const id = ++nextId
+        timers.set(id, { callback, dueAt: now + delay })
+        return id
+      },
+      clearTimeout (id) { timers.delete(id) },
+      advance (milliseconds) {
+        now += milliseconds
+        const due = [...timers.entries()].filter(([, timer]) => timer.dueAt <= now)
+        for (const [id, timer] of due) { timers.delete(id); timer.callback() }
+      }
+    }
+  }
+  const firstWorkerTimers = makeTimers()
+  const firstWorker = createStandaloneVault(local, session, dav.request, null, () => {}, firstWorkerTimers)
+  const nextWorkerTimers = makeTimers()
+  const nextWorker = createStandaloneVault(local, session, dav.request, null, () => {}, nextWorkerTimers)
+  t.after(async () => { await firstWorker.lock(); await nextWorker.lock() })
+  await firstWorker.connect({ url: 'https://dav.example.invalid/', username: 'fixture-user', password: 'fixture-dav-secret', masterPassword: 'fixture-master-secret', create: true })
+  await firstWorker.setAutoLockPolicy('time', 1, 'lock')
+  const firstSession = await firstWorker.call('session.status')
+  const resumed = await nextWorker.restoreSession()
+  assert.equal(resumed.unlocked, true)
+  assert.equal(resumed.expiresAt, firstSession.expiresAt, '恢复后台时不得重置剩余倒计时')
+  assert.equal((await nextWorker.call('groups.list')).length, 1)
+  nextWorkerTimers.advance(60_000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await nextWorker.call('session.status')).unlocked, false, '恢复后的会话仍应按原截止时间锁定')
+  assert.equal(session.inspect().standaloneSession, undefined, '锁定后必须清除会话派生密钥')
 })

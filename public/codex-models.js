@@ -26,7 +26,7 @@ function listCodexModels ({ start = spawnCodex, timeoutMs = 20000 } = {}) {
       proc.stdin.end()
       // EOF normally stops app-server; bound cleanup if a wrapper fails to exit.
       const cleanup = setTimeout(() => proc.kill(), 1000)
-      cleanup.unref()
+      cleanup.unref?.()
       proc.once('close', () => clearTimeout(cleanup))
       if (error) reject(error); else resolve(result)
     }

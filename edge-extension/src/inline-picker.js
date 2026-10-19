@@ -1,4 +1,4 @@
-export const createInlinePicker = onSelect => {
+export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRetry = () => {}) => {
   let host = null
   let trigger = null
   let menu = null
@@ -9,6 +9,8 @@ export const createInlinePicker = onSelect => {
   let positionTimer = null
   let shadow = null
   let matchSignature = ''
+  let dismissedField = null
+  let suppressOpenUntil = 0
 
   const hide = () => {
     if (listeners) listeners.abort()
@@ -26,8 +28,8 @@ export const createInlinePicker = onSelect => {
   const position = () => {
     if (!host || !field || !field.isConnected) return hide()
     const rect = field.getBoundingClientRect()
-    const visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight
-    host.style.display = visible ? 'block' : 'none'
+    const visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth
+    host.style.setProperty('display', visible ? 'block' : 'none', 'important')
     if (!visible) return
     const sideLeft = rect.right + 6
     const sideTop = Math.max(8, Math.min(window.innerHeight - 36, rect.top + (rect.height - 30) / 2))
@@ -36,44 +38,55 @@ export const createInlinePicker = onSelect => {
       : null
     const sideBlocked = underSide && underSide !== host && Boolean(underSide.closest('button, a, input, select, textarea, [role="button"]'))
     if (underSide && !sideBlocked) {
-      host.style.left = `${sideLeft}px`
-      host.style.top = `${sideTop}px`
+      host.style.setProperty('left', `${sideLeft}px`, 'important')
+      host.style.setProperty('top', `${sideTop}px`, 'important')
     } else {
-      host.style.left = `${Math.max(8, Math.min(window.innerWidth - 60, rect.right - 52))}px`
-      host.style.top = `${Math.max(8, Math.min(window.innerHeight - 36, rect.bottom + 4))}px`
+      host.style.setProperty('left', `${Math.max(8, Math.min(window.innerWidth - 68, rect.right - 60))}px`, 'important')
+      host.style.setProperty('top', `${Math.max(8, Math.min(window.innerHeight - 36, rect.bottom + 4))}px`, 'important')
     }
-    menu.classList.toggle('above', rect.bottom > window.innerHeight - 220)
+    const width = Math.min(300, window.innerWidth - 16)
+    menu.style.width = `${width}px`
+    menu.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.left))}px`
+    const height = menu.hidden ? 220 : menu.getBoundingClientRect().height
+    const below = rect.bottom + 6
+    menu.style.top = `${below + height <= window.innerHeight - 8 ? below : Math.max(8, rect.top - height - 6)}px`
   }
 
   const select = async account => {
-    trigger.disabled = true
+    const activeTrigger = trigger
+    const activeMenu = menu
+    activeTrigger.disabled = true
     menu.hidden = true
+    dismissedField = field
+    suppressOpenUntil = Date.now() + 600
     try {
       await onSelect(account, formToken)
-      trigger.title = '账号已填入登录表单'
+      if (trigger === activeTrigger) activeTrigger.title = '账号已填入登录表单'
     } catch (error) {
-      menu.hidden = false
-      const status = menu.querySelector('.status')
-      status.textContent = error.message || '填充失败，请重试'
+      if (menu === activeMenu) {
+        activeMenu.hidden = false
+        activeMenu.querySelector('.status').textContent = error.message || '填充失败，请重试'
+      }
     } finally {
-      trigger.disabled = false
+      activeTrigger.disabled = false
     }
   }
 
   const create = () => {
+    document.querySelectorAll('[data-utpm-inline]').forEach(element => element.remove())
     host = document.createElement('div')
     host.setAttribute('data-utpm-inline', '')
-    host.style.cssText = 'position:fixed!important;z-index:2147483647!important;display:block;'
+    host.style.cssText = 'all:initial!important;position:fixed!important;z-index:2147483647!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;'
     shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
       :host { all: initial; font-family: system-ui, "Microsoft YaHei", sans-serif; }
-      button { font: inherit; cursor: pointer; }
+      * { box-sizing: border-box; }
+      button { font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; cursor: pointer; }
       .trigger { min-width: 48px; height: 30px; padding: 0 8px; border: 1px solid #a7f3d0; border-radius: 15px; color: #064e3b; background: #ecfdf5; box-shadow: 0 2px 8px #0002; font-size: 12px; }
       .trigger:hover, .trigger:focus-visible { border-color: #059669; outline: 2px solid #34d399; outline-offset: 1px; }
       .trigger:disabled { opacity: .65; cursor: wait; }
-      .menu { position: absolute; top: 35px; right: 0; width: 240px; max-height: 220px; overflow: auto; padding: 6px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px #0003; color: #111827; }
-      .menu.above { top: auto; bottom: 35px; }
+      .menu { position: fixed; width: 300px; max-height: min(260px, calc(100vh - 16px)); overflow: auto; padding: 6px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px #0003; color: #111827; font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
       .menu[hidden] { display: none; }
       .menu-title { padding: 4px 7px 7px; font-size: 12px; color: #6b7280; }
       .item { display: block; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: inherit; }
@@ -82,11 +95,16 @@ export const createInlinePicker = onSelect => {
       .item strong { font-size: 13px; font-weight: 600; }
       .item span { margin-top: 2px; font-size: 12px; color: #6b7280; }
       .status { padding: 4px 7px; font-size: 12px; color: #b91c1c; }
+      .empty { padding: 8px; color: #64748b; overflow-wrap: anywhere; }
+      .empty p { margin: 0 0 8px; }
+      .empty .origin { font-size: 12px; }
+      .empty button { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #172033; }
       @media (prefers-color-scheme: dark) {
         .trigger { border-color: #047857; color: #d1fae5; background: #064e3b; }
         .menu { border-color: #475569; background: #1e293b; color: #f1f5f9; }
         .item:hover, .item:focus-visible { background: #064e3b; }
-        .menu-title, .item span { color: #cbd5e1; }
+        .menu-title, .item span, .empty { color: #cbd5e1; }
+        .empty button { color: #f1f5f9; background: #29405d; border-color: #64748b; }
         .status { color: #fca5a5; }
       }
     `
@@ -96,13 +114,15 @@ export const createInlinePicker = onSelect => {
     menu = document.createElement('div')
     menu.className = 'menu'
     menu.hidden = true
+    menu.setAttribute('role', 'region')
+    menu.setAttribute('aria-label', '此网站的账号选择')
     trigger.addEventListener('click', event => {
       if (!event.isTrusted) return
-      if (matches.length === 1) select(matches[0])
-      else {
-        menu.hidden = !menu.hidden
-        trigger.setAttribute('aria-expanded', String(!menu.hidden))
-      }
+      menu.hidden = !menu.hidden
+      dismissedField = menu.hidden ? field : null
+      trigger.setAttribute('aria-expanded', String(!menu.hidden))
+      position()
+      if (!menu.hidden) menu.querySelector('.item, .empty button')?.focus()
     })
     shadow.append(style, trigger, menu)
     document.documentElement.appendChild(host)
@@ -112,17 +132,18 @@ export const createInlinePicker = onSelect => {
     positionTimer = setInterval(position, 400)
     document.addEventListener('keydown', event => {
       if (!event.isTrusted) return
-      if (event.key === 'Escape') menu.hidden = true
+      if (event.key === 'Escape') { menu.hidden = true; dismissedField = field; trigger.setAttribute('aria-expanded', 'false') }
       if (event.key === 'ArrowDown' && event.composedPath()[0] === field) {
         event.preventDefault()
         menu.hidden = false
         trigger.setAttribute('aria-expanded', 'true')
-        menu.querySelector('.item')?.focus()
+        position()
+        menu.querySelector('.item, .empty button')?.focus()
       }
     }, { signal: listeners.signal })
     shadow.addEventListener('keydown', event => {
       if (!event.isTrusted) return
-      if (event.key === 'Escape') { menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); field?.focus() }
+      if (event.key === 'Escape') { menu.hidden = true; dismissedField = field; trigger.setAttribute('aria-expanded', 'false'); field?.focus() }
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
       const items = [...menu.querySelectorAll('.item')]
       if (!items.length || menu.hidden) return
@@ -132,27 +153,33 @@ export const createInlinePicker = onSelect => {
       items[next].focus()
     })
     document.addEventListener('pointerdown', event => {
+      if (event.composedPath()[0] === field) { dismissedField = null; suppressOpenUntil = 0; onRetry(); return }
       if (!event.composedPath().includes(host) && event.composedPath()[0] !== field) {
         menu.hidden = true
+        dismissedField = field
         trigger.setAttribute('aria-expanded', 'false')
       }
     }, { signal: listeners.signal })
   }
 
-  const show = (nextMatches, nextField, nextFormToken) => {
-    if (!nextMatches.length || !nextField || !nextField.isConnected) return hide()
-    const signature = JSON.stringify(nextMatches)
-    if (host?.isConnected && field === nextField && formToken === nextFormToken && matchSignature === signature) return position()
+  const show = (nextMatches, nextField, nextFormToken, state = null, openOnFocus = false) => {
+    if ((!nextMatches.length && !state) || !nextField || !nextField.isConnected) return hide()
+    const signature = JSON.stringify([nextMatches, state])
+    const shouldOpen = openOnFocus && dismissedField !== nextField && Date.now() >= suppressOpenUntil
+    if (host?.isConnected && field === nextField && formToken === nextFormToken && matchSignature === signature) {
+      if (shouldOpen) { menu.hidden = false; trigger.setAttribute('aria-expanded', 'true') }
+      return position()
+    }
     if (host && !host.isConnected) hide()
     if (!host) create()
     matches = nextMatches
     field = nextField
     formToken = nextFormToken
     matchSignature = signature
-    trigger.textContent = `${matches.length} 账号`
-    trigger.setAttribute('aria-label', matches.length === 1 ? `填充匹配账号：${matches[0].title}` : `选择匹配账号，${matches.length} 个`)
+    trigger.textContent = matches.length ? `${matches.length} 账号` : state?.state === 'locked' ? '解锁' : '账号'
+    trigger.setAttribute('aria-label', matches.length ? `选择匹配账号，${matches.length} 个` : '打开账号选择')
     trigger.setAttribute('aria-expanded', 'false')
-    trigger.title = matches.length === 1 ? '点击填充此网站账号' : '点击选择此网站账号'
+    trigger.title = matches.length ? '点击选择此网站账号' : state?.message || '点击查看账号选择'
     menu.replaceChildren()
     const heading = document.createElement('div')
     heading.className = 'menu-title'
@@ -170,11 +197,38 @@ export const createInlinePicker = onSelect => {
       item.addEventListener('click', event => { if (event.isTrusted) select(account) })
       menu.appendChild(item)
     }
+    if (!matches.length) {
+      const empty = document.createElement('div')
+      empty.className = 'empty'
+      const message = document.createElement('p')
+      message.textContent = state?.message || '没有此网站的匹配账号。'
+      const origin = document.createElement('p')
+      origin.className = 'origin'
+      origin.textContent = state?.origin || ''
+      const open = document.createElement('button')
+      open.type = 'button'
+      open.textContent = state?.state === 'locked' ? '打开密码库解锁' : '打开密码库'
+      open.addEventListener('click', async event => {
+        if (!event.isTrusted) return
+        open.disabled = true
+        try { await onOpenVault(); menu.hidden = true } catch (error) { message.textContent = error.message || '打开失败，请点击扩展工具栏重试' } finally { open.disabled = false }
+      })
+      empty.append(message, origin, open)
+      if (state?.state === 'unavailable') {
+        const retry = document.createElement('button')
+        retry.type = 'button'
+        retry.textContent = '重新检测'
+        retry.addEventListener('click', event => { if (event.isTrusted) onRetry() })
+        empty.append(retry)
+      }
+      menu.append(empty)
+    }
     const status = document.createElement('div')
     status.className = 'status'
     status.setAttribute('role', 'status')
     menu.appendChild(status)
-    menu.hidden = true
+    menu.hidden = !shouldOpen
+    trigger.setAttribute('aria-expanded', String(shouldOpen))
     position()
   }
 

@@ -1918,6 +1918,30 @@
   }
 }
 
+.ai-workspace-modal {
+  .ant-modal-body { max-height: none; overflow: hidden; }
+  .ai-workspace-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding-right: 28px;
+    > span { white-space: nowrap; font-size: 14px; }
+    .ant-segmented { font-size: 12px; font-weight: 400; }
+  }
+  .ai-workspace-pane, .ai-workspace-manager {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ai-workspace-pane[hidden] { display: none; }
+  .ai-workspace-import { overflow-y: auto; padding-right: 2px; }
+  .ai-vault-scroll { min-height: 0; }
+}
+
 .ai-import-dialog {
   .ai-import-alert {
     margin-bottom: 12px;

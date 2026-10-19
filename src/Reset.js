@@ -264,7 +264,7 @@ export default class Reset extends React.Component {
     window.localStorage.setItem('aiImport.baseUrl', isCli ? aiBaseUrl.trim() : (aiBaseUrl.trim() || 'https://api.openai.com/v1'))
     window.localStorage.setItem('aiImport.apiMode', aiApiMode)
     window.localStorage.setItem('aiImport.model', aiModel.trim() || (isCli ? 'default' : 'gpt-5'))
-    this.setState({ aiSaveMessage: isCli ? 'CLI 本地配置已保存，在 AI 管理与导入中即时生效' : 'AI 配置已保存，在 AI 管理与导入中即时生效' })
+    this.setState({ aiSaveMessage: isCli ? 'CLI 本地配置已保存，在 AI 智能导入与管理中即时生效' : 'AI 配置已保存，在 AI 智能导入与管理中即时生效' })
     setTimeout(() => {
       if (this.state.aiSaveMessage) this.setState({ aiSaveMessage: '' })
     }, 4000)
@@ -1062,7 +1062,7 @@ export default class Reset extends React.Component {
                   <div className='setting-field-help'>
                     {aiApiMode.startsWith('cli_')
                       ? '直接通过本机命令行进程调用，使用本地 CLI 已认证会话，免输入第三方 API Key，密码绝不出境。'
-                      : '保存后保存在本地存储中，在“AI 管理”和“AI 智能导入”中自动生效。'}
+                      : '保存后保存在本地存储中，在“AI 智能导入”的导入和管理功能中自动生效。'}
                   </div>
                 </div>
 
@@ -1148,11 +1148,8 @@ export default class Reset extends React.Component {
                 <div className='setting-ai-shortcuts'>
                   <div className='setting-field-label'>快速进入 AI 功能</div>
                   <div className='setting-ai-shortcut-buttons'>
-                    <Button block size='large' icon={<RobotOutlined />} onClick={() => { if (this.props.onCancel) this.props.onCancel(); if (this.props.onOpenAiVault) this.props.onOpenAiVault() }}>
-                      打开 AI 管理密码库
-                    </Button>
                     <Button block size='large' icon={<UploadOutlined />} onClick={() => { if (this.props.onCancel) this.props.onCancel(); if (this.props.onOpenAiImport) this.props.onOpenAiImport() }}>
-                      打开 AI 智能批量导入
+                      打开 AI 智能导入与管理
                     </Button>
                   </div>
                 </div>

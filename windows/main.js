@@ -59,7 +59,14 @@ let vault = null
 let quitting = false
 let clearClipboardTimer = null
 let lastCopiedText = ''
-let preferences = { shortcut: DEFAULT_SHORTCUT, startAtLogin: false }
+const DEFAULT_PREFERENCES = {
+  shortcut: DEFAULT_SHORTCUT,
+  startAtLogin: false,
+  autoLockMode: 'time',
+  autoLockMinutes: 5,
+  autoLockAction: 'lock'
+}
+let preferences = { ...DEFAULT_PREFERENCES }
 let volatileCredentials = null
 let aiVaultKey = null
 let aiVaultId = ''
@@ -322,6 +329,19 @@ const readUtoolsBackup = async password => {
   return { canceled: false, docs: await decodeUtoolsBackup(backup, password) }
 }
 
+const applyAutoLockPolicy = () => {
+  if (vault) {
+    try {
+      vault.setAutoLockPolicy(
+        preferences.autoLockMode || 'time',
+        preferences.autoLockMinutes || 5,
+        preferences.autoLockAction || 'lock'
+      )
+    } catch (e) {
+      console.warn('Failed to apply auto lock policy:', e)
+    }
+  }
+}
 const showWindow = () => {
   if (!mainWindow) createWindow()
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -346,7 +366,7 @@ const registerShortcut = (accelerator, fallback = preferences.shortcut || DEFAUL
   }
 }
 const createTray = () => {
-  const icon = nativeImage.createFromPath(path.join(__dirname, 'logo.png'))
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'tray-icon.png'))
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
   tray.setToolTip('密码助手')
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -388,8 +408,13 @@ const createWindow = () => {
   mainWindow.once('ready-to-show', () => mainWindow.show())
   mainWindow.on('maximize', () => emit('window-maximized', true))
   mainWindow.on('unmaximize', () => emit('window-maximized', false))
+  mainWindow.on('minimize', () => { if (vault) vault.lockOnImmediate() })
   mainWindow.on('close', event => {
-    if (!quitting) { event.preventDefault(); mainWindow.hide() }
+    if (!quitting) {
+      event.preventDefault()
+      mainWindow.hide()
+      if (vault) vault.lockOnImmediate()
+    }
   })
   mainWindow.on('closed', () => { mainWindow = null })
 
@@ -427,16 +452,19 @@ handle('desktop:create-local', async (_, password) => {
   const secret = String(password || '')
   await vault.createLocal(secret)
   await setAiVaultSession(secret)
+  applyAutoLockPolicy()
   return safeSnapshot()
 })
 handle('desktop:connect', async (_, params) => {
   const options = params || {}
   await vault.connect(options)
   await setAiVaultSession(String(options.masterPassword || ''))
+  applyAutoLockPolicy()
   return safeSnapshot()
 })
 handle('desktop:unlock', async (_, password) => {
   const secret = String(password || '')
+  applyAutoLockPolicy()
   await vault.call('session.unlock', { password: secret })
   await setAiVaultSession(secret)
   return safeSnapshot()
@@ -452,6 +480,7 @@ handle('desktop:reset-vault', async () => {
   try { fs.unlinkSync(dataPath('session.json')) } catch (_) {}
   try { fs.unlinkSync(dataPath(CREDENTIAL_FILE)) } catch (_) {}
   vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession)
+  applyAutoLockPolicy()
   return safeSnapshot()
 })
 handle('desktop:rpc', async (_, method, params = {}) => {
@@ -635,6 +664,46 @@ handle('desktop:set-shortcut', (_, accelerator) => {
   writeJsonAtomic(dataPath(PREFS_FILE), preferences)
   return preferences.shortcut
 })
+handle('desktop:set-auto-lock', (_, policy = {}) => {
+  const nextMode = String(policy.mode || preferences.autoLockMode || 'time')
+  const nextMinutes = Number(policy.minutes ?? preferences.autoLockMinutes ?? 5)
+  const nextAction = String(policy.action || preferences.autoLockAction || 'lock')
+  if (!['immediately', 'time', 'system-lock', 'never'].includes(nextMode)) throw new Error('自动锁定方式无效')
+  if (!Number.isInteger(nextMinutes) || nextMinutes < 1 || nextMinutes > 1440) throw new Error('自动锁定时间必须为 1 分钟到 24 小时')
+  if (!['lock', 'logout'].includes(nextAction)) throw new Error('超时操作无效')
+  preferences.autoLockMode = nextMode
+  preferences.autoLockMinutes = nextMinutes
+  preferences.autoLockAction = nextAction
+  applyAutoLockPolicy()
+  writeJsonAtomic(dataPath(PREFS_FILE), preferences)
+  return { autoLockMode: preferences.autoLockMode, autoLockMinutes: preferences.autoLockMinutes, autoLockAction: preferences.autoLockAction }
+})
+handle('desktop:save-preferences', (_, patch = {}) => {
+  if (patch.autoLockMode !== undefined || patch.autoLockMinutes !== undefined || patch.autoLockAction !== undefined) {
+    const nextMode = String(patch.autoLockMode ?? preferences.autoLockMode ?? 'time')
+    const nextMinutes = Number(patch.autoLockMinutes ?? preferences.autoLockMinutes ?? 5)
+    const nextAction = String(patch.autoLockAction ?? preferences.autoLockAction ?? 'lock')
+    if (!['immediately', 'time', 'system-lock', 'never'].includes(nextMode)) throw new Error('自动锁定方式无效')
+    if (!Number.isInteger(nextMinutes) || nextMinutes < 1 || nextMinutes > 1440) throw new Error('自动锁定时间必须为 1 分钟到 24 小时')
+    if (!['lock', 'logout'].includes(nextAction)) throw new Error('超时操作无效')
+    preferences.autoLockMode = nextMode
+    preferences.autoLockMinutes = nextMinutes
+    preferences.autoLockAction = nextAction
+    applyAutoLockPolicy()
+  }
+  if (typeof patch.startAtLogin === 'boolean') {
+    preferences.startAtLogin = patch.startAtLogin
+    app.setLoginItemSettings({ openAtLogin: preferences.startAtLogin, args: ['--hidden'] })
+  }
+  if (typeof patch.shortcut === 'string') {
+    if (patch.shortcut.length > 80) throw new Error('快捷键格式无效')
+    const previous = preferences.shortcut
+    try { registerShortcut(patch.shortcut, previous) } catch (error) { preferences.shortcut = previous; throw error }
+    preferences.shortcut = patch.shortcut
+  }
+  writeJsonAtomic(dataPath(PREFS_FILE), preferences)
+  return { ...preferences, secureStorage: secureAvailable() }
+})
 handle('desktop:show', () => { showWindow(); return true })
 handle('desktop:request-quick-picker', () => { showWindow(); emit('quick-picker'); return true })
 handle('desktop:open-external', async (_, value) => {
@@ -644,7 +713,13 @@ handle('desktop:open-external', async (_, value) => {
   await shell.openExternal(parsed.toString())
   return true
 })
-handle('desktop:window-minimize', () => { if (mainWindow) mainWindow.minimize(); return true })
+handle('desktop:window-minimize', () => {
+  if (mainWindow) {
+    mainWindow.minimize()
+    if (vault) vault.lockOnImmediate()
+  }
+  return true
+})
 handle('desktop:window-maximize', () => {
   if (!mainWindow) return false
   if (mainWindow.isMaximized()) {
@@ -661,6 +736,7 @@ handle('desktop:window-close', () => { if (mainWindow) mainWindow.close(); retur
 app.whenReady().then(() => {
   preferences = { ...preferences, ...readJson(dataPath(PREFS_FILE), {}) }
   vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession)
+  applyAutoLockPolicy()
   createTray()
   try { registerShortcut(preferences.shortcut || DEFAULT_SHORTCUT) } catch (_) {
     preferences.shortcut = 'Ctrl+Alt+P'
@@ -669,7 +745,15 @@ app.whenReady().then(() => {
   createWindow()
   app.on('second-instance', showWindow)
   if (process.argv.includes('--hidden')) mainWindow.hide()
-  powerMonitor.on('lock-screen', () => { vault.lock(); emit('locked') })
+  powerMonitor.on('lock-screen', () => {
+    if (vault) {
+      if (preferences.autoLockMode === 'system-lock') {
+        vault.lockOnSystemLock()
+      } else if (preferences.autoLockMode === 'immediately') {
+        vault.lockOnImmediate()
+      }
+    }
+  })
   app.on('activate', showWindow)
 })
 app.on('before-quit', () => { quitting = true; if (vault) vault.lock(); globalShortcut.unregisterAll(); clearTimeout(clearClipboardTimer) })

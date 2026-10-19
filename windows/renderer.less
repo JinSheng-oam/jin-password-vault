@@ -2152,7 +2152,7 @@ textarea.ant-input:focus {
 }
 
 .settings-help { margin: 0 0 12px; color: @muted; font-size: 12px; }
-.desktop-ai-settings > .ant-select { width: 100%; }
+.settings-section > .ant-select { width: 100%; }
 .desktop-ai-model-row { display: flex; gap: 8px; .ant-input, > .ant-select { min-width: 0; flex: 1; } }
 .settings-alert { margin-top: 12px; }
 .sync-facts { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; margin-bottom: 12px; color: @muted; font-size: 12px; b { color: @ink; font-weight: 500; } }
@@ -2167,6 +2167,14 @@ textarea.ant-input:focus {
   p { margin: 4px 0 0; color: @muted; font-size: 11px; }
 }
 .shortcut-row > .ant-input { width: 190px; margin-left: auto; }
+.settings-lock-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  .ant-input-number { width: 90px; }
+  span { color: @muted; font-size: 13px; }
+}
 
 .quick-list { max-height: 390px; overflow-y: auto; margin-top: 12px; }
 .quick-row { display: flex; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid @border-rule; }

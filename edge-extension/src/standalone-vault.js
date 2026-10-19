@@ -2,6 +2,7 @@ import { scryptAsync } from '@noble/hashes/scrypt.js'
 import bcrypt from 'bcryptjs'
 import core from '../../public/mobile-sync-core'
 import { createTransport } from '../../public/mobile-sync-transport'
+import { AUTO_LOCK_MODES } from './preferences'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -13,10 +14,18 @@ const bytes = text => {
 const randomId = () => hex(crypto.getRandomValues(new Uint8Array(16)))
 const headerFor = record => core.envelopeHeader(record)
 export const deriveVaultKey = async (password, salt) => {
+  return (await deriveVaultKeyMaterial(password, salt)).key
+}
+const deriveVaultKeyMaterial = async (password, salt) => {
   const input = encoder.encode(password)
   try {
     const raw = await scryptAsync(input, bytes(salt), { N: 16384, r: 8, p: 1, dkLen: 32 })
-    try { return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']) } finally { raw.fill(0) }
+    try {
+      return {
+        key: await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']),
+        sessionKey: hex(raw)
+      }
+    } finally { raw.fill(0) }
   } finally { input.fill(0) }
 }
 const sealValue = async (key, value, header) => {
@@ -44,38 +53,105 @@ export const openSyncEnvelope = async (key, envelope) => {
 }
 export const sealSyncEnvelope = (key, state, header) => sealValue(key, core.validateState(state), headerFor(header))
 
-// Only this worker owns the decrypted key and credentials. Suspension locks it.
-export function createStandaloneVault (storage, sessionStorage, requestFetch = fetch, credentialStorage = null, onLock = () => {}) {
+// Keep the derived key only in storage.session so MV3 worker suspension does not
+// shorten the timeout. It never reaches disk and is removed on lock or browser restart.
+export function createStandaloneVault (storage, sessionStorage, requestFetch = fetch, credentialStorage = null, onLock = () => {}, sessionTimerApi = {
+  setTimeout: (...args) => globalThis.setTimeout(...args),
+  clearTimeout: (...args) => globalThis.clearTimeout(...args)
+}) {
   let key = null
+  let sessionKey = ''
   let local = null
   let header = null
   let expiresAt = 0
+  let autoLockMode = 'time'
+  let autoLockAction = 'lock'
+  let idleTimeoutMs = 5 * 60 * 1000
   let generation = 0
   let tail = Promise.resolve()
   let syncing = false
   let error = ''
   let timer = null
   let sessionTimer = null
+  let markerTail = Promise.resolve()
+  let sessionStateTail = Promise.resolve()
+  let pendingLogout = Promise.resolve()
   const controllers = new Set()
   const previews = new Map()
-  const lock = () => {
+  const markSessionActive = active => {
+    const task = markerTail.then(() => active ? storage.set({ standaloneSessionActive: true }) : storage.remove('standaloneSessionActive'))
+    markerTail = task.catch(() => {})
+    return markerTail
+  }
+  const persistSessionState = value => {
+    const state = value === undefined
+      ? key && sessionKey ? { key: sessionKey, expiresAt } : null
+      : value
+    const task = sessionStateTail.then(() => state
+      ? sessionStorage.set({ standaloneSession: state })
+      : sessionStorage.remove('standaloneSession'))
+    sessionStateTail = task.catch(() => {})
+    return task
+  }
+  const lock = async () => {
     generation++
-    key = null; local = null; header = null; expiresAt = 0
-    clearTimeout(timer); clearTimeout(sessionTimer); timer = null; previews.clear()
+    key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
+    clearTimeout(timer); sessionTimerApi.clearTimeout(sessionTimer); timer = null; previews.clear()
     controllers.forEach(controller => controller.abort())
+    await Promise.all([persistSessionState(null), markSessionActive(false)])
     try { onLock() } catch (_) {}
     return { unlocked: false }
   }
+  const expireSession = async () => {
+    const loggedOut = Boolean(key && autoLockAction === 'logout')
+    await lock()
+    if (loggedOut) {
+      const logoutTask = (async () => {
+        await markSessionActive(true)
+        await Promise.all([storage.remove('standaloneVault'), sessionStorage.remove('standaloneFailures')])
+        await markSessionActive(false)
+      })()
+      pendingLogout = logoutTask.catch(failure => { pendingLogout = Promise.resolve(); throw failure })
+      await pendingLogout
+    }
+    return { unlocked: false, loggedOut }
+  }
+  const scheduleSessionTimer = () => {
+    sessionTimerApi.clearTimeout(sessionTimer)
+    sessionTimer = null
+    if (key && autoLockMode === 'time') {
+      sessionTimer = sessionTimerApi.setTimeout(() => expireSession().catch(() => {}), Math.max(0, expiresAt - Date.now()))
+    }
+  }
+  const armSessionTimer = () => {
+    if (key && autoLockMode === 'time') expiresAt = Date.now() + idleTimeoutMs
+    else expiresAt = 0
+    scheduleSessionTimer()
+    if (key) persistSessionState().catch(() => {})
+  }
+  const setAutoLockPolicy = async (mode, minutes, action = 'lock') => {
+    const nextMinutes = Number(minutes)
+    if (!AUTO_LOCK_MODES.includes(mode)) throw new Error('自动锁定方式无效')
+    if (!Number.isInteger(nextMinutes) || nextMinutes < 1 || nextMinutes > 1440) throw new Error('自动锁定时间必须为 1 分钟到 24 小时')
+    if (!['lock', 'logout'].includes(action)) throw new Error('超时操作无效')
+    autoLockMode = mode
+    autoLockAction = action
+    idleTimeoutMs = nextMinutes * 60 * 1000
+    if (key) armSessionTimer()
+    if (key) await persistSessionState()
+  }
   const assertKey = (expected = key, revision = generation, touch = true) => {
-    if (Date.now() >= expiresAt && key) lock()
+    if (autoLockMode === 'time' && expiresAt && Date.now() >= expiresAt && key) expireSession().catch(() => {})
     if (!key || expected !== key || revision !== generation) throw new Error('独立密码库已锁定，请重新解锁')
-    if (touch) { expiresAt = Date.now() + 300000; clearTimeout(sessionTimer); sessionTimer = setTimeout(lock, 300000) }
+    if (touch && autoLockMode === 'time') armSessionTimer()
     return key
   }
   const status = () => {
-    if (key && Date.now() >= expiresAt) lock()
+    if (autoLockMode === 'time' && key && expiresAt && Date.now() >= expiresAt) expireSession().catch(() => {})
     return { initialized: Boolean(local), unlocked: Boolean(key), expiresAt }
   }
+  const lockOnImmediate = () => autoLockMode === 'immediately' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
+  const lockOnSystemLock = () => autoLockMode === 'system-lock' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
   const syncStatus = () => ({ enabled: Boolean(local?.connection), requiresCredentials: Boolean(local?.connection && !local.connection.password), busy: syncing, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0, error, url: local?.connection?.url || '', username: local?.connection?.username || '', warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : '' })
   const queue = operation => {
     const task = tail.then(operation)
@@ -154,6 +230,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     timer = setTimeout(() => { timer = null; queue(() => sync(true)).catch(() => {}) }, 1000)
   }
   const unlock = async password => {
+    await pendingLogout
     const { standaloneFailures = { count: 0, until: 0 } } = await sessionStorage.get('standaloneFailures')
     if (standaloneFailures.until > Date.now()) throw new Error('尝试次数过多，请 30 秒后再试')
     const { standaloneVault } = await storage.get('standaloneVault')
@@ -161,7 +238,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const revision = generation
     try {
       const nextHeader = headerFor({ ...standaloneVault, app: 'utpm-mobile-sync' })
-      const nextKey = await deriveVaultKey(password, nextHeader.salt)
+      const derived = await deriveVaultKeyMaterial(password, nextHeader.salt)
+      const nextKey = derived.key
       const next = await openValue(nextKey, standaloneVault, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       core.validateState(next.state)
       if (credentialStorage && next.connection) {
@@ -169,8 +247,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         if (saved && saved.url === next.connection.url && saved.username === next.connection.username) next.connection = { ...next.connection, password: saved.password }
       }
       if (revision !== generation) throw new Error('解锁已取消')
-      key = nextKey; local = next; header = nextHeader; expiresAt = Date.now() + 300000; error = ''; assertKey()
+      key = nextKey; sessionKey = derived.sessionKey; local = next; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; error = ''; assertKey()
       await sessionStorage.remove('standaloneFailures')
+      await markSessionActive(true)
+      await persistSessionState()
+      if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('解锁已取消') }
       schedule()
       return status()
     } catch (failure) {
@@ -179,12 +260,54 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       throw failure
     }
   }
+  const restoreSession = async () => {
+    await pendingLogout
+    const saved = (await sessionStorage.get('standaloneSession')).standaloneSession
+    if (!saved || !/^[a-f0-9]{64}$/i.test(saved.key || '')) return { unlocked: false }
+    const { standaloneVault } = await storage.get('standaloneVault')
+    if (!standaloneVault || standaloneVault.app !== 'utpm-edge-local' || standaloneVault.version !== 1) {
+      await persistSessionState(null)
+      return { unlocked: false }
+    }
+    try {
+      const nextHeader = headerFor({ ...standaloneVault, app: 'utpm-mobile-sync' })
+      const rawKey = bytes(saved.key)
+      let nextKey
+      try { nextKey = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt', 'decrypt']) } finally { rawKey.fill(0) }
+      const next = await openValue(nextKey, standaloneVault, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      core.validateState(next.state)
+      if (credentialStorage && next.connection) {
+        const stored = await credentialStorage.get()
+        if (stored && stored.url === next.connection.url && stored.username === next.connection.username) next.connection = { ...next.connection, password: stored.password }
+      }
+      key = nextKey
+      sessionKey = saved.key
+      local = next
+      header = nextHeader
+      expiresAt = autoLockMode === 'time' ? Number(saved.expiresAt) : 0
+      if (autoLockMode === 'time' && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) {
+        await expireSession()
+        return status()
+      }
+      scheduleSessionTimer()
+      await markSessionActive(true)
+      schedule()
+      return status()
+    } catch (failure) {
+      key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
+      sessionTimerApi.clearTimeout(sessionTimer); sessionTimer = null
+      await persistSessionState(null)
+      return { unlocked: false }
+    }
+  }
   const createLocal = async password => {
+    await pendingLogout
     if (!password || password.length > 4096) throw new Error('请输入主密码')
     if ((await storage.get('standaloneVault')).standaloneVault) throw new Error('本机密码库已经建立')
     const revision = generation
     const salt = randomId()
-    const nextKey = await deriveVaultKey(password, salt)
+    const derived = await deriveVaultKeyMaterial(password, salt)
+    const nextKey = derived.key
     const nextHeader = {
       app: 'utpm-mobile-sync',
       protocol: 1,
@@ -198,13 +321,18 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       { _id: 'group/default', name: '默认分组', parentId: '' }
     ])
     key = nextKey
+    sessionKey = derived.sessionKey
     header = nextHeader
-    expiresAt = Date.now() + 300000
+    expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0
     assertKey(nextKey, revision)
     await persist({ state, connection: null, writeMode: 'conditional', deviceId, pending: 0, lastSuccess: 0 }, nextKey, revision)
+    await markSessionActive(true)
+    await persistSessionState()
+    if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('创建密码库已取消') }
     return status()
   }
   const connect = async params => {
+    await pendingLogout
     const existing = (await storage.get('standaloneVault')).standaloneVault
     if (existing) throw new Error('已有独立密码库，请先解锁并在同步设置中重新连接')
     if (!params.masterPassword || params.masterPassword.length > 4096) throw new Error('请输入主密码')
@@ -217,14 +345,18 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const remote = await remoteTransport.read()
       if (!remote && !params.create) throw new Error('此目录没有同步密码库，请选择创建新库或核对地址')
       if (remote && params.create) throw new Error('此目录已有密码库，请使用连接已有库，避免覆盖')
-      let nextHeader; let nextKey; let state
+      let nextHeader; let nextKey; let nextSessionKey; let state
       if (remote) {
         nextHeader = headerFor(remote.envelope)
-        nextKey = await deriveVaultKey(params.masterPassword, nextHeader.salt)
+        const derived = await deriveVaultKeyMaterial(params.masterPassword, nextHeader.salt)
+        nextKey = derived.key
+        nextSessionKey = derived.sessionKey
         state = await openSyncEnvelope(nextKey, remote.envelope)
       } else {
         const salt = randomId()
-        nextKey = await deriveVaultKey(params.masterPassword, salt)
+        const derived = await deriveVaultKeyMaterial(params.masterPassword, salt)
+        nextKey = derived.key
+        nextSessionKey = derived.sessionKey
         nextHeader = { app: 'utpm-mobile-sync', protocol: 1, vaultId: randomId(), epoch: randomId(), salt, passwordHash: await bcrypt.hash(params.masterPassword, 10) }
         state = core.createState(nextHeader.vaultId, nextHeader.epoch, randomId(), [{ _id: 'group/default', name: '默认分组', parentId: '' }])
       }
@@ -232,11 +364,14 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (revision !== generation) throw new Error('连接已取消')
       if (!remote && !await remoteTransport.put(await sealSyncEnvelope(nextKey, state, nextHeader), null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
       if (revision !== generation) throw new Error('连接已取消')
-      key = nextKey; header = nextHeader; expiresAt = Date.now() + 300000; assertKey()
+      key = nextKey; sessionKey = nextSessionKey; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; assertKey()
       await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), pending: 0, lastSuccess: Date.now() }, nextKey, revision)
       await storage.set({ vaultMode: 'standalone' })
+      await markSessionActive(true)
+      await persistSessionState()
+      if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('连接已取消') }
       return status()
-    } catch (failure) { lock(); throw failure } finally { syncing = false }
+    } catch (failure) { await lock(); throw failure } finally { syncing = false }
   }
   const decodeField = async value => {
     if (!value) return ''
@@ -278,8 +413,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if ((value || '').length > length) throw new Error('输入内容过长')
     return value || ''
   }
+  const touchesSession = (method, params = {}) => !['groups.list', 'accounts.search', 'sync.status'].includes(method) && !(method === 'sync.run' && params.automatic)
   const rpc = async (method, params = {}) => {
-    assertKey(undefined, undefined, !['groups.list', 'accounts.search', 'sync.status'].includes(method) && !(method === 'sync.run' && params.automatic))
+    assertKey(undefined, undefined, touchesSession(method, params))
     if (method === 'sync.status') return syncStatus()
     if (method === 'ai.snapshot') return { revision: core.stable(local.state), docs: documents() }
     if (method === 'ai.commit') {
@@ -467,14 +603,15 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     await writeDoc(id, doc)
     return view(doc, !isGroup && method !== 'accounts.markUsed')
   }
-  return { connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, call: (method, params) => {
-    if (method === 'session.lock') return Promise.resolve(lock())
+  return { connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, lockOnImmediate, lockOnSystemLock, setAutoLockPolicy, restoreSession, call: (method, params = {}) => {
+    if (method === 'session.lock') return lock()
     if (method === 'session.status') return Promise.resolve(status())
     return queue(async () => {
       if (method === 'session.unlock') return unlock(params.password)
       const expected = key; const revision = generation
       const result = await rpc(method, params)
       assertKey(expected, revision, false)
+      if (touchesSession(method, params)) await persistSessionState()
       return result
     })
   } }

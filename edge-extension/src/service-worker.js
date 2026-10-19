@@ -24,6 +24,17 @@ const getVaultMode = async () => (await chrome.storage.local.get('vaultMode')).v
 const callBridge = async (method, params = {}) => (await getVaultMode()) === 'standalone' ? standalone.call(method, params) : callLocalBridge(method, params)
 const hasStoredPairing = async () => (await getVaultMode()) === 'standalone' ? Boolean((await chrome.storage.local.get('standaloneVault')).standaloneVault) : hasLocalPairing()
 const getPreferences = async () => normalizePreferences((await chrome.storage.local.get('extensionPreferences')).extensionPreferences)
+const startupRecovery = (async () => {
+  const preferences = await getPreferences()
+  await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
+  const mode = await getVaultMode()
+  const resumed = mode === 'standalone' ? await standalone.restoreSession() : { unlocked: false }
+  if (resumed.unlocked) return
+  const { standaloneSessionActive } = await chrome.storage.local.get('standaloneSessionActive')
+  if (!standaloneSessionActive) return
+  if (preferences.autoLockAction === 'logout' && mode === 'standalone') await chrome.storage.local.remove('standaloneVault')
+  await chrome.storage.local.remove('standaloneSessionActive')
+})()
 
 const setTrustedStorage = async () => {
   try {
@@ -35,7 +46,14 @@ const setTrustedStorage = async () => {
 setTrustedStorage()
 chrome.runtime.onInstalled.addListener(setTrustedStorage)
 chrome.alarms.create('standalone-webdav-sync', { periodInMinutes: 1 })
+chrome.idle.setDetectionInterval(15)
+chrome.idle.onStateChanged.addListener(async state => {
+  await startupRecovery
+  if (state === 'locked' && await getVaultMode() === 'standalone') await standalone.lockOnSystemLock()
+})
+chrome.runtime.onStartup.addListener(async () => { await startupRecovery })
 chrome.alarms.onAlarm.addListener(async alarm => {
+  await startupRecovery
   if (alarm.name !== 'standalone-webdav-sync') return
   await expirePendingLogins()
   if (await getVaultMode() !== 'standalone') return
@@ -47,6 +65,20 @@ chrome.alarms.onAlarm.addListener(async alarm => {
 const activeTab = async () => {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
   return tabs[0] || null
+}
+
+const safeWindowDimension = (value, fallback, minimum, maximum) => {
+  const dimension = Number(value)
+  return Math.max(minimum, Math.min(maximum, Number.isFinite(dimension) ? Math.round(dimension) : fallback))
+}
+
+const registerSurfaceHandoff = async url => chrome.storage.session.set({
+  extensionUiHandoff: { url: String(url || ''), expiresAt: Date.now() + 10000 }
+})
+
+const clearSurfaceHandoff = async url => {
+  const { extensionUiHandoff } = await chrome.storage.session.get('extensionUiHandoff')
+  if (extensionUiHandoff && extensionUiHandoff.url === String(url || '')) await chrome.storage.session.remove('extensionUiHandoff')
 }
 
 const getSessionMaps = async () => {
@@ -281,12 +313,14 @@ const discoverPageAccounts = async (sender, payload) => {
     await chrome.action.setBadgeText({ text: '', tabId: sender.tab.id })
   }
   if ((!payload.hasPassword && !payload.hasUsername) || !payload.loginForm || payload.url !== sender.url || !/^https:\/\//i.test(sender.url || '')) return { recorded: true, matches: [] }
+  let preferences
+  const resultFor = (state, message) => ({ recorded: true, matches: [], inline: preferences?.showInlineMenu ? { state, message, origin: new URL(sender.url).origin } : null })
   try {
-    const preferences = await getPreferences()
+    preferences = await getPreferences()
     if (isExcludedSite(preferences, sender.url)) return { recorded: true, matches: [] }
-    if (!await hasStoredPairing()) return { recorded: true, matches: [] }
+    if (!await hasStoredPairing()) return resultFor('unpaired', '连接密码库后即可选择账号。')
     const session = await callBridge('session.status')
-    if (!session.unlocked) return { recorded: true, matches: [] }
+    if (!session.unlocked) return resultFor('locked', '密码库已锁定，请先解锁。')
     const accounts = await callBridge('accounts.search', { query: '' })
     const exactMatches = sortAccountsForUrl(accounts, sender.url, preferences.matchDetection).filter(account => account.matchRank === 3)
     const matches = preferences.showInlineMenu ? exactMatches.map(account => ({ id: account.id, title: account.title, username: account.username })) : []
@@ -307,9 +341,9 @@ const discoverPageAccounts = async (sender, payload) => {
         autoFilled = result.filled
       } catch (error) {}
     }
-    return { recorded: true, matches, autoFilled }
+    return { recorded: true, matches, autoFilled, inline: preferences.showInlineMenu ? { state: matches.length ? 'ready' : 'no-match', origin: new URL(sender.url).origin, message: matches.length ? '' : '没有同源账号，请在密码库中核对保存的登录地址。' } : null }
   } catch (error) {
-    return { recorded: true, matches: [] }
+    return resultFor('unavailable', '暂时无法连接密码库，请重试或打开扩展检查连接。')
   }
 }
 
@@ -447,6 +481,7 @@ const handleCapturePrompt = (message, sender) => withSessionMutation(async () =>
 })
 
 const handleUiMessage = async (message, sender) => {
+  await startupRecovery
   assertUiSender(sender)
   switch (message.type) {
     case 'SAVE_PREFERENCES': {
@@ -454,9 +489,13 @@ const handleUiMessage = async (message, sender) => {
       const patch = message.payload || {}
       const next = normalizePreferences({ ...current, ...patch, generator: { ...current.generator, ...patch.generator } })
       await chrome.storage.local.set({ extensionPreferences: next })
-      await configureContextMenus()
-      const tabs = await chrome.tabs.query({})
-      await Promise.allSettled(tabs.filter(tab => /^https?:\/\//i.test(tab.url || '')).map(tab => chrome.tabs.sendMessage(tab.id, { source: 'utpm-service', type: 'RECHECK_FORM_STATE' })))
+      await standalone.setAutoLockPolicy(next.autoLockMode, next.autoLockMinutes, next.autoLockAction)
+      // Preference persistence and the in-memory timeout policy are the save
+      // boundary; tab/menu refreshes are best effort and must not hold the UI open.
+      configureContextMenus().catch(() => {})
+      chrome.tabs.query({}).then(tabs => Promise.allSettled(
+        tabs.filter(tab => /^https?:\/\//i.test(tab.url || '')).map(tab => chrome.tabs.sendMessage(tab.id, { source: 'utpm-service', type: 'RECHECK_FORM_STATE' }))
+      )).catch(() => {})
       return next
     }
     case 'FILL_NEXT_ACCOUNT':
@@ -468,23 +507,52 @@ const handleUiMessage = async (message, sender) => {
       return { opened: true }
     case 'GET_STATE':
       return getSnapshot()
+    case 'EXTENSION_UI_CLOSED':
+      if (await getVaultMode() === 'standalone') {
+        const { extensionUiHandoff } = await chrome.storage.session.get('extensionUiHandoff')
+        if (extensionUiHandoff && extensionUiHandoff.url === sender?.url && Date.now() < extensionUiHandoff.expiresAt) {
+          await chrome.storage.session.remove('extensionUiHandoff')
+          return { handedOff: true }
+        }
+        if (extensionUiHandoff) await chrome.storage.session.remove('extensionUiHandoff')
+        return standalone.lockOnImmediate()
+      }
+      return { unlocked: false }
+    case 'PREPARE_SURFACE_HANDOFF':
+      await registerSurfaceHandoff(sender?.url)
+      return { prepared: true }
+    case 'CANCEL_SURFACE_HANDOFF':
+      await clearSurfaceHandoff(sender?.url)
+      return { cancelled: true }
     case 'CONNECT_WEBDAV':
+      {
+        const preferences = await getPreferences()
+        await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
+      }
       await standalone.connect(message.payload || {})
       return getSnapshot()
     case 'USE_VAULT_MODE':
       await callBridge('session.lock').catch(() => {})
-      standalone.lock()
+      await standalone.lock()
       await chrome.storage.local.set({ vaultMode: message.payload?.mode === 'standalone' ? 'standalone' : 'utools' })
+      {
+        const preferences = await getPreferences()
+        await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
+      }
       return getSnapshot()
     case 'PAIR':
       await registerPairing(message.payload && message.payload.code)
       return getSnapshot()
     case 'UNPAIR':
-      if (await getVaultMode() === 'standalone') { standalone.lock(); return getSnapshot() }
+      if (await getVaultMode() === 'standalone') { await standalone.lock(); return getSnapshot() }
       try { await callBridge('pair.revoke') } catch (error) {}
       await clearStoredPairing()
       return getSnapshot()
     case 'UNLOCK': {
+      if (await getVaultMode() === 'standalone') {
+        const preferences = await getPreferences()
+        await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
+      }
       await callBridge('session.unlock', { password: String(message.payload && message.payload.password || '') })
       const snapshot = await getSnapshot()
       if (snapshot.tab && /^https?:\/\//i.test(snapshot.tab.url)) {
@@ -512,14 +580,37 @@ const handleUiMessage = async (message, sender) => {
       await chrome.sidePanel.open({ windowId: tab.windowId })
       return { opened: true }
     }
+    case 'OPEN_VAULT_WINDOW': {
+      const url = chrome.runtime.getURL('sidepanel.html')
+      const windows = await chrome.windows.getAll({ populate: true })
+      const existing = windows.find(browserWindow => browserWindow.type === 'popup' &&
+        browserWindow.tabs?.some(tab => String(tab.url || '').startsWith(url)))
+      const opened = existing
+        ? await chrome.windows.update(existing.id, { focused: true })
+        : await chrome.windows.create({
+          url,
+          type: 'popup',
+          focused: true,
+          width: safeWindowDimension(message.payload?.width, 1120, 760, 1320),
+          height: safeWindowDimension(message.payload?.height, 840, 620, 1000)
+        })
+      if (!opened) throw new Error('独立窗口打开失败，请重试')
+      await registerSurfaceHandoff(sender?.url || chrome.runtime.getURL('popup.html'))
+      return { opened: true, reused: Boolean(existing), windowId: opened.id }
+    }
     default:
       throw new Error('未知扩展消息')
   }
 }
 
 const handleContentMessage = async (message, sender) => {
+  await startupRecovery
   if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !Number.isInteger(sender.frameId)) throw new Error('不允许的网页消息来源')
   if (!/^https?:\/\//i.test(String(sender.url || sender.tab.url || ''))) throw new Error('不支持的网页来源')
+  if (message.type === 'OPEN_INLINE_VAULT') {
+    await currentContentTab(sender, message.payload?.pageUrl, false)
+    return openVault()
+  }
   if (message.type === 'LOGIN_USERNAME') {
     const preferences = await getPreferences()
     if (sender.tab.incognito || isExcludedSite(preferences, sender.url)) return { ignored: true }
@@ -689,6 +780,7 @@ const configureContextMenus = () => {
 
 const performBrowserAction = async (action, context) => {
   try {
+    await startupRecovery
     const result = await runBrowserAction(action, context)
     const tab = await activeTab()
     const text = result.generated ? '已填入新生成的密码，提交登录后可确认保存。' : result.filled ? `已填充匹配账号 ${result.index}/${result.total}，再次使用可切换账号。` : result.locked ? '密码库已锁定。' : ''
@@ -702,4 +794,8 @@ const performBrowserAction = async (action, context) => {
 chrome.commands.onCommand.addListener(command => performBrowserAction(command))
 chrome.contextMenus.onClicked.addListener(info => performBrowserAction(String(info.menuItemId), { frameId: info.frameId, frameUrl: info.frameUrl || info.pageUrl }))
 chrome.runtime.onInstalled.addListener(() => configureContextMenus().catch(() => {}))
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({})
+  await Promise.allSettled(tabs.filter(tab => /^https?:\/\//i.test(tab.url || '')).map(tab => chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content-script.js'] })))
+})
 configureContextMenus().catch(() => {})

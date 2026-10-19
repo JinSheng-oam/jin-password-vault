@@ -233,3 +233,35 @@ test('preferences and generators validate character classes, URL origins, and ma
   assert.equal(matchesDetection(account, 'http://login.example.com/', 'origin'), false)
   assert.equal(matchesDetection(account, 'https://login.example.com/different', 'exact'), false)
 })
+
+test('inline choice opens on focus and explains missing matches without hiding the entry', () => {
+  const { createInlinePicker } = loadSourceModule('edge-extension/src/inline-picker.js')
+  withDom('<input id="login">', document => {
+    const previousWindow = global.window
+    const previousAbort = global.AbortController
+    global.window = document.defaultView
+    global.AbortController = document.defaultView.AbortController
+    const attach = document.defaultView.Element.prototype.attachShadow
+    let shadow
+    document.defaultView.Element.prototype.attachShadow = function (options) { shadow = attach.call(this, options); return shadow }
+    document.elementFromPoint = () => document.body
+    const field = document.querySelector('input')
+    field.getBoundingClientRect = () => ({ left: 8, right: 248, top: 80, bottom: 112, width: 240, height: 32 })
+    let selected = 0
+    const picker = createInlinePicker(() => { selected++ })
+    try {
+      picker.show([{ id: 'fixture', title: '虚构账号', username: 'fixture@example.invalid' }], field, 'form', { state: 'ready' }, true)
+      assert.equal(shadow.querySelector('.menu').hidden, false)
+      assert.equal(document.querySelector('[data-utpm-inline]').style.getPropertyPriority('left'), 'important')
+      shadow.querySelector('.item').click()
+      assert.equal(selected, 0, '网页合成点击不得触发账号填充')
+      picker.show([], field, 'form', { state: 'no-match', message: '请核对登录地址', origin: 'https://login.example.com' }, true)
+      assert.ok(document.querySelector('[data-utpm-inline]'), '零匹配也应保留可解释的入口')
+      assert.match(shadow.querySelector('.empty').textContent, /核对登录地址/)
+    } finally {
+      picker.hide()
+      global.window = previousWindow
+      global.AbortController = previousAbort
+    }
+  })
+})

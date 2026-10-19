@@ -1,4 +1,5 @@
 import React from 'react'
+import AIVaultDialog from './AIVaultDialog'
 import { Alert, AutoComplete, Button, Checkbox, Divider, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd'
 import { CopyOutlined, DeleteOutlined, DownloadOutlined, FileSearchOutlined, ReloadOutlined, RobotOutlined, UploadOutlined } from '@ant-design/icons'
 
@@ -26,8 +27,12 @@ const findDuplicateAccount = (account, existingAccounts) => {
 
 export default class AIImportDialog extends React.Component {
   modelCacheKey = 'aiImport.modelsCache'
+  modelRequest = null
 
   state = {
+    workspaceMode: 'import',
+    managerVisited: false,
+    managerBusy: false,
     apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
     baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
     apiMode: window.localStorage.getItem('aiImport.apiMode') || 'responses',
@@ -57,15 +62,20 @@ export default class AIImportDialog extends React.Component {
 
   componentDidUpdate (prevProps) {
     if (!prevProps.open && this.props.open) {
+      this.cancelModelRefresh()
       const apiMode = window.localStorage.getItem('aiImport.apiMode') || 'responses'
       const cachedModels = this.readCachedModels(apiMode)
       const savedApiKey = window.localStorage.getItem('aiImport.apiKey') || ''
       this.setState({
+        workspaceMode: 'import',
+        managerVisited: false,
+        managerBusy: false,
         apiKey: savedApiKey,
         baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
         apiMode,
         model: window.localStorage.getItem('aiImport.model') || 'gpt-5',
         doing: false,
+        modelListLoading: false,
         errorMessage: '',
         modelOptions: cachedModels.models,
         modelListLoadedAt: cachedModels.updatedAt,
@@ -77,11 +87,11 @@ export default class AIImportDialog extends React.Component {
       })
     }
     if (prevProps.open && !this.props.open) {
-      if (this.autoLoadTimer) {
-        clearTimeout(this.autoLoadTimer)
-        this.autoLoadTimer = null
-      }
+      this.cancelModelRefresh()
       this.setState({
+        modelListLoading: false,
+        managerVisited: false,
+        managerBusy: false,
         apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
         sourceText: '',
         fileName: '',
@@ -96,11 +106,32 @@ export default class AIImportDialog extends React.Component {
   }
 
   componentWillUnmount () {
+    this.cancelModelRefresh()
+  }
+
+  cancelModelRefresh = () => {
     if (this.autoLoadTimer) {
       clearTimeout(this.autoLoadTimer)
       this.autoLoadTimer = null
     }
+    const pending = this.modelRequest
+    this.modelRequest = null
+    pending?.cancel()
   }
+
+  handleWorkspaceModeChange = (workspaceMode) => {
+    if (this.state.doing || this.state.managerBusy) return
+    this.setState({ workspaceMode, ...(workspaceMode === 'manage' ? { managerVisited: true } : {}) })
+  }
+
+  handleManagerBusyChange = (managerBusy) => this.setState({ managerBusy })
+
+  renderManagerFrame = ({ content, footer }) => (
+    <div className='ai-workspace-manager'>
+      {content}
+      <div className='ant-modal-footer'>{footer}</div>
+    </div>
+  )
 
   readCachedModels = (source = this.state.apiMode) => {
     const raw = window.localStorage.getItem(this.modelCacheKey)
@@ -141,21 +172,24 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleApiKeyChange = (e) => {
+    this.cancelModelRefresh()
     const apiKey = e.target.value
-    this.setState({ apiKey, errorMessage: '' })
+    this.setState({ apiKey, modelListLoading: false, errorMessage: '' })
     if (this.props.open) this.scheduleAutoLoadModels(apiKey)
   }
 
   handleBaseUrlChange = (e) => {
+    this.cancelModelRefresh()
     const baseUrl = e.target.value
     window.localStorage.setItem('aiImport.baseUrl', baseUrl)
-    this.setState({ baseUrl, errorMessage: '', autoLoadedModels: false, privacyAccepted: false })
+    this.setState({ baseUrl, modelListLoading: false, errorMessage: '', autoLoadedModels: false, privacyAccepted: false })
   }
 
   handleApiModeChange = (value) => {
+    this.cancelModelRefresh()
     window.localStorage.setItem('aiImport.apiMode', value)
     const cache = this.readCachedModels(value)
-    this.setState({ apiMode: value, modelOptions: cache.models, modelListLoadedAt: cache.updatedAt, autoLoadedModels: cache.models.length > 0, errorMessage: '' }, () => {
+    this.setState({ apiMode: value, modelListLoading: false, modelOptions: cache.models, modelListLoadedAt: cache.updatedAt, autoLoadedModels: cache.models.length > 0, errorMessage: '' }, () => {
       if (this.props.open && !cache.models.length) this.scheduleAutoLoadModels(this.state.apiKey)
     })
   }
@@ -167,6 +201,7 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleFetchModels = async (silent = false) => {
+    if (this.modelRequest) return
     const { apiKey, baseUrl, apiMode } = this.state
     const isCli = apiMode?.startsWith('cli_')
     if (!apiKey && !isCli) {
@@ -175,12 +210,19 @@ export default class AIImportDialog extends React.Component {
     }
     this.setState({ modelListLoading: true })
     if (!silent) this.setState({ errorMessage: '' })
+    const request = {}
+    let timer
+    const deadline = new Promise((resolve, reject) => {
+      request.cancel = () => reject(new Error('模型刷新已取消'))
+      timer = setTimeout(() => reject(new Error('获取模型列表超时，请检查 CLI 或接口配置后重试')), 25000)
+    })
+    this.modelRequest = request
     let loaded = false
     try {
       if (isCli) {
         const cliType = apiMode === 'cli_agy' ? 'agy' : 'codex'
-        const res = await window.services.checkLocalCli({ cliType })
-        if (this.state.apiMode !== apiMode) return
+        const res = await Promise.race([window.services.checkLocalCli({ cliType }), deadline])
+        if (this.modelRequest !== request) return
         if (res.ok && Array.isArray(res.models)) {
           this.writeCachedModels(res.models)
           loaded = true
@@ -190,11 +232,11 @@ export default class AIImportDialog extends React.Component {
             this.setState({ model })
           }
         } else {
-          if (!silent) this.setState({ errorMessage: res.error || '获取本地 CLI 模型列表失败' })
+          this.setState({ errorMessage: res.error || '获取本地 CLI 模型列表失败' })
         }
       } else {
-        const models = await window.services.listOpenAIModels({ apiKey, baseUrl })
-        if (this.state.apiMode !== apiMode) return
+        const models = await Promise.race([window.services.listOpenAIModels({ apiKey, baseUrl }), deadline])
+        if (this.modelRequest !== request) return
         this.writeCachedModels(models)
         loaded = true
         if (!this.state.model && models.length > 0) {
@@ -203,11 +245,15 @@ export default class AIImportDialog extends React.Component {
         }
       }
     } catch (error) {
-      if (!silent) {
+      if (this.modelRequest === request) {
         this.setState({ errorMessage: error.message || '获取模型列表失败' })
       }
     } finally {
-      this.setState({ modelListLoading: false, autoLoadedModels: loaded })
+      clearTimeout(timer)
+      if (this.modelRequest === request) {
+        this.modelRequest = null
+        this.setState({ modelListLoading: false, autoLoadedModels: loaded })
+      }
     }
   }
 
@@ -579,15 +625,21 @@ export default class AIImportDialog extends React.Component {
     const { open, onClose } = this.props
     const { apiKey, baseUrl, apiMode, model, modelOptions, modelListLoading, analyzeMode, sourceType, sourceText, fileName, browserPasswordCount, doing, errorMessage, result, accountDecisions, externalPromptOpen, externalPromptText, externalResultText, privacyAccepted } = this.state
     const pendingImportCount = result ? accountDecisions.filter(item => item.selected).length : 0
+    const managing = this.state.workspaceMode === 'manage'
     return (
       <Modal
         open={open}
         onCancel={doing ? undefined : onClose}
-        title='AI 智能导入'
-        width={760}
+        title={<div className='ai-workspace-title'>
+          <span><RobotOutlined /> AI 智能导入</span>
+          <Segmented size='small' aria-label='AI 功能' value={this.state.workspaceMode} disabled={doing || this.state.managerBusy} onChange={this.handleWorkspaceModeChange} options={[
+            { label: '导入账号', value: 'import' }, { label: '管理密码库', value: 'manage' }
+          ]} />
+        </div>}
+        width='calc(100vw - 24px)'
         centered
-        className='ai-import-modal'
-        footer={[
+        className='ai-import-modal ai-vault-modal ai-workspace-modal'
+        footer={managing ? null : [
           <Button key='close' onClick={onClose} disabled={doing}>关闭</Button>,
           analyzeMode === 'builtin' && <Button key='analyze' type='primary' icon={doing ? <Spin size='small' /> : <RobotOutlined />} onClick={this.handleAnalyze} disabled={doing}>
             {doing ? '分析中' : '开始分析'}
@@ -597,6 +649,7 @@ export default class AIImportDialog extends React.Component {
           </Button>
         ]}
       >
+        <div className='ai-workspace-pane ai-workspace-import' hidden={managing}>
         <div className='ai-import-dialog'>
           <Alert message='AI 会先生成分组和密码记录草案，确认后才写入本地数据库。' type='info' showIcon className='ai-import-alert' />
           <div className='ai-import-section ai-import-source-section'>
@@ -679,6 +732,7 @@ export default class AIImportDialog extends React.Component {
                   />
                   <div className='ai-import-model-box'>
                     <AutoComplete
+                      aria-label='AI 模型'
                       value={model}
                       onChange={this.handleModelChange}
                       options={modelOptions.map(item => ({ value: item }))}
@@ -737,6 +791,23 @@ export default class AIImportDialog extends React.Component {
             <Input.TextArea rows={14} value={externalPromptText} readOnly />
           </Modal>
         </div>
+        </div>
+        {open && this.state.managerVisited && (
+          <div className='ai-workspace-pane' hidden={!managing}>
+            <AIVaultDialog
+              aiSettings={{ apiKey, baseUrl, apiMode, model }}
+              groupId={this.props.groupId}
+              accountIds={this.props.accountIds}
+              groups={this.props.groups}
+              onApplied={this.props.onApplied}
+              onRecoveryRequired={this.props.onRecoveryRequired}
+              onClose={onClose}
+              onOpenSettings={this.props.onOpenSettings}
+              onBusyChange={this.handleManagerBusyChange}
+              renderFrame={this.renderManagerFrame}
+            />
+          </div>
+        )}
       </Modal>
     )
   }

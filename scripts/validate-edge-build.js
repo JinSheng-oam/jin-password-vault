@@ -9,7 +9,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(dist, 'manifest.json'), 'u
 assert.equal(manifest.manifest_version, 3, 'Edge 扩展必须使用 Manifest V3')
 assert.equal(manifest.background.service_worker, 'service-worker.js', '缺少 MV3 service worker')
 assert.equal(manifest.side_panel.default_path, 'sidepanel.html', '缺少 Edge 侧边栏入口')
-assert.deepEqual(manifest.permissions.sort(), ['alarms', 'clipboardWrite', 'contextMenus', 'sidePanel', 'storage', 'tabs'].sort(), '扩展权限与计划不一致')
+assert.deepEqual(manifest.permissions.sort(), ['alarms', 'clipboardWrite', 'contextMenus', 'idle', 'scripting', 'sidePanel', 'storage', 'tabs'].sort(), '扩展权限与计划不一致')
 assert.equal(manifest.commands['fill-login'].suggested_key.default, 'Ctrl+Shift+L', '缺少快捷填充入口')
 assert.deepEqual(manifest.host_permissions.sort(), ['http://*/*', 'http://127.0.0.1/*', 'https://*/*'].sort(), '扩展站点权限与计划不一致')
 assert.equal(manifest.content_scripts[0].all_frames, true, '内容脚本必须覆盖登录 iframe')

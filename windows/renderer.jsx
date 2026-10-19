@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { render } from 'react-dom'
-import { Alert, Button, Checkbox, Dropdown, Empty, Input, Modal, Radio, Select, Spin, Switch, Tag, Tooltip, message } from 'antd'
+import { Alert, Button, Checkbox, Dropdown, Empty, Input, InputNumber, Modal, Radio, Select, Spin, Switch, Tag, Tooltip, message } from 'antd'
+const AUTO_LOCK_MINUTES = [1, 5, 10, 15, 30, 60, 240, 480, 720, 1440]
 import {
   AppstoreOutlined,
   ArrowUpOutlined,
@@ -580,7 +581,10 @@ function AccountEditor({ value, groups, allVaultTags = [], onClose, onSaved }) {
 }
 
 function Settings({ snapshot, onClose, refresh }) {
-  const [preferences, setPreferences] = useState({ shortcut: 'Ctrl+Shift+Space', startAtLogin: false, secureStorage: true })
+  const [preferences, setPreferences] = useState({ shortcut: 'Ctrl+Shift+Space', startAtLogin: false, secureStorage: true, autoLockMode: 'time', autoLockMinutes: 5, autoLockAction: 'lock' })
+  const [autoLockMode, setAutoLockMode] = useState('time')
+  const [autoLockMinutes, setAutoLockMinutes] = useState(5)
+  const [autoLockAction, setAutoLockAction] = useState('lock')
   const [aiSettings, setAiSettings] = useState({ baseUrl: 'https://api.openai.com/v1', apiMode: 'responses', model: 'gpt-5', configured: false, keyConfigured: false, secureStorage: true })
   const [aiKeyDraft, setAiKeyDraft] = useState('')
   const [aiModels, setAiModels] = useState([])
@@ -598,7 +602,14 @@ function Settings({ snapshot, onClose, refresh }) {
   const [shortcut, setShortcut] = useState('Ctrl+Shift+Space')
 
   useEffect(() => {
-    desk.getPreferences().then(value => { setPreferences(value); setShortcut(value.shortcut); setUrl(snapshot.syncUrl || '') }).catch(() => {})
+    desk.getPreferences().then(value => {
+      setPreferences(value)
+      setShortcut(value.shortcut)
+      if (value.autoLockMode) setAutoLockMode(value.autoLockMode)
+      if (value.autoLockMinutes) setAutoLockMinutes(Number(value.autoLockMinutes) || 5)
+      if (value.autoLockAction) setAutoLockAction(value.autoLockAction)
+      setUrl(snapshot.syncUrl || '')
+    }).catch(() => {})
     desk.call('sync.status').then(status => { setSyncStatus(status); setUrl(status.url || ''); setUsername(status.username || '') }).catch(() => {})
     desk.ai.getSettings().then(setAiSettings).catch(() => {})
   }, [snapshot.syncUrl])
@@ -606,6 +617,11 @@ function Settings({ snapshot, onClose, refresh }) {
     setBusy(true); setError(''); setNotice('')
     try { await action() } catch (failure) { setError(failure.message || '设置未能保存') } finally { setBusy(false) }
   }
+  const saveAutoLock = () => run(async () => {
+    const next = await desk.setAutoLock({ mode: autoLockMode, minutes: autoLockMinutes, action: autoLockAction })
+    setPreferences(current => ({ ...current, ...next }))
+    setNotice('会话锁定设置已保存')
+  })
   const saveWebdav = () => run(async () => {
     const method = syncStatus && syncStatus.enabled ? 'sync.configure' : 'sync.enable'
     const next = await desk.call(method, { url, username, password, allowHttp })
@@ -711,6 +727,82 @@ function Settings({ snapshot, onClose, refresh }) {
           {syncStatus?.enabled && <><Button loading={busy} onClick={() => run(async () => { setSyncStatus(await desk.call('sync.run')); await refresh(); setNotice('同步完成') })}>立即同步</Button><Button loading={busy} onClick={disconnect}>暂停同步</Button></>}
         </div>
         {!preferences.secureStorage && <Alert className='settings-alert' type='info' showIcon message='Windows 安全存储不可用，WebDAV 密码仅保留在当前会话；下次启动需重新输入。' />}
+      </section>
+      <section className='settings-section'><h3><LockOutlined /> 会话安全与超时锁定</h3>
+        <p className='settings-help'>设置无操作或离开电脑时的自动保护策略，防止他人查看密码库。</p>
+        <label>锁定方式</label>
+        <Select
+          value={autoLockMode}
+          onChange={value => setAutoLockMode(value)}
+          options={[
+            { value: 'time', label: '经过一段时间（无操作自动锁定）' },
+            { value: 'immediately', label: '立即锁定（窗口最小化或关闭至托盘时）' },
+            { value: 'system-lock', label: '系统锁定时（Windows 锁屏时锁定）' },
+            { value: 'never', label: '从不（仅退出应用或手动锁定时）' }
+          ]}
+        />
+        {autoLockMode === 'time' && <>
+          <label style={{ marginTop: 10 }}>无操作时长</label>
+          <Select
+            value={AUTO_LOCK_MINUTES.includes(autoLockMinutes) ? autoLockMinutes : 'custom'}
+            onChange={value => setAutoLockMinutes(value === 'custom' ? (AUTO_LOCK_MINUTES.includes(autoLockMinutes) ? 30 : autoLockMinutes) : value)}
+            options={[
+              ...AUTO_LOCK_MINUTES.map(minutes => ({ value: minutes, label: minutes < 60 ? `${minutes} 分钟` : `${minutes / 60} 小时` })),
+              { value: 'custom', label: '自定义' }
+            ]}
+          />
+          {!AUTO_LOCK_MINUTES.includes(autoLockMinutes) && <div className='settings-lock-custom'>
+            <InputNumber
+              aria-label='自定义小时'
+              min={0}
+              max={24}
+              step={1}
+              precision={0}
+              value={Math.floor(autoLockMinutes / 60)}
+              onChange={val => {
+                const h = Math.max(0, Math.min(24, Number(val) || 0))
+                const m = autoLockMinutes % 60
+                setAutoLockMinutes(Math.max(1, Math.min(1440, h * 60 + m)))
+              }}
+            />
+            <span>小时</span>
+            <InputNumber
+              aria-label='自定义分钟'
+              min={0}
+              max={59}
+              step={1}
+              precision={0}
+              value={autoLockMinutes % 60}
+              onChange={val => {
+                const h = Math.floor(autoLockMinutes / 60)
+                const m = Math.max(0, Math.min(59, Number(val) || 0))
+                setAutoLockMinutes(Math.max(1, Math.min(1440, h * 60 + m)))
+              }}
+            />
+            <span>分钟</span>
+          </div>}
+          <p className='settings-help' style={{ marginTop: 6 }}>可设 1 分钟至 24 小时；计时从最后一次密码库操作开始。</p>
+        </>}
+        {autoLockMode === 'immediately' && <p className='settings-help' style={{ marginTop: 6 }}>窗口最小化或关闭至系统托盘时立即锁定密码库。</p>}
+        {autoLockMode === 'system-lock' && <p className='settings-help' style={{ marginTop: 6 }}>检测到 Windows 系统锁屏或屏幕保护启动时执行所选操作。</p>}
+        {autoLockMode === 'never' && <p className='settings-help' style={{ marginTop: 6 }}>不按空闲时间或窗口隐藏自动锁定；完全退出应用仍会清除内存会话。</p>}
+
+        <label style={{ marginTop: 10 }}>超时操作</label>
+        <Select
+          value={autoLockAction}
+          onChange={value => setAutoLockAction(value)}
+          options={[
+            { value: 'lock', label: '锁定（保留本地密码库，重新输入主密码解锁）' },
+            { value: 'logout', label: '登出（清除本地密码库和临时会话）' }
+          ]}
+        />
+        {autoLockAction === 'lock'
+          ? <p className='settings-help' style={{ marginTop: 6 }}>锁定后输入主密码即可快速解锁。</p>
+          : <Alert className='settings-alert' type='warning' showIcon message='超时触发登出会清除本机已解密会话与本地密码库缓存；之后需要重新初始化或连接 WebDAV。' />}
+
+        <div className='settings-actions'>
+          <Button type='primary' loading={busy} onClick={saveAutoLock}>保存锁定设置</Button>
+        </div>
       </section>
       <section className='settings-section'><h3><SafetyCertificateOutlined /> Windows 快捷设置</h3>
         <div className='setting-row'><div><b>开机启动</b><p>登录 Windows 时自动运行墨匣密码管理器。</p></div><Switch checked={preferences.startAtLogin} loading={busy} onChange={updateStartup} /></div>

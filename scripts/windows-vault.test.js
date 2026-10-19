@@ -115,3 +115,38 @@ test('uTools migration verifies the old master password and decrypts current GCM
   assert.equal(docs[1].passwordHistory[0].value, '历史密码')
   await assert.rejects(decodeUtoolsBackup(backup, 'fixture-wrong-password'), /开门密码错误/)
 })
+
+test('Windows vault enforces session timeout policy, immediate lock, system lock and onLock callback', async t => {
+  const storage = memoryStore()
+  const sessions = memoryStore()
+  let lockCallCount = 0
+  const vault = createStandaloneVault(storage, sessions, fetch, null, () => {
+    lockCallCount++
+  })
+  t.after(() => vault.lock())
+
+  vault.setAutoLockPolicy('time', 10, 'lock')
+  await vault.createLocal('fixture-master-password')
+  assert.equal((await vault.call('session.status')).unlocked, true)
+  assert.ok((await vault.call('session.status')).expiresAt > Date.now())
+
+  await vault.lockOnImmediate()
+  assert.equal((await vault.call('session.status')).unlocked, true)
+
+  await vault.lockOnSystemLock()
+  assert.equal((await vault.call('session.status')).unlocked, true)
+
+  vault.setAutoLockPolicy('system-lock', 5, 'lock')
+  await vault.lockOnSystemLock()
+  assert.equal((await vault.call('session.status')).unlocked, false)
+  assert.ok(lockCallCount >= 1)
+
+  await vault.call('session.unlock', { password: 'fixture-master-password' })
+  assert.equal((await vault.call('session.status')).unlocked, true)
+
+  vault.setAutoLockPolicy('immediately', 5, 'lock')
+  await vault.lockOnImmediate()
+  assert.equal((await vault.call('session.status')).unlocked, false)
+  assert.ok(lockCallCount >= 2)
+})
+

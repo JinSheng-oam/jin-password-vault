@@ -40,6 +40,7 @@ module.exports = [
       { from: 'windows/preload.cjs', to: 'preload.cjs' },
       { from: 'windows/icon.ico', to: 'icon.ico' },
       { from: 'windows/assets/brand-mark.png', to: 'brand-mark.png' },
+      { from: 'windows/assets/tray-icon.png', to: 'tray-icon.png' },
       { from: 'public/logo.png', to: 'logo.png' }
     ] })],
     performance: { hints: false },

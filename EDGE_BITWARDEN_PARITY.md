@@ -1,6 +1,6 @@
 # Bitwarden 浏览器扩展功能对照
 
-核对日期：2026-10-15。参考 Bitwarden `clients/apps/browser`，最近涉及该目录的提交：`d4e43318cbdebb51f444cbc0ff2d39752233ebcd`。本表按用户能力对照，当前实现沿用本项目的 Edge MV3、uTools 桥接和独立 WebDAV 架构。
+核对日期：2026-10-16。参考 Bitwarden `clients/apps/browser`，最近涉及该目录的提交：`d4e43318cbdebb51f444cbc0ff2d39752233ebcd`。本表按用户能力对照，当前实现沿用本项目的 Edge MV3、uTools 桥接和独立 WebDAV 架构。
 
 ## 已核对的官方资料
 
@@ -11,6 +11,7 @@
 - [自动填充使用说明](https://bitwarden.com/help/auto-fill-browser/)
 - [地址匹配](https://bitwarden.com/help/uri-match-detection/)
 - [快捷键](https://bitwarden.com/help/keyboard-shortcuts/)
+- [会话超时与超时操作](https://bitwarden.com/help/vault-timeout/)
 
 ## 当前能力与缺口
 
@@ -34,6 +35,7 @@
 | 快捷键打开扩展 | 本次 | `Ctrl+Shift+Y` |
 | 快捷键生成密码 | 本次 | `Ctrl+Shift+9`，在目标网页生成并填入密码 |
 | 快捷键锁定 | 本次 | 声明锁定命令，默认不占用快捷键，可自行设置 |
+| 会话超时与操作 | 本次增强 | 支持立即、经过时间、自定义时长、系统锁定、浏览器重启、从不，以及锁定 / 登出；MV3 后台回收仍会提前终止内存会话，“从不”不保证跨后台回收持续解锁 |
 | 右键菜单 | 本次 | 填充、生成新密码、打开密码库、锁定；可关闭 |
 | 匹配账号数量徽标 | 本次 | 显示匹配数；待保存提醒优先 |
 | URI 匹配设置 | 部分 / 本次 | 全局主域名、主机、同源、完整 URL；缺逐条 URI、多 URI、前缀、正则和逐条 Never 规则 |

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { Alert, Button, Modal, Select, Switch, Input } from 'antd'
-import { DEFAULT_PREFERENCES, normalizePreferences } from './preferences'
+import { Alert, Button, InputNumber, Modal, Select, Switch, Input } from 'antd'
+import { AUTO_LOCK_MINUTES, DEFAULT_PREFERENCES, normalizePreferences } from './preferences'
 import { sendUiMessage } from './ui-api'
 
 export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
@@ -26,6 +26,9 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
     } catch (failure) { setError(failure.message || '设置保存失败，请重试') } finally { setBusy(false) }
   }
   const currentOrigin = (() => { try { const url = new URL(snapshot.tab?.url); return /^https?:$/.test(url.protocol) ? url.origin : '' } catch (_) { return '' } })()
+  const lockMinutes = Number(draft.autoLockMinutes) || DEFAULT_PREFERENCES.autoLockMinutes
+  const lockHours = Math.floor(lockMinutes / 60)
+  const lockRemainder = lockMinutes % 60
   return (
     <Modal open centered className='autofill-settings-modal' title='自动填充设置' width={480} okText='保存设置' cancelText='取消' confirmLoading={busy} onOk={save} onCancel={busy ? undefined : onClose}>
       {error && <Alert type='error' showIcon message={error} />}
@@ -42,6 +45,44 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
             <Switch id={'setting-' + field} aria-label={label} checked={draft[field]} disabled={busy} onChange={value => change(field, value)} />
           </div>
         ))}
+        {snapshot.vaultMode === 'standalone'
+          ? <>
+            <label className='modal-field-label' htmlFor='standalone-auto-lock-mode'>会话超时</label>
+            <Select id='standalone-auto-lock-mode' aria-label='会话超时' value={draft.autoLockMode} disabled={busy} onChange={value => change('autoLockMode', value)} options={[
+              { value: 'immediately', label: '立即（关闭扩展弹窗或侧栏时锁定）' },
+              { value: 'time', label: '经过一段时间' },
+              { value: 'system-lock', label: '系统锁定时' },
+              { value: 'browser-restart', label: '浏览器重启时' },
+              { value: 'never', label: '从不（本次浏览器会话）' }
+            ]} />
+            {draft.autoLockMode === 'time' && <>
+              <label className='modal-field-label' htmlFor='standalone-auto-lock-duration'>无操作时长</label>
+              <Select id='standalone-auto-lock-duration' aria-label='无操作时长' value={AUTO_LOCK_MINUTES.includes(lockMinutes) ? lockMinutes : 'custom'} disabled={busy} onChange={value => change('autoLockMinutes', value === 'custom' ? (AUTO_LOCK_MINUTES.includes(lockMinutes) ? 37 : lockMinutes) : value)} options={[
+                ...AUTO_LOCK_MINUTES.map(minutes => ({ value: minutes, label: minutes < 60 ? `${minutes} 分钟` : `${minutes / 60} 小时` })),
+                { value: 'custom', label: '自定义' }
+              ]} />
+              {!AUTO_LOCK_MINUTES.includes(lockMinutes) && <div className='autofill-lock-custom'>
+                <InputNumber aria-label='自定义小时' min={0} max={24} step={1} precision={0} value={lockHours} disabled={busy} onChange={value => change('autoLockMinutes', Math.min(1440, Math.max(0, Math.min(24, Number(value) || 0)) * 60 + lockRemainder))} />
+                <span>小时</span>
+                <InputNumber aria-label='自定义分钟' min={0} max={59} step={1} precision={0} value={lockRemainder} disabled={busy} onChange={value => change('autoLockMinutes', Math.min(1440, lockHours * 60 + Math.max(0, Math.min(59, Number(value) || 0))))} />
+                <span>分钟</span>
+              </div>}
+              <p className='autofill-setting-hint'>可设 1 分钟至 24 小时；计时从最后一次密码库操作开始。</p>
+            </>}
+            {draft.autoLockMode === 'immediately' && <p className='autofill-setting-hint'>扩展弹窗或侧栏关闭后立即锁定密码库。</p>}
+            {draft.autoLockMode === 'system-lock' && <p className='autofill-setting-hint'>检测到系统锁屏或屏幕保护程序启动时执行所选操作。</p>}
+            {draft.autoLockMode === 'browser-restart' && <p className='autofill-setting-hint'>浏览器重启或重新加载扩展时执行所选操作；后台暂时回收不会结束当前浏览器会话。</p>}
+            {draft.autoLockMode === 'never' && <p className='autofill-setting-hint'>本次浏览器会话内不按空闲时间触发；浏览器重启或重新加载扩展仍会结束会话。</p>}
+            <label className='modal-field-label' htmlFor='standalone-auto-lock-action'>超时操作</label>
+            <Select id='standalone-auto-lock-action' aria-label='超时操作' value={draft.autoLockAction} disabled={busy} onChange={value => change('autoLockAction', value)} options={[
+              { value: 'lock', label: '锁定（保留本地密码库）' },
+              { value: 'logout', label: '登出（清除本地密码库）' }
+            ]} />
+            {draft.autoLockAction === 'lock'
+              ? <p className='autofill-setting-hint'>锁定后可离线输入主密码解锁；uTools 配套模式的会话仍由 uTools 管理。</p>
+              : <Alert type='warning' showIcon message='超时，或浏览器重启/重新加载扩展结束会话时，登出会清除本机加密密码库和未同步数据；之后需要重新连接 WebDAV。' />}
+          </>
+          : <Alert type='info' showIcon message='当前使用 uTools 密码库，会话超时由 uTools 设置管理。' />}
         <label className='modal-field-label' htmlFor='autofill-match-mode'>网站匹配方式</label>
         <Select id='autofill-match-mode' aria-label='网站匹配方式' value={draft.matchDetection} onChange={value => change('matchDetection', value)} options={[
           { value: 'domain', label: '主域名：相关子域名也显示在扩展列表' },

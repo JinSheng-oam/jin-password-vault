@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   copyText: text => ipcRenderer.invoke('desktop:copy', String(text || '')),
   copyAccountField: (accountId, field) => ipcRenderer.invoke('desktop:copy-account-field', String(accountId || ''), field),
   getPreferences: () => ipcRenderer.invoke('desktop:get-preferences'),
+  savePreferences: prefs => ipcRenderer.invoke('desktop:save-preferences', prefs || {}),
+  setAutoLock: policy => ipcRenderer.invoke('desktop:set-auto-lock', policy || {}),
   setStartup: enabled => ipcRenderer.invoke('desktop:set-startup', Boolean(enabled)),
   setShortcut: accelerator => ipcRenderer.invoke('desktop:set-shortcut', String(accelerator || '')),
   show: () => ipcRenderer.invoke('desktop:show'),

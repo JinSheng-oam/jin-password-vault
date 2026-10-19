@@ -33,7 +33,8 @@
     "test:sync": "node --test scripts/mobile-sync.test.js",
     "test:sync:ui": "node scripts/mobile-sync-ui.js",
     "test:windows": "node --test scripts/windows-vault.test.js",
-    "windows:build": "webpack --config webpack.windows.config.js --mode production",
+    "windows:icon": "node scripts/create-windows-icon.js",
+    "windows:build": "npm run windows:icon && webpack --config webpack.windows.config.js --mode production",
     "windows:dev": "node scripts/start-windows-dev.cjs",
     "windows:start": "npm run windows:build && electron .",
     "windows:package": "npm run windows:build && electron-builder --win nsis --x64"

@@ -138,8 +138,47 @@ async function main () {
       assert.ok(!(await page.evaluate(() => JSON.stringify(window.sentArgs))).includes('local-generated-password'))
       await page.getByRole('button', { name: '撤销最近一批' }).click()
       assert.equal(await page.evaluate(() => window.undoCount), 1)
+      await page.getByRole('button', { name: 'Close' }).click()
+      await page.evaluate(() => {
+        localStorage.setItem('aiImport.apiMode', 'responses')
+        localStorage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['test-model'] }))
+        window.workspaceCloseCount = 0
+        const analyze = window.services.aiVault.analyze
+        window.services.aiVault.analyze = args => new Promise(resolve => { window.releaseWorkspaceAi = async () => resolve(await analyze(args)) })
+        window.services.aiVault.close = () => { window.workspaceCloseCount++ }
+        window.mountAiWorkspace()
+      })
+      const source = page.getByPlaceholder('粘贴登录信息、服务器配置、账号资料、邮件内容、备忘等文本')
+      await source.fill('虚构账号导入草稿')
+      await page.screenshot({ path: path.join(out, 'workspace-import-' + viewport.width + 'x' + viewport.height + '.png'), animations: 'disabled' })
+      await page.getByText('管理密码库', { exact: true }).click()
+      assert.equal(await page.getByRole('dialog').count(), 1)
+      await page.getByRole('textbox', { name: '管理指令' }).fill('整理虚构账号说明')
+      await page.getByRole('button', { name: /发\s*送/ }).click()
+      await page.getByRole('status').filter({ hasText: '正在生成调整草案' }).waitFor()
+      assert.equal(await page.getByRole('radio', { name: '导入账号', exact: true }).isDisabled(), true)
+      await page.evaluate(() => window.releaseWorkspaceAi())
+      await page.getByText('已生成草案，请预览后确认。', { exact: true }).waitFor()
+      await page.getByRole('textbox', { name: '管理指令' }).fill('待发送的追问')
+      await page.getByText('导入账号', { exact: true }).click()
+      assert.equal(await source.inputValue(), '虚构账号导入草稿')
+      assert.equal(await page.getByRole('button', { name: '开始分析' }).isVisible(), true)
+      await page.getByRole('combobox', { name: 'AI 模型', exact: true }).fill('shared-test-model')
+      await page.getByText('管理密码库', { exact: true }).click()
+      assert.equal(await page.getByRole('textbox', { name: '管理指令' }).inputValue(), '待发送的追问')
+      assert.equal(await page.getByText('调整预览（2）', { exact: true }).isVisible(), true)
+      assert.equal(await page.locator('.ai-vault-model-tag').innerText(), 'shared-test-model')
+      assert.equal(await page.evaluate(() => window.workspaceCloseCount), 0)
+      const managerBox = await page.locator('.ai-workspace-manager').boundingBox()
+      assert.ok(managerBox.y >= 0 && managerBox.y + managerBox.height <= viewport.height + 1)
+      const footerBox = await page.getByRole('button', { name: /应用所选调整/ }).boundingBox()
+      const composeBox = await page.locator('.ai-vault-compose-box').boundingBox()
+      assert.ok(composeBox.y + composeBox.height <= footerBox.y + 1)
+      await page.screenshot({ path: path.join(out, 'workspace-' + viewport.width + 'x' + viewport.height + '.png'), animations: 'disabled' })
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+      assert.equal(await page.evaluate(() => window.workspaceCloseCount), 1)
+      console.log('PASS unified AI import/management preserves drafts and gates pending work ' + viewport.width + 'x' + viewport.height)
       if (viewport.width === 800) {
-        await page.getByRole('button', { name: 'Close' }).click()
         await page.evaluate(() => {
           const values = [
             { _id: 'group/work', name: '工作', parentId: '' },
@@ -157,6 +196,7 @@ async function main () {
           window.mountHome()
         })
         await page.getByRole('textbox', { name: '搜索账号或分组' }).waitFor()
+        assert.equal(await page.getByRole('button', { name: 'AI 管理', exact: true }).count(), 1)
         await page.waitForFunction(() => window.homeRef.state.selectedGroupId === 'group/work')
         await page.evaluate(() => {
           window.uiDocs.find(d => d._id === 'account/work').groupId = 'group/target'
@@ -195,7 +235,27 @@ async function main () {
           const importIgnoredLegacyCache = importer.readCachedModels().models.length === 0
           window.services.checkLocalCli = async () => ({ ok: true, models: ['fixture-b'], defaultModel: 'fixture-b' })
           await importer.handleFetchModels()
-          return { ignoredLegacyCache, importIgnoredLegacyCache, refreshed, failure, apiCalls, importModel: importer.state.model, importOptions: importer.state.modelOptions }
+          const importModel = importer.state.model
+          const importOptions = importer.state.modelOptions
+          const nativeTimeout = window.setTimeout
+          let timeoutState
+          try {
+            window.setTimeout = (callback, ms, ...args) => nativeTimeout(callback, ms === 25000 ? 5 : ms, ...args)
+            window.services.checkLocalCli = () => new Promise(() => {})
+            await importer.handleFetchModels(true)
+            timeoutState = { loading: importer.state.modelListLoading, error: importer.state.errorMessage }
+          } finally { window.setTimeout = nativeTimeout }
+          window.services.checkLocalCli = async () => ({ ok: true, models: ['fixture-retry'] })
+          await importer.handleFetchModels()
+          const retryModel = importer.state.model
+          let release
+          window.services.checkLocalCli = () => new Promise(resolve => { release = resolve })
+          const pending = importer.handleFetchModels()
+          importer.handleBaseUrlChange({ target: { value: 'https://fixture.example/v1' } })
+          await pending
+          release({ ok: true, models: ['stale-model'] })
+          await Promise.resolve()
+          return { ignoredLegacyCache, importIgnoredLegacyCache, refreshed, failure, apiCalls, importModel, importOptions, timeoutState, retryModel, staleIgnored: !importer.state.modelOptions.includes('stale-model'), loading: importer.state.modelListLoading }
         })
         assert.equal(cliModels.ignoredLegacyCache, true)
         assert.equal(cliModels.importIgnoredLegacyCache, true)
@@ -204,6 +264,11 @@ async function main () {
         assert.equal(cliModels.apiCalls, 0)
         assert.equal(cliModels.importModel, 'fixture-b')
         assert.deepEqual(cliModels.importOptions, ['fixture-b'])
+        assert.equal(cliModels.timeoutState.loading, false)
+        assert.match(cliModels.timeoutState.error, /超时/)
+        assert.equal(cliModels.retryModel, 'fixture-retry')
+        assert.equal(cliModels.staleIgnored, true)
+        assert.equal(cliModels.loading, false)
         console.log('PASS CLI settings/import use discovered models, replace legacy cache and never fall back to API')
       }
       assert.deepEqual(errors, [])

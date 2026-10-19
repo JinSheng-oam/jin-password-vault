@@ -40,10 +40,10 @@ const initial = (props = {}) => {
     scope: defaultScope, selectedGroupId: initialGroupId, tab: 'chat', context: null, messages: [], input: '', operations: [], selected: [], passwords: {}, preview: null,
     conversationId: '', history: [], historyOpen: false, busy: false, error: '', canUndo: false,
     configured: desktopAi ? Boolean(aiSettings.configured) : false,
-    apiKey: desktopAi ? '' : window.localStorage.getItem('aiImport.apiKey') || '',
-    baseUrl: desktopAi ? (aiSettings.baseUrl || 'https://api.openai.com/v1') : window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
-    apiMode: desktopAi ? (aiSettings.apiMode || 'responses') : window.localStorage.getItem('aiImport.apiMode') || 'responses',
-    model: desktopAi ? (aiSettings.model || 'gpt-5') : window.localStorage.getItem('aiImport.model') || 'gpt-5'
+    apiKey: desktopAi ? '' : (aiSettings.apiKey ?? (window.localStorage.getItem('aiImport.apiKey') || '')),
+    baseUrl: aiSettings.baseUrl ?? (desktopAi ? 'https://api.openai.com/v1' : window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1'),
+    apiMode: aiSettings.apiMode ?? (desktopAi ? 'responses' : window.localStorage.getItem('aiImport.apiMode') || 'responses'),
+    model: aiSettings.model ?? (desktopAi ? 'gpt-5' : window.localStorage.getItem('aiImport.model') || 'gpt-5')
   }
 }
 
@@ -64,6 +64,14 @@ export default class AIVaultDialog extends React.Component {
     Promise.resolve(this.getAiService().canUndo()).then(canUndo => {
       if (this.alive) this.setState({ canUndo })
     }).catch(error => { if (this.alive) this.setState({ error: error.message }) })
+  }
+
+  componentDidUpdate (prevProps, prevState) {
+    if (prevState.busy !== this.state.busy) this.props.onBusyChange?.(this.state.busy)
+    if (!this.props.desktopAi && this.props.aiSettings && ['apiKey', 'baseUrl', 'apiMode', 'model'].some(key => prevProps.aiSettings?.[key] !== this.props.aiSettings[key])) {
+      const { apiKey, baseUrl, apiMode, model } = this.props.aiSettings
+      this.setState({ apiKey, baseUrl, apiMode, model })
+    }
   }
 
   componentWillUnmount () {
@@ -372,12 +380,14 @@ export default class AIVaultDialog extends React.Component {
 
   render () {
     const s = this.state
-    return (
-      <Modal open title={<span className='ai-vault-modal-title'><RobotOutlined className='ai-vault-modal-title-icon' />AI 管理密码库</span>} centered width='calc(100vw - 24px)' className='ai-vault-modal' onCancel={this.props.onClose} footer={[
+    const renderFrame = this.props.renderFrame || (({ content, footer }) => (
+      <Modal open title={<span className='ai-vault-modal-title'><RobotOutlined className='ai-vault-modal-title-icon' />AI 管理密码库</span>} centered width='calc(100vw - 24px)' className='ai-vault-modal' onCancel={this.props.onClose} footer={footer}>{content}</Modal>
+    ))
+    return renderFrame({ footer: [
         <Button key='undo' icon={<UndoOutlined />} disabled={!s.canUndo || s.busy} className={s.canUndo ? 'ai-vault-btn-undo' : ''} onClick={this.undo}>撤销最近一批</Button>,
         <Button key='validate' disabled={!s.selected.length || s.busy} onClick={this.validate}>检查调整</Button>,
         <Button key='apply' type='primary' disabled={!s.selected.length || s.busy || s.tab !== 'preview' || s.historyOpen} onClick={this.apply}>应用所选调整（{s.selected.length}）</Button>
-      ]}>
+      ], content: (
         <div className='ai-vault-shell' onKeyDown={e => e.stopPropagation()}>
           <div className='ai-vault-controls'>
             <div className='ai-vault-scope-group'>
@@ -556,8 +566,8 @@ export default class AIVaultDialog extends React.Component {
             </>
           )}
         </div>
-      </Modal>
-    )
+      )
+    })
   }
 }
 

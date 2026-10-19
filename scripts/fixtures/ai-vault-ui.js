@@ -7,6 +7,12 @@ window.AiSettings = require('../../src/Reset').default
 window.AiImport = require('../../src/AIImportDialog').default
 require('../../src/home.less')
 
+window.mountAiWorkspace = () => {
+  const props = { groupId: 'group/work', accountIds: ['account/work'], groups: [{ _id: 'group/work', name: '工作' }], onApplied: () => { window.appliedCount++ }, onImport: () => {}, onClose: () => ReactDOM.unmountComponentAtNode(document.getElementById('root')) }
+  ReactDOM.render(React.createElement(window.AiImport, { ...props, open: false }), document.getElementById('root'))
+  ReactDOM.render(React.createElement(window.AiImport, { ...props, open: true }), document.getElementById('root'))
+}
+
 window.mountAiVault = () => {
   ReactDOM.render(
     React.createElement(ConfigProvider, { theme: { algorithm: window.matchMedia('(prefers-color-scheme: dark)').matches ? theme.darkAlgorithm : theme.defaultAlgorithm } },
