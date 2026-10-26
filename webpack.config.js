@@ -13,15 +13,16 @@ module.exports = {
     filename: '[name].js',
     path: outputPath
   },
-  plugins: [
-    new CopyWebpackPlugin({ patterns: [{ from: 'public', to: outputPath }] })
-  ],
+  plugins: [new CopyWebpackPlugin({ patterns: [{ from: 'public', to: outputPath }] })],
   performance: {
     hints: false
   },
   optimization: {
     minimizer: [
-      new TerserPlugin({ exclude: /(?:^|[\\/])(?:preload|edge-bridge|ai-vault|codex-models|mobile-sync|mobile-sync-core|mobile-sync-transport|mobile-pairing)\.js$|bcrypt[\\/].*\.js$/ })
+      new TerserPlugin({
+        exclude:
+          /(?:^|[\\/])(?:preload|edge-bridge|ai-vault|codex-models|mobile-sync|mobile-sync-core|mobile-sync-transport|mobile-pairing)\.js$|(?:bcrypt|preload)[\\/].*\.js$/
+      })
     ]
   },
   module: {

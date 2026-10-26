@@ -1,0 +1,147 @@
+import React from 'react'
+import { ShellHeader } from './ShellHeader'
+import { Alert, Button, Dropdown, Input, Radio } from 'antd'
+import { PendingCapture } from './PendingCapture'
+import { AppstoreOutlined, DownOutlined, ExportOutlined, KeyOutlined, SearchOutlined } from '@ant-design/icons'
+import { AccountMatchList } from './AccountMatchList'
+
+export function PopupVault({ model, actions }) {
+  const {
+    themeStyle,
+    snapshot,
+    refreshError,
+    error,
+    notice,
+    busy,
+    site,
+    searchInputRef,
+    query,
+    popupScope,
+    filteredAccounts,
+    sortedMatchedAccounts,
+    copying,
+    busyFillId,
+    canFill,
+    sharedDialogs
+  } = model
+  const {
+    refresh,
+    lock,
+    unpair,
+    setWebdavOpen,
+    setSettingsOpen,
+    setError,
+    setNotice,
+    saveCapture,
+    dismissCapture,
+    setQuery,
+    setPopupScope,
+    fill,
+    copyCredential,
+    openGenerator,
+    openSidePanel,
+    openVaultWindow
+  } = actions
+  return (
+    <div className={'vault-shell vault-shell-popup theme-' + themeStyle} data-theme-style={themeStyle}>
+      <ShellHeader
+        snapshot={snapshot}
+        onRefresh={refresh}
+        onLock={lock}
+        onUnpair={unpair}
+        onWebdav={() => setWebdavOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
+        compact
+      />
+      <main className="popup-content">
+        {refreshError && <Alert type="error" showIcon message={refreshError} />}
+        {error && <Alert type="error" showIcon closable onClose={() => setError('')} message={error} />}
+        {notice && <Alert type="success" showIcon closable onClose={() => setNotice('')} message={notice} />}
+        {snapshot.insecurePage && (
+          <Alert type="warning" showIcon message="当前页面使用不安全的 HTTP 连接，请确认网站可信。" />
+        )}
+        <PendingCapture snapshot={snapshot} onSave={saveCapture} onDismiss={dismissCapture} busy={busy} />
+        <div className="popup-section-title">当前网站</div>
+        <div className="popup-site" title={site}>
+          {site}
+        </div>
+        <Input
+          ref={searchInputRef}
+          aria-label="搜索密码库"
+          prefix={<SearchOutlined />}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query) {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery('')
+            }
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              document.querySelector('.match-item button:not(:disabled)')?.focus()
+            }
+            if (event.key === 'Enter') {
+              const firstFill = document.querySelector('.match-item .ant-btn-primary:not(:disabled)')
+              if (firstFill) {
+                event.preventDefault()
+                firstFill.click()
+              }
+            }
+          }}
+          placeholder="搜索标题、用户名或网址"
+          allowClear
+        />
+        {!query.trim() && (
+          <Radio.Group
+            className="popup-scope"
+            aria-label="账号范围"
+            optionType="button"
+            buttonStyle="solid"
+            value={popupScope}
+            onChange={(event) => setPopupScope(event.target.value)}
+            options={[
+              { label: `网站匹配 ${snapshot.matchedAccounts.length}`, value: 'site' },
+              { label: `全部账号 ${snapshot.accounts.length}`, value: 'all' }
+            ]}
+          />
+        )}
+        {query.trim() && (
+          <div className="popup-search-summary" role="status">
+            密码库搜索结果 · {filteredAccounts.length} 个账号
+          </div>
+        )}
+        <AccountMatchList
+          accounts={query.trim() || popupScope === 'all' ? filteredAccounts : sortedMatchedAccounts}
+          onFill={fill}
+          onCopy={copyCredential}
+          copying={copying}
+          busyId={busyFillId}
+          canFill={canFill}
+          searching={Boolean(query.trim())}
+          allAccounts={popupScope === 'all'}
+        />
+      </main>
+      <footer className="popup-footer">
+        <Button icon={<KeyOutlined />} onClick={openGenerator}>
+          生成密码
+        </Button>
+        <Dropdown
+          trigger={['click']}
+          placement="topRight"
+          menu={{
+            items: [
+              { key: 'sidepanel', icon: <AppstoreOutlined />, label: '在侧边栏打开', onClick: openSidePanel },
+              { key: 'window', icon: <ExportOutlined />, label: '在独立窗口打开', onClick: openVaultWindow }
+            ]
+          }}
+        >
+          <Button className="vault-open-menu" type="primary" aria-label="选择密码库打开方式" icon={<KeyOutlined />}>
+            打开密码库 <DownOutlined />
+          </Button>
+        </Dropdown>
+      </footer>
+      {sharedDialogs}
+    </div>
+  )
+}

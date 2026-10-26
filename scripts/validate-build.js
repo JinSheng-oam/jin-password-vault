@@ -30,7 +30,12 @@ for (const file of ['codex-models.js', 'mobile-sync.js', 'mobile-sync-core.js', 
 
 const builtPreload = fs.readFileSync(path.join(distDir, 'preload.js'), 'utf8')
 assert.match(builtPreload, /window\.services\s*=/, '构建后的 preload.js 缺少服务桥接')
-assert.ok(builtPreload.split(/\r?\n/).length > 500, '构建后的 preload.js 疑似被压缩或混淆')
+// Validate the actual runtime modules instead of assuming a monolithic entry size.
+for (const file of fs.readdirSync(path.join(publicDir, 'preload')).filter(file => file.endsWith('.js'))) {
+  assert.equal(sha256(path.join(publicDir, 'preload', file)), sha256(path.join(distDir, 'preload', file)), `preload/${file} 在构建时被改写或缺失`)
+  const source = fs.readFileSync(path.join(distDir, 'preload', file), 'utf8')
+  assert.match(source, /module\.exports\s*=/, `preload/${file} 缺少 CommonJS 导出`)
+}
 
 const builtEdgeBridge = fs.readFileSync(path.join(distDir, 'edge-bridge.js'), 'utf8')
 assert.match(builtEdgeBridge, /module\.exports\s*=/, '构建后的 edge-bridge.js 缺少 CommonJS 导出')

@@ -1,0 +1,221 @@
+.ai-import-dialog {
+  .ai-import-alert {
+    margin-bottom: 12px;
+  }
+  .ai-import-section {
+    margin-bottom: 14px;
+  }
+  .ai-import-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    .ant-select {
+      width: 112px;
+    }
+  }
+  .ai-import-section-title {
+    font-size: 12px;
+    color: #666;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    margin-bottom: 0;
+  }
+  .ai-import-card {
+    padding: 12px;
+    border: 1px solid @line-color;
+    border-radius: 8px;
+    background-color: #fafafa;
+  }
+  .ai-import-connection-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: end;
+  }
+.ai-import-model-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    & > div:first-child {
+      flex: 1;
+    }
+    button {
+      white-space: nowrap;
+      border-radius: 6px;
+    }
+  }
+  .ai-import-source {
+    margin-bottom: 0;
+    border-radius: 6px;
+  }
+  .ai-import-external-section {
+    margin-bottom: 0;
+  }
+  .ai-import-external-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-bottom: 10px;
+    .ant-btn {
+      border-radius: 6px;
+    }
+  }
+  .ai-import-external-result {
+    border-radius: 6px;
+  }
+  .ai-import-file-box {
+    margin-bottom: 0;
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    .ai-import-file-name {
+      color: #666;
+      font-size: 12px;
+    }
+    .ai-import-file-tip {
+      width: 100%;
+      color: #999;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+  }
+  .ai-import-preview {
+    margin-top: 16px;
+  }
+  .ai-import-preview-summary {
+    padding: 16px 0 8px;
+    color: #555;
+    & > div {
+      padding-bottom: 6px;
+    }
+  }
+  .ai-import-preview-alert {
+    margin-bottom: 12px;
+  }
+  .ai-import-preview-section {
+    padding-top: 12px;
+  }
+  .ai-import-preview-title {
+    font-weight: 600;
+    padding-bottom: 10px;
+  }
+  .ai-import-preview-list {
+    max-height: 320px;
+    overflow-y: auto;
+    border: 1px solid #eee;
+    border-radius: 6px;
+  }
+  .ai-import-preview-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eee;
+  }
+  .ai-import-preview-item:last-child {
+    border-bottom: none;
+  }
+  .ai-import-preview-item-sub {
+    padding-top: 4px;
+    color: #777;
+    font-size: 12px;
+  }
+  .ai-import-preview-empty {
+    padding: 12px;
+    color: #888;
+    font-size: 12px;
+  }
+  .ai-import-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ai-import-chip {
+    margin-inline-end: 0;
+    border-radius: 6px;
+  }
+  .ai-import-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ai-import-preview-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ai-import-preview-count {
+    color: #888;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .ai-import-row {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #eee;
+    &:last-child {
+      border-bottom: none;
+    }
+    &.is-skipped {
+      opacity: 0.55;
+    }
+  }
+  .ai-import-row-body {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  .ai-import-row-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 6px;
+    & + & {
+      padding-top: 6px;
+    }
+  }
+  .ai-import-row-side {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ai-import-row-note {
+    padding-top: 6px;
+    color: #64748b;
+    font-size: 12px;
+    line-height: 1.5;
+    &.is-warn {
+      color: #b45309;
+    }
+  }
+  .ai-import-preview-hint {
+    padding-top: 10px;
+    color: #888;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  @media (max-width: 900px) {
+    .ai-import-connection-grid {
+      grid-template-columns: 1fr;
+    }
+    .ai-import-model-box {
+      flex-direction: column;
+      align-items: stretch;
+      button {
+        width: 100%;
+        margin-bottom: 0;
+      }
+    }
+  }
+}
+
+.ai-import-privacy-confirm {
+  margin-top: 10px;
+  color: #666;
+  line-height: 1.5;
+}
+

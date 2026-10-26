@@ -1,0 +1,353 @@
+import React from 'react'
+import { ShellHeader } from './ShellHeader'
+import { Alert, Button, Dropdown, Empty, Input, Modal, Select } from 'antd'
+import { PendingCapture } from './PendingCapture'
+import { AccountMatchList } from './AccountMatchList'
+import {
+  MoreOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ExportOutlined,
+  KeyOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  StarFilled,
+  UploadOutlined
+} from '@ant-design/icons'
+import { ACCOUNT_SORT_OPTIONS } from './vaultPresentation'
+import { AccountMark } from '../service-icons'
+import { AccountInspector } from './AccountInspector'
+import { BrowserImportPreview } from './BrowserImportPreview'
+
+export function FullVault({ model, actions }) {
+  const {
+    themeStyle,
+    snapshot,
+    editorOpen,
+    selectedAccount,
+    refreshError,
+    error,
+    notice,
+    busy,
+    canFill,
+    site,
+    sortedMatchedAccounts,
+    copying,
+    busyFillId,
+    searchInputRef,
+    query,
+    importInputRef,
+    groupFilter,
+    currentGroup,
+    filteredAccounts,
+    accountSort,
+    accountDraft,
+    revealedPassword,
+    revealing,
+    titleInputRef,
+    deleteAccountOpen,
+    groupDialog,
+    groupName,
+    groupDelete,
+    importPreview,
+    importGroupId,
+    sharedDialogs
+  } = model
+  const {
+    refresh,
+    lock,
+    unpair,
+    setWebdavOpen,
+    setSettingsOpen,
+    setError,
+    setNotice,
+    saveCapture,
+    dismissCapture,
+    fill,
+    copyCredential,
+    setQuery,
+    createAccount,
+    openGenerator,
+    exportBackup,
+    chooseImportFile,
+    setGroupFilter,
+    setGroupDialog,
+    setGroupName,
+    setGroupDelete,
+    updateAccountSort,
+    emptyAccountHint,
+    selectAccount,
+    closeInspector,
+    editSelectedAccount,
+    toggleFavorite,
+    toggleRevealPassword,
+    setDeleteAccountOpen,
+    updateDraft,
+    saveAccount,
+    deleteSelectedAccount,
+    saveGroup,
+    deleteGroup,
+    setImportPreview,
+    commitImport,
+    setImportGroupId
+  } = actions
+  return (
+    <div className={'vault-shell vault-shell-sidepanel theme-' + themeStyle} data-theme-style={themeStyle}>
+      <ShellHeader
+        snapshot={snapshot}
+        onRefresh={refresh}
+        onLock={lock}
+        onUnpair={unpair}
+        onWebdav={() => setWebdavOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
+      />
+      <main
+        className={'sidepanel-content' + (editorOpen ? ' is-editing' : '') + (selectedAccount ? ' is-inspecting' : '')}
+      >
+        {refreshError && <Alert type="error" showIcon message={refreshError} />}
+        {error && <Alert type="error" showIcon closable onClose={() => setError('')} message={error} />}
+        {notice && <Alert type="success" showIcon closable onClose={() => setNotice('')} message={notice} />}
+        {snapshot.insecurePage && (
+          <Alert type="warning" showIcon message="当前标签页使用 HTTP，填充前请核对网站地址。" />
+        )}
+        <PendingCapture snapshot={snapshot} onSave={saveCapture} onDismiss={dismissCapture} busy={busy} />
+        {canFill && (
+          <section className="site-quick-access" aria-label="当前网站快捷操作">
+            <div className="site-quick-heading">
+              <strong>当前网站</strong>
+              <span title={site}>{site}</span>
+              <small>
+                {snapshot.matchedAccounts.length ? `匹配 ${snapshot.matchedAccounts.length} 个账号` : '暂无同源账号'}
+              </small>
+            </div>
+            {snapshot.matchedAccounts.length ? (
+              <AccountMatchList
+                accounts={sortedMatchedAccounts}
+                onFill={fill}
+                onCopy={copyCredential}
+                copying={copying}
+                busyId={busyFillId}
+                canFill={canFill}
+              />
+            ) : (
+              <p className="site-no-match">登录时可以先核对网站地址，或从下方搜索全部账号。</p>
+            )}
+          </section>
+        )}
+        <div className="vault-toolbar">
+          <Input
+            ref={searchInputRef}
+            aria-label="搜索密码库"
+            prefix={<SearchOutlined />}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索标题、用户名或网址"
+            allowClear
+          />
+          <div className="vault-toolbar-actions">
+            <Button type="primary" icon={<PlusOutlined />} onClick={createAccount}>
+              新增账号
+            </Button>
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'generate', icon: <KeyOutlined />, label: '生成密码', onClick: openGenerator },
+                  {
+                    key: 'import',
+                    icon: <UploadOutlined />,
+                    label: '导入 CSV',
+                    onClick: () => importInputRef.current?.click()
+                  },
+                  { key: 'export', icon: <ExportOutlined />, label: '导出备份', onClick: exportBackup }
+                ]
+              }}
+            >
+              <Button icon={<MoreOutlined />} aria-label="更多密码库操作">
+                更多
+              </Button>
+            </Dropdown>
+            <input
+              ref={importInputRef}
+              className="visually-hidden-file"
+              type="file"
+              accept=".csv,text/csv"
+              onChange={chooseImportFile}
+            />
+          </div>
+        </div>
+        <div className="group-navigation">
+          <nav className="group-tabs" aria-label="分组筛选">
+            <button className={!groupFilter ? 'is-active' : ''} onClick={() => setGroupFilter('')}>
+              全部账号 <span>{snapshot.accounts.length}</span>
+            </button>
+            {snapshot.groups.map((group) => (
+              <button
+                key={group.id}
+                className={groupFilter === group.id ? 'is-active' : ''}
+                onClick={() => setGroupFilter(group.id)}
+              >
+                {group.name}
+                <span>{snapshot.accounts.filter((account) => account.groupId === group.id).length}</span>
+              </button>
+            ))}
+          </nav>
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                {
+                  key: 'create',
+                  label: '新建分组',
+                  icon: <PlusOutlined />,
+                  onClick: () => {
+                    setGroupDialog({})
+                    setGroupName('')
+                  }
+                },
+                {
+                  key: 'edit',
+                  label: '编辑当前分组',
+                  icon: <EditOutlined />,
+                  disabled: !currentGroup,
+                  onClick: () => {
+                    setGroupDialog(currentGroup)
+                    setGroupName(currentGroup.name)
+                  }
+                },
+                {
+                  key: 'delete',
+                  label: '删除当前分组',
+                  icon: <DeleteOutlined />,
+                  danger: true,
+                  disabled: !currentGroup,
+                  onClick: () => setGroupDelete(currentGroup)
+                }
+              ]
+            }}
+          >
+            <Button className="group-manage" aria-label="管理分组" icon={<MoreOutlined />} />
+          </Dropdown>
+        </div>
+        <div className="vault-workspace">
+          <section className="account-list-panel" aria-label="账号列表">
+            <div className="panel-heading panel-heading-split">
+              <div className="panel-heading-main">
+                <strong>账号</strong>
+                <span>{filteredAccounts.length}</span>
+              </div>
+              <Select
+                size="small"
+                className="account-sort-select"
+                aria-label="账号排序方式"
+                value={accountSort}
+                onChange={updateAccountSort}
+                options={ACCOUNT_SORT_OPTIONS}
+              />
+            </div>
+            <div className="account-list-scroll">
+              {filteredAccounts.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyAccountHint()} />
+              ) : (
+                filteredAccounts.map((account) => (
+                  <button
+                    key={account.id}
+                    className={
+                      'account-row' + (selectedAccount && selectedAccount.id === account.id ? ' is-active' : '')
+                    }
+                    onClick={() => selectAccount(account)}
+                  >
+                    <div className="account-row-head">
+                      <AccountMark account={account} />
+                      <div className="account-row-content">
+                        <span className="account-row-title">
+                          <strong>{account.title || '未命名账号'}</strong>
+                          {account.favorite && <StarFilled className="account-row-favorite" aria-label="已收藏" />}
+                        </span>
+                        <span className="account-row-user">{account.username || '未填写用户名'}</span>
+                        <span className="account-row-link">
+                          {account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}
+                        </span>
+                      </div>
+                      <span className="account-group-tag" title={account.groupPath?.join(' / ')}>
+                        {account.groupPath?.at(-1) ||
+                          snapshot.groups.find((group) => group.id === account.groupId)?.name ||
+                          '未分组'}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+          <AccountInspector
+            model={{
+              editorOpen,
+              accountDraft,
+              revealedPassword,
+              revealing,
+              canFill,
+              busyFillId,
+              snapshot,
+              titleInputRef,
+              busy,
+              selectedAccount,
+              copying
+            }}
+            actions={{
+              closeInspector,
+              editSelectedAccount,
+              toggleFavorite,
+              copyCredential,
+              toggleRevealPassword,
+              fill,
+              setDeleteAccountOpen,
+              updateDraft,
+              saveAccount
+            }}
+          />
+        </div>
+      </main>
+      <Modal
+        open={deleteAccountOpen}
+        title="确认删除账号？"
+        okText="确认删除"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        onCancel={() => setDeleteAccountOpen(false)}
+        onOk={deleteSelectedAccount}
+      >
+        此操作会从当前密码库删除“{accountDraft.title || '未命名账号'}”，无法撤销。
+      </Modal>
+      <Modal
+        open={Boolean(groupDialog)}
+        title={groupDialog && groupDialog.id ? '编辑分组' : '新建分组'}
+        okText="保存"
+        cancelText="取消"
+        onCancel={() => setGroupDialog(null)}
+        onOk={saveGroup}
+      >
+        <label className="modal-field-label" htmlFor="group-name">
+          分组名称
+        </label>
+        <Input id="group-name" value={groupName} onChange={(event) => setGroupName(event.target.value)} autoFocus />
+      </Modal>
+      <Modal
+        open={Boolean(groupDelete)}
+        title="确认删除分组？"
+        okText="确认删除"
+        cancelText="取消"
+        okButtonProps={{ danger: true }}
+        onCancel={() => setGroupDelete(null)}
+        onOk={deleteGroup}
+      >
+        只有空分组可以删除；包含账号或子分组时，密码库会拒绝该操作。
+      </Modal>
+      <BrowserImportPreview
+        model={{ snapshot, importPreview, importGroupId }}
+        actions={{ setImportPreview, commitImport, setImportGroupId }}
+      />
+      {sharedDialogs}
+    </div>
+  )
+}

@@ -24,7 +24,7 @@
     "check:edge": "npm run lint && npm run test:edge && npm run build:edge && npm run validate:edge && npm run test:edge:e2e",
     "package:edge": "npm run build:edge && node scripts/package-edge.js",
     "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/mobile-sync.test.js",
-    "lint": "eslint src edge-extension/src windows public/preload.js public/edge-bridge.js public/codex-models.js public/mobile-sync*.js public/mobile-pairing.js scripts webpack.config.js webpack.edge.config.js webpack.windows.config.js",
+    "lint": "eslint src edge-extension/src windows public/preload.js public/preload public/edge-bridge.js public/codex-models.js public/mobile-sync*.js public/mobile-pairing.js scripts webpack.config.js webpack.edge.config.js webpack.windows.config.js",
     "validate:plugin": "node scripts/validate-build.js",
     "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",
     "audit:prod": "npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org",

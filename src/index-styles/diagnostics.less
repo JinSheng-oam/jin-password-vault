@@ -1,0 +1,56 @@
+.setting-diagnostic-log {
+  max-height: 380px;
+  margin: 0;
+  padding: @setting-gap-md;
+  overflow: auto;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.05);
+  color: @setting-body-text;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.setting-restore-source {
+  margin-top: @setting-gap-sm;
+  color: @setting-faint;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
+  .setting-history {
+    border-top-color: #4b5563;
+  }
+
+  .setting-history-head {
+    color: #e5e7eb;
+  }
+
+  .setting-history-item {
+    border-bottom-color: #3a3f47;
+  }
+
+  .setting-history-item-main strong {
+    color: #f3f4f6;
+  }
+
+  .setting-history-item-main span,
+  .setting-history-empty,
+  .setting-history-foot {
+    color: #b6bcc6;
+  }
+
+  .setting-diagnostic-log {
+    background: rgba(255, 255, 255, 0.07);
+    color: #e5e7eb;
+  }
+
+  .setting-restore-source {
+    color: #b6bcc6;
+  }
+  }
+}
+

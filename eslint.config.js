@@ -17,10 +17,7 @@ module.exports = [
         sourceType: 'module',
         babelOptions: {
           presets: ['@babel/preset-react'],
-          plugins: [
-            ['@babel/plugin-proposal-decorators', { legacy: true }],
-            '@babel/plugin-transform-class-properties'
-          ]
+          plugins: [['@babel/plugin-proposal-decorators', { legacy: true }], '@babel/plugin-transform-class-properties']
         }
       },
       globals: globals.browser
@@ -59,7 +56,7 @@ module.exports = [
     }
   },
   {
-    files: ['windows/renderer.jsx'],
+    files: ['windows/**/*.jsx', 'windows/ui/**/*.js', 'windows/vault/**/*.js'],
     languageOptions: {
       parser: babelParser,
       parserOptions: {
@@ -78,7 +75,20 @@ module.exports = [
     }
   },
   {
-    files: ['windows/main.js', 'windows/preload.cjs', 'public/preload.js', 'public/edge-bridge.js', 'public/ai-vault.js', 'public/codex-models.js', 'public/mobile-sync*.js', 'public/mobile-pairing.js', 'scripts/**/*.js', 'webpack*.config.js'],
+    files: [
+      'windows/main.js',
+      'windows/main/**/*.js',
+      'windows/preload.cjs',
+      'public/preload.js',
+      'public/preload/**/*.js',
+      'public/edge-bridge.js',
+      'public/ai-vault.js',
+      'public/codex-models.js',
+      'public/mobile-sync*.js',
+      'public/mobile-pairing.js',
+      'scripts/**/*.js',
+      'webpack*.config.js'
+    ],
     languageOptions: {
       sourceType: 'commonjs',
       globals: {

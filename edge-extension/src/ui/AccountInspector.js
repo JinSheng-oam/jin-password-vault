@@ -1,0 +1,243 @@
+import React from 'react'
+import { Button, Input, Select, Tooltip } from 'antd'
+import {
+  CopyOutlined,
+  ArrowLeftOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ExportOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  KeyOutlined,
+  LoginOutlined,
+  StarFilled,
+  StarOutlined
+} from '@ant-design/icons'
+import { AccountMark } from '../service-icons'
+
+export function AccountInspector({ model, actions }) {
+  const {
+    editorOpen,
+    accountDraft,
+    revealedPassword,
+    revealing,
+    canFill,
+    busyFillId,
+    snapshot,
+    titleInputRef,
+    busy,
+    selectedAccount,
+    copying
+  } = model
+  const {
+    closeInspector,
+    editSelectedAccount,
+    toggleFavorite,
+    copyCredential,
+    toggleRevealPassword,
+    fill,
+    setDeleteAccountOpen,
+    updateDraft,
+    saveAccount
+  } = actions
+  return (
+    <section
+      className={'account-editor' + (editorOpen ? ' is-editing' : '')}
+      aria-label={editorOpen ? '账号编辑' : '账号详情'}
+    >
+      <div className="panel-heading account-editor-heading">
+        <Button
+          className="editor-back"
+          type="text"
+          icon={<ArrowLeftOutlined />}
+          aria-label={editorOpen && selectedAccount ? '返回账号详情' : '返回账号目录'}
+          onClick={closeInspector}
+        />
+        <strong>{editorOpen ? (accountDraft.id ? '编辑账号' : '新增账号') : '账号详情'}</strong>
+        {selectedAccount && !editorOpen && (
+          <Button className="detail-edit" aria-label="编辑账号" icon={<EditOutlined />} onClick={editSelectedAccount}>
+            编辑
+          </Button>
+        )}
+        {selectedAccount && (
+          <Tooltip title={accountDraft.favorite ? '取消收藏' : '收藏该账号'}>
+            <Button
+              type="text"
+              aria-label={accountDraft.favorite ? '取消收藏' : '收藏该账号'}
+              className={'account-editor-favorite' + (accountDraft.favorite ? ' is-active' : '')}
+              icon={accountDraft.favorite ? <StarFilled /> : <StarOutlined />}
+              onClick={toggleFavorite}
+            />
+          </Tooltip>
+        )}
+      </div>
+      {!editorOpen && !selectedAccount ? (
+        <div className="editor-placeholder">
+          <KeyOutlined />
+          <strong>选择一个账号</strong>
+          <span>查看详情，或新增账号。</span>
+        </div>
+      ) : !editorOpen && selectedAccount ? (
+        <div className="account-detail-scroll">
+          <div className="account-detail-head-card">
+            <AccountMark account={selectedAccount} large />
+            <div className="account-detail-title">
+              <h1>{selectedAccount.title || '未命名账号'}</h1>
+              <span className="account-detail-group">{(selectedAccount.groupPath || []).join(' / ') || '未分组'}</span>
+            </div>
+          </div>
+          <div className="account-detail-field">
+            <label>用户名</label>
+            <div>
+              <span className="account-detail-text">{selectedAccount.username || '未填写用户名'}</span>
+              <Tooltip title="复制用户名">
+                <Button
+                  aria-label="复制用户名"
+                  icon={<CopyOutlined />}
+                  disabled={!selectedAccount.username}
+                  onClick={() => copyCredential(selectedAccount, 'username')}
+                />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="account-detail-field">
+            <label>密码</label>
+            <div>
+              <span className={'account-detail-password ' + (revealedPassword ? 'plain-password' : 'masked-password')}>
+                {revealedPassword || (selectedAccount.password ? '••••••••••••' : '未填写密码')}
+              </span>
+              <div className="field-tools">
+                <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
+                  <Button
+                    type="text"
+                    loading={revealing}
+                    icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                    onClick={toggleRevealPassword}
+                  />
+                </Tooltip>
+                <Tooltip title="复制密码">
+                  <Button
+                    aria-label="复制密码"
+                    icon={<KeyOutlined />}
+                    loading={copying === selectedAccount.id + ':password'}
+                    disabled={!selectedAccount.password || Boolean(copying)}
+                    onClick={() => copyCredential(selectedAccount, 'password')}
+                  />
+                </Tooltip>
+              </div>
+            </div>
+          </div>
+          <div className="account-detail-field">
+            <label>登录地址</label>
+            <div>
+              <span className="account-detail-url" title={selectedAccount.link}>
+                {selectedAccount.link || '未设置登录地址'}
+              </span>
+              {selectedAccount.link && (
+                <Tooltip title="在浏览器中打开">
+                  <Button
+                    type="text"
+                    icon={<ExportOutlined />}
+                    onClick={() => window.open(selectedAccount.link, '_blank', 'noopener,noreferrer')}
+                  />
+                </Tooltip>
+              )}
+            </div>
+          </div>
+          {selectedAccount.remark && (
+            <div className="account-detail-field account-detail-remark">
+              <label>说明与备注</label>
+              <div className="remark-box">
+                <p>{selectedAccount.remark}</p>
+              </div>
+            </div>
+          )}
+          <div className="account-detail-meta">
+            {selectedAccount.lastUsedAt > 0 && (
+              <span>
+                上次使用 <strong>{new Date(selectedAccount.lastUsedAt).toLocaleString('zh-CN')}</strong>
+              </span>
+            )}
+            {selectedAccount.updateAt > 0 && (
+              <span>
+                修改时间 <strong>{new Date(selectedAccount.updateAt).toLocaleString('zh-CN')}</strong>
+              </span>
+            )}
+          </div>
+          <div className="account-detail-actions">
+            <Button
+              type="primary"
+              icon={<LoginOutlined />}
+              disabled={!canFill || Boolean(busyFillId) || Boolean(copying)}
+              loading={busyFillId === selectedAccount.id}
+              onClick={() => fill(selectedAccount)}
+            >
+              填充到当前网站
+            </Button>
+            {selectedAccount.id && (
+              <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteAccountOpen(true)}>
+                删除
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="account-editor-scroll">
+          <label htmlFor="account-group">分组</label>
+          <Select
+            id="account-group"
+            value={accountDraft.groupId || undefined}
+            onChange={updateDraft('groupId')}
+            placeholder="选择分组"
+            options={snapshot.groups.map((group) => ({ value: group.id, label: group.name }))}
+          />
+          <label htmlFor="account-title">标题</label>
+          <Input
+            ref={titleInputRef}
+            id="account-title"
+            value={accountDraft.title}
+            onChange={updateDraft('title')}
+            placeholder="例如：公司邮箱"
+          />
+          <label htmlFor="account-username">用户名</label>
+          <Input
+            id="account-username"
+            value={accountDraft.username}
+            onChange={updateDraft('username')}
+            autoComplete="off"
+          />
+          <label htmlFor="account-password">密码</label>
+          <Input.Password
+            id="account-password"
+            value={accountDraft.password}
+            onChange={updateDraft('password')}
+            autoComplete="new-password"
+            visibilityToggle
+          />
+          <label htmlFor="account-link">登录地址</label>
+          <Input
+            id="account-link"
+            value={accountDraft.link}
+            onChange={updateDraft('link')}
+            placeholder="https://example.com/login"
+          />
+          <label htmlFor="account-remark">说明</label>
+          <Input.TextArea id="account-remark" rows={4} value={accountDraft.remark} onChange={updateDraft('remark')} />
+          <div className="editor-actions">
+            {accountDraft.id && (
+              <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteAccountOpen(true)}>
+                删除
+              </Button>
+            )}
+            <Button disabled={busy} onClick={closeInspector}>
+              取消
+            </Button>
+            <Button type="primary" loading={busy} onClick={saveAccount}>
+              {accountDraft.id ? '保存修改' : '创建账号'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

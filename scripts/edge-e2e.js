@@ -114,6 +114,7 @@ const run = async () => {
   const pairing = await bridge.generatePairing()
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
+    executablePath: process.env.UTPM_TEST_BROWSER_EXECUTABLE || undefined,
     headless: true,
     args: [
       `--disable-extensions-except=${extensionPath}`,

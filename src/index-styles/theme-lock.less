@@ -1,0 +1,126 @@
+.setting-container-wide {
+  animation: setting-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setting-container-wide {
+    animation: none;
+  }
+}
+
+// uTools 的锁定页和首次初始化页也使用已保存的主题，不只在主页应用。
+html[data-theme-style="windows"] {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  body {
+    color-scheme: light;
+    font-family: inherit;
+  }
+
+  .door-body,
+  .setting-body {
+    background-color: #f3ede1;
+    color: #23201a;
+    font-family: inherit;
+  }
+
+  .door-input {
+    background-color: #faf7ef;
+    border-color: #cfc3af;
+
+    input,
+    .ant-input-password,
+    .ant-input {
+      color: #23201a;
+      font-family: inherit;
+
+      &::-webkit-input-placeholder {
+        color: #8b8173;
+      }
+    }
+  }
+
+  .door-input-enter button {
+    color: #9e3a34;
+  }
+
+  .setting-page-header {
+    background-color: #f3ede1;
+
+    .setting-page-lock {
+      border-color: #ded1bf;
+      background-color: #f7f2e8;
+      color: #797163;
+    }
+  }
+}
+
+html[data-theme-style="extension"] {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  body {
+    color-scheme: light;
+    font-family: inherit;
+  }
+
+  .door-body,
+  .setting-body {
+    background-color: #f4f7fb;
+    color: #172033;
+    font-family: inherit;
+  }
+
+  .door-input {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+    input,
+    .ant-input-password,
+    .ant-input {
+      color: #172033;
+      font-family: inherit;
+    }
+  }
+
+  .door-input-enter button {
+    color: #2563eb;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
+    color-scheme: dark;
+
+    body {
+      color-scheme: dark;
+    }
+
+    .door-body,
+    .setting-body,
+    .setting-page-header {
+      background-color: #0f172a;
+      color: #e5e7eb;
+    }
+
+    .door-input {
+      background-color: #111827;
+      border-color: #334155;
+
+      input,
+      .ant-input-password,
+      .ant-input {
+        color: #e5e7eb;
+
+        &::-webkit-input-placeholder {
+          color: #94a3b8;
+        }
+      }
+    }
+  }
+}
+

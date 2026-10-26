@@ -1,0 +1,171 @@
+// Popup 页面专属样式
+.edge-popup-page {
+  width: 380px;
+  min-height: 280px;
+}
+
+html.edge-popup-root,
+html.edge-popup-root body.edge-popup-page,
+html.edge-popup-root body.edge-popup-page #root {
+  height: auto;
+  min-height: 0;
+}
+
+.vault-shell-popup {
+  display: flex;
+  min-height: 280px;
+  max-height: 600px;
+  flex-direction: column;
+  background: @paper;
+
+  .vault-header,
+  .popup-footer {
+    flex-shrink: 0;
+  }
+
+  .popup-content {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+.popup-section-title {
+  color: @muted;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.popup-site {
+  margin-top: -4px;
+  color: @ink;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.popup-scope {
+  display: flex;
+  border: 1px solid #dcd2bf;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.45);
+  overflow: hidden;
+
+  .ant-radio-button-wrapper {
+    flex: 1;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: @muted;
+    font-size: 12px;
+    line-height: 30px;
+    text-align: center;
+    box-shadow: none;
+
+    &:before {
+      display: none;
+    }
+
+    &:hover {
+      color: var(--vault-primary);
+    }
+
+    &.ant-radio-button-wrapper-checked {
+      color: #fff !important;
+      background: var(--vault-primary) !important;
+      font-weight: 600;
+    }
+  }
+}
+
+.popup-search-summary {
+  color: @muted;
+  font-size: 11.5px;
+}
+
+.popup-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid @border-rule;
+  background: #f6efe3;
+
+  .ant-btn {
+    height: 34px;
+    min-height: 34px;
+    font-size: 12.5px;
+  }
+
+  .vault-open-menu {
+    flex: 1;
+    .anticon-down {
+      margin-left: 4px;
+      font-size: 10px;
+    }
+  }
+}
+
+// 待保存登录提示卡片
+.capture-card {
+  padding: 10px 12px;
+  border: 1px solid #bad3b4;
+  border-radius: 6px;
+  background: #e7efe4;
+}
+
+.capture-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #3b6b44;
+  & > span {
+    margin-top: 2px;
+    font-size: 16px;
+  }
+  div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+  strong {
+    font-size: 13px;
+  }
+  span:last-child {
+    overflow: hidden;
+    color: #426949;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.capture-card-user {
+  margin: 6px 0;
+  color: @ink;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.capture-card .ant-select {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.capture-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  .ant-btn {
+    height: 28px;
+    min-height: 28px;
+    font-size: 12px;
+  }
+}
+

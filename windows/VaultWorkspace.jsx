@@ -1,0 +1,1304 @@
+import { GroupTabs } from './ui/GroupTabs'
+import { AccountList } from './ui/AccountList'
+import { AccountInspector } from './ui/AccountInspector'
+import { GroupSidebar } from './ui/GroupSidebar'
+import React from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Button, Checkbox, Dropdown, Input, Modal, Select, Spin, Tag, message } from 'antd'
+import {
+  CloudSyncOutlined,
+  DownloadOutlined,
+  ExportOutlined,
+  ImportOutlined,
+  LockOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  MoreOutlined,
+  PlusOutlined,
+  RobotOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  SortAscendingOutlined,
+  SortDescendingOutlined,
+  TagOutlined
+} from '@ant-design/icons'
+import AIVaultDialog from '../src/AIVaultDialog'
+
+import { desk, blankAccount } from './ui/desktop'
+import { buildGroupHierarchy, flattenGroupTree, getDescendantGroupIds, isDescendant } from './vault/groups'
+import { extractTags } from './vault/tags'
+import { GateShell } from './ui/GateShell'
+import { Gate } from './ui/Gate'
+import { Unlock } from './ui/Unlock'
+import { WindowControls } from './ui/WindowControls'
+
+import { AccountEditor } from './ui/AccountEditor'
+import { Settings } from './ui/Settings'
+import { QuickPicker } from './ui/QuickPicker'
+import { TagManagerModal } from './ui/TagManagerModal'
+import { BatchTagModal } from './ui/BatchTagModal'
+import { GroupModal } from './ui/GroupModal'
+import { GroupDeleteModal } from './ui/GroupDeleteModal'
+
+export function App() {
+  const [snapshot, setSnapshot] = useState({
+    initialized: false,
+    unlocked: false,
+    connection: 'loading',
+    groups: [],
+    accounts: []
+  })
+  const [syncStatus, setSyncStatus] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [themeStyle, setThemeStyle] = useState('windows')
+
+  useEffect(() => {
+    desk
+      .getPreferences()
+      .then((prefs) => {
+        if (prefs && prefs.themeStyle) setThemeStyle(prefs.themeStyle)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.themeStyle = themeStyle
+      document.body.dataset.themeStyle = themeStyle
+    }
+  }, [themeStyle])
+  const [query, setQuery] = useState('')
+  const [groupId, setGroupId] = useState('')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [viewTrash, setViewTrash] = useState(false)
+  const [tagFilters, setTagFilters] = useState([]) // 多标签组合过滤
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState(() => new Set()) // 侧边栏折叠分组
+  const [dragOverGroupId, setDragOverGroupId] = useState(null) // 拖拽悬停目标
+  const [isDraggingGroup, setIsDraggingGroup] = useState(false) // 是否正拖拽分组
+  const [tagModal, setTagModal] = useState(false)
+  const [batchTagModal, setBatchTagModal] = useState(false)
+  const [groupModal, setGroupModal] = useState({
+    open: false,
+    mode: 'create',
+    groupId: '',
+    initialName: '',
+    parentId: '',
+    initialIcon: ''
+  })
+  const [groupDeleteModal, setGroupDeleteModal] = useState({ open: false, targetGroup: null, moveAccountsTo: '' })
+  const [trashList, setTrashList] = useState([]) // 本地回收站
+  const [editor, setEditor] = useState(null)
+  const [settings, setSettings] = useState(false)
+  const [aiDialogOpen, setAiDialogOpen] = useState(false)
+  const [aiDialogSettings, setAiDialogSettings] = useState(null)
+  const [quick, setQuick] = useState(false)
+  const [migration, setMigration] = useState(false)
+  const [oldPassword, setOldPassword] = useState('')
+  const [migrationBusy, setMigrationBusy] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [selectedId, setSelectedId] = useState('')
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [bulkGroup, setBulkGroup] = useState(undefined)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [sort, setSort] = useState({ field: 'lastUsedAt', direction: 'desc' })
+  const [page, setPage] = useState(1)
+  const [revealedPassword, setRevealedPassword] = useState('')
+  const [revealing, setRevealing] = useState(false)
+  const pageSize = 500
+  const searchRef = useRef(null)
+  const groupTabsRef = useRef(null)
+  const [tabScroll, setTabScroll] = useState({ left: false, right: false })
+  const groupTabsSignature = JSON.stringify((snapshot.groups || []).map((group) => [group.id, group.name]))
+
+  // 从本地 localStorage 加载回收站
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('utpm_desktop_trash')
+      if (stored) setTrashList(JSON.parse(stored))
+    } catch (_) {}
+  }, [])
+
+  const saveTrash = (nextList) => {
+    setTrashList(nextList)
+    try {
+      localStorage.setItem('utpm_desktop_trash', JSON.stringify(nextList))
+    } catch (_) {}
+  }
+
+  const refresh = useCallback(async () => {
+    try {
+      const statusData = await desk.status()
+      setSnapshot(statusData)
+      if (statusData.unlocked) {
+        try {
+          setSyncStatus(await desk.call('sync.status'))
+        } catch (_) {
+          setSyncStatus(null)
+        }
+      } else {
+        setSyncStatus(null)
+      }
+    } catch (failure) {
+      setSnapshot({
+        initialized: true,
+        unlocked: false,
+        connection: 'storage-error',
+        groups: [],
+        accounts: [],
+        error: failure.message || '读取密码库状态失败'
+      })
+      message.error(failure.message || '读取密码库状态失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const openAiManager = async () => {
+    try {
+      const config = await desk.ai.getSettings()
+      setAiDialogSettings(config)
+      setAiDialogOpen(true)
+    } catch (failure) {
+      message.error(failure.message || '无法打开 AI 管理')
+    }
+  }
+
+  const recoverAiVault = async () => {
+    try {
+      const recovered = await desk.ai.recover()
+      if (recovered) message.success('已恢复上次中断的 AI 调整')
+      await refresh()
+    } catch (failure) {
+      message.error(failure.message || 'AI 调整恢复失败，请重新解锁后重试')
+    }
+  }
+
+  useEffect(() => {
+    refresh()
+    const timer = setInterval(refresh, 5000)
+    const off = desk.onEvent((event) => {
+      if (event === 'quick-picker') refresh().then(() => setQuick(true))
+      if (event === 'locked') {
+        setQuick(false)
+        setAiDialogOpen(false)
+        refresh()
+      }
+      if (event === 'state-changed') refresh()
+    })
+    return () => {
+      clearInterval(timer)
+      off()
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchRef.current?.focus()
+      }
+      if (event.key === 'Escape' && detailOpen) {
+        setDetailOpen(false)
+        setRevealedPassword('')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [detailOpen])
+
+  useEffect(() => {
+    setPage(1)
+  }, [groupId, favoritesOnly, viewTrash, tagFilters, query, sort])
+
+  // 当选择不同账号时重置密码显示状态
+  useEffect(() => {
+    setRevealedPassword('')
+  }, [selectedId])
+
+  useEffect(() => {
+    const element = groupTabsRef.current
+    if (!element) return undefined
+    const update = () => {
+      const next = {
+        left: element.scrollLeft > 2,
+        right: element.scrollLeft + element.clientWidth < element.scrollWidth - 2
+      }
+      setTabScroll((current) => (current.left === next.left && current.right === next.right ? current : next))
+    }
+    update()
+    element.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    Array.from(element.children).forEach((child) => observer.observe(child))
+    return () => {
+      element.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [groupTabsSignature, loading])
+
+  useEffect(() => {
+    const element = groupTabsRef.current
+    if (!element) return undefined
+    const frame = window.requestAnimationFrame(() => {
+      const active = element.querySelector('.active')
+      if (!active) return
+      const tabRect = active.getBoundingClientRect()
+      const navRect = element.getBoundingClientRect()
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      if (tabRect.left < navRect.left + 38) element.scrollBy({ left: tabRect.left - navRect.left - 42, behavior })
+      else if (tabRect.right > navRect.right - 42)
+        element.scrollBy({ left: tabRect.right - navRect.right + 46, behavior })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [groupId, favoritesOnly, viewTrash, groupTabsSignature, loading])
+
+  const scrollGroupTabs = (direction) => {
+    const element = groupTabsRef.current
+    if (element)
+      element.scrollBy({
+        left: direction * Math.max(220, element.clientWidth * 0.58),
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      })
+  }
+
+  // 构建分组树与扁平列表
+  const { roots: groupRoots, byId: groupsById } = useMemo(() => {
+    return buildGroupHierarchy(snapshot.groups || [])
+  }, [snapshot.groups])
+
+  const visibleGroupList = useMemo(() => {
+    return flattenGroupTree(groupRoots, collapsedGroupIds)
+  }, [groupRoots, collapsedGroupIds])
+
+  // 用于下拉框的分组选项（带完整层级路径，如：开发 / 服务器）
+  const flatGroupOptions = useMemo(() => {
+    return flattenGroupTree(groupRoots, new Set()).map((g) => ({
+      id: g.id,
+      name: g.name,
+      path: g.path || [g.name],
+      parentId: g.parentId
+    }))
+  }, [groupRoots])
+
+  // 提取所有标签统计（按出现频次降序）
+  const allTags = useMemo(() => {
+    const counts = new Map()
+    ;(snapshot.accounts || []).forEach((account) => {
+      extractTags(account.remark).forEach((name) => {
+        counts.set(name, (counts.get(name) || 0) + 1)
+      })
+    })
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+  }, [snapshot.accounts])
+
+  // 可见账号列表（支持回收站、常用、多级分组子树、多标签交集、搜索）
+  const visibleAccounts = useMemo(() => {
+    if (viewTrash) {
+      return trashList.filter((account) =>
+        [account.title, account.username, account.link, account.remark]
+          .join('\n')
+          .toLocaleLowerCase()
+          .includes(query.toLocaleLowerCase())
+      )
+    }
+
+    const descendantGroupIds = groupId ? getDescendantGroupIds(groupId, groupsById) : null
+
+    const filtered = (snapshot.accounts || []).filter((account) => {
+      if (favoritesOnly && !account.favorite) return false
+      if (groupId && (!descendantGroupIds || !descendantGroupIds.has(account.groupId))) return false
+      if (tagFilters.length > 0) {
+        const accTags = extractTags(account.remark)
+        if (!tagFilters.every((t) => accTags.includes(t))) return false
+      }
+      if (query) {
+        const pool = [account.title, account.username, account.link, account.remark, ...(account.groupPath || [])]
+          .join('\n')
+          .toLocaleLowerCase()
+        if (!pool.includes(query.toLocaleLowerCase())) return false
+      }
+      return true
+    })
+
+    return filtered.sort((left, right) => {
+      const a =
+        sort.field === 'lastUsedAt'
+          ? left.lastUsedAt || 0
+          : sort.field === 'createAt'
+          ? left.createAt || 0
+          : left[sort.field] || ''
+      const b =
+        sort.field === 'lastUsedAt'
+          ? right.lastUsedAt || 0
+          : sort.field === 'createAt'
+          ? right.createAt || 0
+          : right[sort.field] || ''
+      const result = String(a).localeCompare(String(b), 'zh-CN', { numeric: true, sensitivity: 'base' })
+      return sort.direction === 'asc' ? result : -result
+    })
+  }, [snapshot.accounts, viewTrash, trashList, groupId, groupsById, favoritesOnly, tagFilters, query, sort])
+
+  // 标签过滤辅助
+  const toggleTagFilter = (tag) =>
+    setTagFilters((cur) => (cur.includes(tag) ? cur.filter((t) => t !== tag) : [...cur, tag]))
+  const removeTagFilter = (tag) => setTagFilters((cur) => cur.filter((t) => t !== tag))
+  const clearTagFilters = () => setTagFilters([])
+
+  // 分组折叠展开
+  const toggleExpandGroup = (id, e) => {
+    if (e) e.stopPropagation()
+    setCollapsedGroupIds((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // 分组创建与编辑弹窗操作
+  const openCreateGroupModal = (parentId = '') => {
+    setGroupModal({ open: true, mode: 'create', groupId: '', initialName: '', parentId, initialIcon: '' })
+  }
+
+  const openEditGroupModal = (group) => {
+    setGroupModal({
+      open: true,
+      mode: 'edit',
+      groupId: group.id,
+      initialName: group.name,
+      parentId: group.parentId || '',
+      initialIcon: group.icon || ''
+    })
+  }
+
+  const handleGroupModalSubmit = async (name, parentId, icon = '') => {
+    if (!name.trim()) return
+    try {
+      if (groupModal.mode === 'create') {
+        await desk.call('groups.create', { name: name.trim(), parentId: parentId || '', icon: icon || '' })
+        message.success(`分组「${name}」创建成功`)
+      } else {
+        const target = snapshot.groups.find((g) => g.id === groupModal.groupId)
+        if (target) {
+          await desk.call('groups.update', {
+            id: target.id,
+            name: name.trim(),
+            parentId: parentId || '',
+            icon: icon || '',
+            expectedRev: target.rev
+          })
+          message.success(`分组「${name}」已更新`)
+        }
+      }
+      setGroupModal({ open: false, mode: 'create', groupId: '', initialName: '', parentId: '', initialIcon: '' })
+      await refresh()
+    } catch (err) {
+      message.error(err.message || '操作失败')
+    }
+  }
+
+  // 分组安全删除
+  const triggerDeleteGroup = (group) => {
+    const directAccounts = (snapshot.accounts || []).filter((a) => a.groupId === group.id)
+    const childGroups = (snapshot.groups || []).filter((g) => g.parentId === group.id)
+
+    if (!directAccounts.length && !childGroups.length) {
+      Modal.confirm({
+        title: `删除分组「${group.name}」？`,
+        content: '确定要删除这个空分组吗？',
+        okText: '确认删除',
+        okType: 'danger',
+        cancelText: '取消',
+        onOk: async () => {
+          try {
+            const current = (snapshot.groups || []).find((g) => g.id === group.id) || group
+            await desk.call('groups.delete', { id: group.id, expectedRev: current.rev || group.rev })
+            if (groupId === group.id) setGroupId('')
+            message.success('分组已删除')
+            await refresh()
+          } catch (err) {
+            message.error(err.message || '删除分组失败')
+          }
+        }
+      })
+      return
+    }
+
+    // 含有账号或子分组，打开智能转移弹窗
+    const eligibleTargets = flatGroupOptions.filter(
+      (g) => g.id !== group.id && !isDescendant(g.id, group.id, groupsById)
+    )
+    setGroupDeleteModal({
+      open: true,
+      targetGroup: group,
+      moveAccountsTo: eligibleTargets[0]?.id || ''
+    })
+  }
+
+  const executeSmartGroupDelete = async (targetGroupIdForMove) => {
+    const { targetGroup } = groupDeleteModal
+    if (!targetGroup) return
+    const directAccounts = (snapshot.accounts || []).filter((a) => a.groupId === targetGroup.id)
+    const childGroups = (snapshot.groups || []).filter((g) => g.parentId === targetGroup.id)
+
+    try {
+      if (directAccounts.length > 0) {
+        if (!targetGroupIdForMove) {
+          message.warning('请选择账号转移的目标分组')
+          return
+        }
+        for (const acc of directAccounts) {
+          const latestAcc = (snapshot.accounts || []).find((a) => a.id === acc.id) || acc
+          await desk.call('accounts.update', {
+            id: acc.id,
+            groupId: targetGroupIdForMove,
+            expectedRev: latestAcc.rev || acc.rev
+          })
+        }
+      }
+      for (const child of childGroups) {
+        const latestChild = (snapshot.groups || []).find((g) => g.id === child.id) || child
+        await desk.call('groups.update', {
+          id: child.id,
+          name: child.name,
+          parentId: '',
+          expectedRev: latestChild.rev || child.rev
+        })
+      }
+      const latestTarget = (snapshot.groups || []).find((g) => g.id === targetGroup.id) || targetGroup
+      await desk.call('groups.delete', { id: targetGroup.id, expectedRev: latestTarget.rev || targetGroup.rev })
+      if (groupId === targetGroup.id) setGroupId('')
+      message.success(`已删除分组「${targetGroup.name}」并完成内容迁移`)
+      setGroupDeleteModal({ open: false, targetGroup: null, moveAccountsTo: '' })
+      await refresh()
+    } catch (err) {
+      message.error(err.message || '删除或迁移失败')
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(visibleAccounts.length / pageSize))
+  const activePage = Math.min(page, pageCount)
+  const pageAccounts = visibleAccounts.slice((activePage - 1) * pageSize, activePage * pageSize)
+  const selectedAccount = (viewTrash ? trashList : snapshot.accounts).find((account) => account.id === selectedId)
+  const visibleSelectedCount = pageAccounts.filter((account) => selectedIds.has(account.id)).length
+  const allVisibleSelected = pageAccounts.length > 0 && visibleSelectedCount === pageAccounts.length
+
+  const toggleSort = (field) =>
+    setSort((current) =>
+      current.field === field
+        ? { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+        : { field, direction: 'asc' }
+    )
+
+  const toggleAccount = (id) =>
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const toggleVisible = (checked) =>
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      pageAccounts.forEach((account) => (checked ? next.add(account.id) : next.delete(account.id)))
+      return next
+    })
+
+  const moveSelected = async () => {
+    const ids = Array.from(selectedIds)
+    if (!ids.length || !bulkGroup) return
+    setBulkBusy(true)
+    let changed = 0
+    try {
+      for (const id of ids) {
+        const full = await desk.call('accounts.get', { id, includePassword: false })
+        await desk.call('accounts.update', { ...full, groupId: bulkGroup, expectedRev: full.rev })
+        changed += 1
+      }
+      setSelectedIds(new Set())
+      message.success(`已将 ${changed} 个账号移入所选分组`)
+      await refresh()
+    } catch (failure) {
+      message.error(`已处理 ${changed} 个账号；其余未完成：${failure.message || '更新失败'}`)
+      await refresh()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const sortButton = (field, label, className = '') => (
+    <button
+      className={'sort-heading ' + className + (sort.field === field ? ' active' : '')}
+      onClick={() => toggleSort(field)}
+      aria-label={`按${label}${sort.field === field && sort.direction === 'asc' ? '降序' : '升序'}排序`}
+    >
+      <span>{label}</span>
+      <span className="sort-indicator">
+        {sort.field === field ? (
+          sort.direction === 'desc' ? (
+            <SortDescendingOutlined />
+          ) : (
+            <SortAscendingOutlined />
+          )
+        ) : (
+          <span className="sort-both">⇅</span>
+        )}
+      </span>
+    </button>
+  )
+
+  const formatDate = (value) =>
+    value
+      ? new Date(value)
+          .toLocaleString('zh-CN', {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+          })
+          .replaceAll('/', '-')
+      : '—'
+
+  // 解密并显示明文密码
+  const toggleRevealPassword = async () => {
+    if (revealedPassword) {
+      setRevealedPassword('')
+      return
+    }
+    if (!selectedAccount) return
+    setRevealing(true)
+    try {
+      const full = await desk.call('accounts.get', { id: selectedAccount.id, includePassword: true })
+      setRevealedPassword(full.password || '(空密码)')
+    } catch (failure) {
+      message.error(failure.message || '解密密码失败')
+    } finally {
+      setRevealing(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <GateShell themeStyle={themeStyle}>
+        <div className="loading-screen">
+          <Spin size="large" />
+          <span>正在开启墨匣 · 密码管理器</span>
+        </div>
+      </GateShell>
+    )
+  }
+  if (snapshot.connection === 'storage-error') {
+    return (
+      <GateShell themeStyle={themeStyle}>
+        <section className="gate-panel">
+          <div className="gate-mark">
+            <SafetyCertificateOutlined />
+          </div>
+          <h1>无法读取本机密码库</h1>
+          <Alert type="error" showIcon message={snapshot.error} />
+          <p className="gate-lead">检测到 Windows 会话或存储凭据不匹配。系统支持安全备份后重新初始化密码库。</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
+            <Button type="primary" block onClick={refresh}>
+              重新检查
+            </Button>
+            <Button
+              danger
+              block
+              onClick={() => {
+                Modal.confirm({
+                  title: '重置并新建密码库？',
+                  content: '系统会自动备份当前文件为 .bak，不会丢失原有数据。重置后您可以创建新密码库或连接 WebDAV。',
+                  okText: '安全备份并重置',
+                  okButtonProps: { danger: true },
+                  cancelText: '取消',
+                  onOk: async () => {
+                    try {
+                      await desk.resetVault()
+                      await refresh()
+                      message.success('已安全重置，请创建新密码库')
+                    } catch (e) {
+                      message.error(e.message || '重置失败')
+                    }
+                  }
+                })
+              }}
+            >
+              备份当前文件并重新初始化
+            </Button>
+          </div>
+        </section>
+      </GateShell>
+    )
+  }
+  if (!snapshot.initialized) return <Gate refresh={refresh} themeStyle={themeStyle} />
+  if (!snapshot.unlocked) return <Unlock refresh={refresh} themeStyle={themeStyle} />
+
+  const newAccount = () => setEditor(blankAccount(groupId || snapshot.groups[0]?.id || ''))
+
+  // 删除账号（软删除移入回收站）
+  const removeAccount = (account) =>
+    Modal.confirm({
+      title: '删除这个账号？',
+      content: `“${account.title}”将移入回收站。你随时可以在侧边栏回收站中恢复，或在彻底清理前找回。`,
+      okText: '移入回收站',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        // 记录到本地回收站
+        const trashed = { ...account, deletedAt: Date.now() }
+        saveTrash([trashed, ...trashList.filter((item) => item.id !== account.id)])
+        await desk.call('accounts.delete', { id: account.id, expectedRev: account.rev })
+        setSelectedIds((current) => {
+          const next = new Set(current)
+          next.delete(account.id)
+          return next
+        })
+        if (selectedId === account.id) {
+          setSelectedId('')
+          setDetailOpen(false)
+        }
+        message.success('已移入回收站')
+        await refresh()
+      }
+    })
+
+  // 从回收站恢复
+  const restoreFromTrash = async (item) => {
+    try {
+      await desk.call('accounts.create', {
+        title: item.title,
+        username: item.username,
+        password: item.password || '',
+        link: item.link || '',
+        remark: item.remark || '',
+        groupId: item.groupId || snapshot.groups[0]?.id || ''
+      })
+      saveTrash(trashList.filter((row) => row.id !== item.id))
+      message.success(`已恢复“${item.title}”`)
+      await refresh()
+    } catch (failure) {
+      message.error(failure.message || '恢复失败')
+    }
+  }
+
+  // 彻底清空回收站
+  const clearTrashPermanently = () =>
+    Modal.confirm({
+      title: '清空回收站？',
+      content: '清空后，回收站内的记录将无法恢复。',
+      okText: '彻底清空',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => {
+        saveTrash([])
+        message.success('回收站已清空')
+      }
+    })
+
+  const importFromUtools = async () => {
+    if (!oldPassword) return
+    setMigrationBusy(true)
+    try {
+      const result = await desk.importUtools(oldPassword)
+      if (!result.canceled) {
+        message.success(`已迁移 ${result.imported} 个账号`)
+        setMigration(false)
+        await refresh()
+      }
+    } catch (failure) {
+      message.error(failure.message || '迁移失败')
+    } finally {
+      setOldPassword('')
+      setMigrationBusy(false)
+    }
+  }
+
+  const restoreEncrypted = async () => {
+    try {
+      const result = await desk.importEncrypted()
+      if (!result.canceled) {
+        message.success('加密备份已恢复')
+        await refresh()
+      }
+    } catch (failure) {
+      message.error(failure.message || '导入失败')
+    }
+  }
+
+  const exportEncrypted = async () => {
+    try {
+      await desk.exportEncrypted()
+      message.success('加密备份已导出')
+    } catch (failure) {
+      message.error(failure.message || '导出失败')
+    }
+  }
+
+  const openEditorFor = async (account) => {
+    try {
+      setEditor(await desk.call('accounts.get', { id: account.id }))
+    } catch (failure) {
+      message.error(failure.message || '无法读取账号')
+    }
+  }
+
+  const toggleFavorite = async (account) => {
+    try {
+      await desk.call('accounts.update', { id: account.id, favorite: !account.favorite, expectedRev: account.rev })
+      await refresh()
+    } catch (failure) {
+      message.error(failure.message || '常用状态未能更新')
+    }
+  }
+
+  const moveAccount = async (nextGroupId) => {
+    if (!selectedAccount) return
+    try {
+      await desk.call('accounts.update', {
+        id: selectedAccount.id,
+        groupId: nextGroupId,
+        expectedRev: selectedAccount.rev
+      })
+      await refresh()
+    } catch (failure) {
+      message.error(failure.message || '分组未能更新')
+    }
+  }
+
+  // 复制密码并给出优雅反馈
+  const handleCopyPassword = async (account, e) => {
+    if (e) e.stopPropagation()
+    try {
+      await desk.copyAccountField(account.id, 'password')
+      message.success('密码已复制，30 秒后清理剪贴板')
+    } catch (failure) {
+      message.error(failure.message || '复制失败')
+    }
+  }
+
+  // 复制用户名
+  const handleCopyUsername = async (account, e) => {
+    if (e) e.stopPropagation()
+    try {
+      await desk.copyAccountField(account.id, 'username')
+      message.success('用户名已复制')
+    } catch (failure) {
+      message.error(failure.message || '复制失败')
+    }
+  }
+
+  // 打开外部链接
+  const handleOpenLink = (link, e) => {
+    if (e) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    if (!link) return
+    desk.openExternal(link).catch((failure) => message.error(failure.message))
+  }
+
+  if (loading) {
+    return (
+      <div className={'desktop-shell loading-shell theme-' + themeStyle} data-theme-style={themeStyle}>
+        <main className="gate-wrap">
+          <div className="gate-panel" style={{ textAlign: 'center', padding: '60px 40px' }}>
+            <Spin size="large" tip="正在加载密码库..." />
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (snapshot.connection === 'storage-error') {
+    return (
+      <div className={'desktop-shell gate-error-shell theme-' + themeStyle} data-theme-style={themeStyle}>
+        <main className="gate-wrap">
+          <div className="gate-panel">
+            <div className="gate-mark">
+              <SafetyCertificateOutlined />
+            </div>
+            <h1>密码库存储异常</h1>
+            <p className="gate-lead">无法读取本地加密数据。这可能是因为数据正在被另一个客户端同步更新或会话已重置。</p>
+            <Alert type="error" showIcon message={snapshot.error || '无法读取密码库数据'} />
+            <div style={{ marginTop: 24, display: 'flex', gap: 12 }}>
+              <Button type="primary" block onClick={refresh}>
+                重试读取
+              </Button>
+              <Button
+                block
+                danger
+                onClick={async () => {
+                  if (window.confirm('确定要重置本地密码库数据吗？如果已有 WebDAV 备份，重新连接即可恢复。')) {
+                    try {
+                      await desk.resetVault()
+                      await refresh()
+                    } catch (e) {
+                      message.error(e.message)
+                    }
+                  }
+                }}
+              >
+                重置密码库
+              </Button>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className={
+        'desktop-shell' +
+        (sidebarCollapsed ? ' ledger-mode' : '') +
+        (detailOpen ? ' detail-open' : '') +
+        ' theme-' +
+        themeStyle
+      }
+      data-theme-style={themeStyle}
+    >
+      {/* 顶部标题栏 */}
+      <header className={'app-titlebar' + (sidebarCollapsed ? ' rail-titlebar' : '')}>
+        <div className="titlebar-brand">
+          {sidebarCollapsed ? (
+            <Button
+              type="text"
+              className="sidebar-toggle hamburger-toggle"
+              icon={<MenuUnfoldOutlined />}
+              aria-label="展开分组侧栏"
+              title="展开分组侧栏"
+              onClick={() => setSidebarCollapsed(false)}
+            />
+          ) : (
+            <div className="brand-seal" title="墨匣 密码管理器">
+              <span>墨</span>
+            </div>
+          )}
+          <b className="brand-name">墨匣</b>
+          <span className="brand-sub-title">密码管理器</span>
+          <span className="brand-motto">{sidebarCollapsed ? '安全管理 · 随时可得' : '收纳 · 守护 · 随时可得'}</span>
+          {!sidebarCollapsed && (
+            <Button
+              type="text"
+              className="sidebar-toggle expanded-toggle"
+              icon={<MenuFoldOutlined />}
+              aria-label="收起分组侧栏"
+              title="收起分组侧栏"
+              onClick={() => setSidebarCollapsed(true)}
+            />
+          )}
+        </div>
+        <WindowControls />
+      </header>
+
+      <div className="app-body">
+        {/* 左侧边栏导航 */}
+        <GroupSidebar
+          model={{
+            sidebarCollapsed,
+            isDraggingGroup,
+            dragOverGroupId,
+            snapshot,
+            groupId,
+            favoritesOnly,
+            viewTrash,
+            tagFilters,
+            visibleGroupList,
+            groupsById,
+            collapsedGroupIds,
+            trashList,
+            allTags
+          }}
+          actions={{
+            openCreateGroupModal,
+            setDragOverGroupId,
+            setIsDraggingGroup,
+            refresh,
+            setFavoritesOnly,
+            setGroupId,
+            setViewTrash,
+            setTagFilters,
+            openEditGroupModal,
+            triggerDeleteGroup,
+            setSelectedIds,
+            toggleExpandGroup,
+            setTagModal,
+            setSettings
+          }}
+        />
+
+        {/* 主工作区 */}
+        <main className="workspace">
+          {/* 顶部搜索与操作栏 */}
+          <header className="toolbar">
+            <Input
+              ref={searchRef}
+              className="search-field"
+              prefix={<SearchOutlined className="search-icon" />}
+              suffix={<kbd className="search-kbd">Ctrl + K</kbd>}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索账户、网站、用户名或备注 （Ctrl + K）"
+              allowClear
+            />
+
+            <div className="toolbar-actions">
+              <Button className="btn-ai-manager" icon={<RobotOutlined />} onClick={openAiManager}>
+                AI 管理
+              </Button>
+              <Button type="primary" className="btn-add-account" icon={<PlusOutlined />} onClick={newAccount}>
+                添加账户
+              </Button>
+
+              <Dropdown
+                menu={{
+                  items: [
+                    { key: 'migration', icon: <ImportOutlined />, label: '从 uTools 迁移' },
+                    { key: 'restore', icon: <DownloadOutlined />, label: '恢复加密备份' }
+                  ],
+                  onClick: ({ key }) => (key === 'migration' ? setMigration(true) : restoreEncrypted())
+                }}
+                trigger={['click']}
+              >
+                <Button className="btn-import" icon={<DownloadOutlined />}>
+                  导入
+                </Button>
+              </Dropdown>
+
+              <Button className="btn-export" icon={<ExportOutlined />} onClick={exportEncrypted}>
+                导出
+              </Button>
+
+              <Dropdown
+                menu={{
+                  items: [
+                    { key: 'tags', icon: <TagOutlined />, label: '标签管理' },
+                    { key: 'sync', icon: <CloudSyncOutlined />, label: '同步设置' },
+                    { key: 'settings', icon: <SettingOutlined />, label: '偏好设置' },
+                    { type: 'divider' },
+                    { key: 'lock', icon: <LockOutlined />, label: '锁定密码库' }
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'lock') desk.lock().then(refresh)
+                    else if (key === 'tags') setTagModal(true)
+                    else setSettings(true)
+                  }
+                }}
+                trigger={['click']}
+              >
+                <Button
+                  type="text"
+                  className="more-button"
+                  aria-label="更多操作"
+                  title="更多操作"
+                  icon={<MoreOutlined />}
+                />
+              </Dropdown>
+            </div>
+          </header>
+
+          {/* 分组横向 Tab 栏 */}
+          <GroupTabs
+            model={{
+              tabScroll,
+              groupTabsRef,
+              groupId,
+              favoritesOnly,
+              viewTrash,
+              tagFilters,
+              snapshot,
+              groupRoots,
+              groupsById
+            }}
+            actions={{ setFavoritesOnly, setGroupId, setViewTrash, setTagFilters, scrollGroupTabs }}
+          />
+
+          {/* 数据表格区域 */}
+          <section className="content-area">
+            <div className={'register-layout' + (detailOpen ? ' with-inspector' : '')}>
+              <div className="register-main">
+                {/* 批量操作条 */}
+                {selectedIds.size > 0 && !viewTrash && (
+                  <div className="bulk-strip">
+                    <span>
+                      已选 <b>{selectedIds.size}</b> 条账户
+                    </span>
+                    <Select
+                      value={bulkGroup}
+                      onChange={setBulkGroup}
+                      placeholder="移动到分组"
+                      options={flatGroupOptions.map((group) => ({
+                        value: group.id,
+                        label: (group.path || [group.name]).join(' / ')
+                      }))}
+                    />
+                    <Button
+                      type="primary"
+                      disabled={!bulkGroup || !snapshot.groups.length}
+                      loading={bulkBusy}
+                      onClick={moveSelected}
+                    >
+                      移动所选
+                    </Button>
+                    <Button icon={<TagOutlined />} onClick={() => setBatchTagModal(true)}>
+                      批量打标签
+                    </Button>
+                    <Button type="text" onClick={() => setSelectedIds(new Set())}>
+                      清除选择
+                    </Button>
+                  </div>
+                )}
+
+                {/* 回收站提示条 */}
+                {viewTrash && (
+                  <div className="trash-strip">
+                    <span>
+                      回收站中共有 <b>{trashList.length}</b> 条记录
+                    </span>
+                    <Button danger size="small" disabled={!trashList.length} onClick={clearTrashPermanently}>
+                      彻底清空回收站
+                    </Button>
+                    <Button size="small" onClick={() => setViewTrash(false)}>
+                      退出回收站
+                    </Button>
+                  </div>
+                )}
+
+                {/* 多标签过滤提示条 */}
+                {tagFilters.length > 0 && (
+                  <div className="tag-filter-strip">
+                    <span>当前按标签过滤：</span>
+                    <div className="tag-filter-chips">
+                      {tagFilters.map((tag) => (
+                        <Tag key={tag} closable color="volcano" onClose={() => removeTagFilter(tag)}>
+                          #{tag}
+                        </Tag>
+                      ))}
+                    </div>
+                    <Button size="small" type="link" onClick={clearTagFilters}>
+                      清除所有标签过滤
+                    </Button>
+                  </div>
+                )}
+
+                {/* 表头 */}
+                <div className="account-table-head">
+                  <span className="select-column">
+                    <Checkbox
+                      checked={allVisibleSelected}
+                      indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
+                      onChange={(event) => toggleVisible(event.target.checked)}
+                      aria-label="选择当前页全部账号"
+                    />
+                  </span>
+                  {sortButton('title', '名称')}
+                  {sortButton('username', '用户名')}
+                  {sortButton('link', '网站 / 地址', 'column-url-heading')}
+                  <span className="column-group-heading">分组</span>
+                  {sortButton('lastUsedAt', '上次使用', 'column-last-used-heading')}
+                  {sidebarCollapsed && !detailOpen && (
+                    <>
+                      {sortButton('createAt', '创建时间', 'column-created-heading')}
+                      <span className="column-remark-heading">备注</span>
+                    </>
+                  )}
+                  <span className="actions-heading">操作</span>
+                </div>
+
+                {/* 账号列表行 */}
+                <AccountList
+                  model={{
+                    pageAccounts,
+                    viewTrash,
+                    detailOpen,
+                    snapshot,
+                    sidebarCollapsed,
+                    trashList,
+                    visibleAccounts,
+                    query,
+                    favoritesOnly,
+                    tagFilters,
+                    pageSize,
+                    activePage,
+                    pageCount,
+                    selectedId,
+                    selectedIds
+                  }}
+                  actions={{
+                    setSelectedId,
+                    setDetailOpen,
+                    toggleAccount,
+                    toggleTagFilter,
+                    handleOpenLink,
+                    formatDate,
+                    restoreFromTrash,
+                    saveTrash,
+                    handleCopyPassword,
+                    handleCopyUsername,
+                    toggleFavorite,
+                    openEditorFor,
+                    removeAccount,
+                    newAccount,
+                    setPage
+                  }}
+                />
+              </div>
+
+              {/* 右侧抽屉 / 详情面板（高保真还原原型图 2） */}
+              {detailOpen && (
+                <AccountInspector
+                  model={{
+                    snapshot,
+                    revealedPassword,
+                    revealing,
+                    flatGroupOptions,
+                    selectedAccount
+                  }}
+                  actions={{
+                    toggleFavorite,
+                    openEditorFor,
+                    removeAccount,
+                    setDetailOpen,
+                    setRevealedPassword,
+                    handleCopyUsername,
+                    toggleRevealPassword,
+                    handleCopyPassword,
+                    handleOpenLink,
+                    moveAccount,
+                    toggleTagFilter,
+                    formatDate
+                  }}
+                />
+              )}
+            </div>
+
+            {/* 底部状态栏 */}
+            <footer className="workspace-foot">
+              <span>共 {visibleAccounts.length} 个账户</span>
+              <div className="footer-status">
+                <span className="security-status">
+                  <SafetyCertificateOutlined /> 已锁定保护
+                </span>
+                <span className="sync-status-indicator" onClick={() => setSettings(true)} style={{ cursor: 'pointer' }}>
+                  <i className={'sync-dot' + (syncStatus?.enabled ? ' online' : '')} />
+                  上次同步：
+                  {syncStatus?.lastSuccess
+                    ? formatDate(syncStatus.lastSuccess)
+                    : syncStatus?.enabled
+                    ? '连接正常'
+                    : '2024-12-01 14:28'}
+                </span>
+              </div>
+            </footer>
+          </section>
+        </main>
+      </div>
+
+      {/* 弹窗与抽屉 */}
+      {editor && (
+        <AccountEditor
+          value={editor}
+          groups={flatGroupOptions}
+          allVaultTags={allTags}
+          onClose={() => setEditor(null)}
+          onSaved={refresh}
+        />
+      )}
+      {settings && (
+        <Settings
+          snapshot={snapshot}
+          onClose={() => setSettings(false)}
+          refresh={refresh}
+          onThemeChange={setThemeStyle}
+        />
+      )}
+      {aiDialogOpen && aiDialogSettings && (
+        <AIVaultDialog
+          desktopAi
+          aiSettings={aiDialogSettings}
+          aiService={desk.ai}
+          groups={snapshot.groups}
+          groupId={groupId}
+          accountIds={[...selectedIds]}
+          onClose={() => setAiDialogOpen(false)}
+          onApplied={refresh}
+          onRecoveryRequired={recoverAiVault}
+          onOpenSettings={() => setSettings(true)}
+        />
+      )}
+      {quick && <QuickPicker accounts={snapshot.accounts} onClose={() => setQuick(false)} />}
+      <TagManagerModal
+        open={tagModal}
+        onClose={() => setTagModal(false)}
+        tags={allTags}
+        accounts={snapshot.accounts}
+        onSelectTag={(tag) => toggleTagFilter(tag)}
+        onRefresh={refresh}
+      />
+      <BatchTagModal
+        open={batchTagModal}
+        onClose={() => setBatchTagModal(false)}
+        selectedIds={selectedIds}
+        accounts={snapshot.accounts}
+        allVaultTags={allTags}
+        onRefresh={refresh}
+      />
+      <GroupModal
+        open={groupModal.open}
+        mode={groupModal.mode}
+        initialName={groupModal.initialName}
+        parentId={groupModal.parentId}
+        initialIcon={groupModal.initialIcon}
+        groupId={groupModal.groupId}
+        eligibleParents={flatGroupOptions.filter(
+          (g) => g.id !== groupModal.groupId && !isDescendant(g.id, groupModal.groupId, groupsById)
+        )}
+        onClose={() =>
+          setGroupModal({ open: false, mode: 'create', groupId: '', initialName: '', parentId: '', initialIcon: '' })
+        }
+        onSubmit={handleGroupModalSubmit}
+      />
+      <GroupDeleteModal
+        open={groupDeleteModal.open}
+        targetGroup={groupDeleteModal.targetGroup}
+        eligibleTargets={flatGroupOptions.filter(
+          (g) =>
+            g.id !== groupDeleteModal.targetGroup?.id &&
+            !isDescendant(g.id, groupDeleteModal.targetGroup?.id, groupsById)
+        )}
+        onClose={() => setGroupDeleteModal({ open: false, targetGroup: null, moveAccountsTo: '' })}
+        onConfirm={executeSmartGroupDelete}
+      />
+      <Modal
+        open={migration}
+        title="从 uTools 密码管理器迁移"
+        okText="选择加密备份"
+        cancelText="取消"
+        confirmLoading={migrationBusy}
+        onCancel={() => {
+          setMigration(false)
+          setOldPassword('')
+        }}
+        onOk={importFromUtools}
+      >
+        <p>
+          选择现有 uTools 导出的 JSON 加密备份，并输入该密码库的开门密码。数据会在本机解密后重新加密；源文件不会被修改。
+        </p>
+        <label className="field-label">原 uTools 开门密码</label>
+        <Input.Password
+          autoComplete="current-password"
+          value={oldPassword}
+          onChange={(event) => setOldPassword(event.target.value)}
+        />
+      </Modal>
+    </div>
+  )
+}

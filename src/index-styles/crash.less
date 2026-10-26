@@ -1,0 +1,125 @@
+// 界面兜底页：不依赖 antd 主题，保证任何情况下都能正常显示
+.app-crash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  box-sizing: border-box;
+  background: linear-gradient(160deg, #f4f6fb 0%, #e8ecf5 100%);
+  color: #1f2329;
+  font-family: system-ui, "PingFang SC", "Microsoft Yahei", sans-serif;
+
+  .app-crash-card {
+    width: 100%;
+    max-width: 520px;
+    padding: 24px;
+    border: 1px solid rgba(31, 35, 41, 0.08);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+  }
+
+  .app-crash-title {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+
+  .app-crash-desc {
+    font-size: 13px;
+    line-height: 1.7;
+    color: #4b5563;
+  }
+
+  .app-crash-detail {
+    max-height: 180px;
+    margin: 14px 0;
+    padding: 12px;
+    overflow: auto;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.05);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .app-crash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .app-crash-button {
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid rgba(31, 35, 41, 0.18);
+    border-radius: 8px;
+    background: #fff;
+    color: #1f2329;
+    font-size: 13px;
+    cursor: pointer;
+
+    &:hover {
+      border-color: #2f6fed;
+      color: #2f6fed;
+    }
+  }
+
+  .app-crash-button-primary {
+    border-color: transparent;
+    background: #2f6fed;
+    color: #fff;
+
+    &:hover {
+      background: #1f5ed6;
+      color: #fff;
+    }
+  }
+
+  .app-crash-hint {
+    margin-top: 14px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #6b7280;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-crash {
+    background: linear-gradient(160deg, #1b1d22 0%, #14161a 100%);
+    color: #e8eaed;
+
+    .app-crash-card {
+      border-color: rgba(255, 255, 255, 0.1);
+      background: #23262c;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .app-crash-desc {
+      color: #b6bcc6;
+    }
+
+    .app-crash-detail {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .app-crash-button {
+      border-color: rgba(255, 255, 255, 0.2);
+      background: #2b2f36;
+      color: #e8eaed;
+    }
+
+    .app-crash-button-primary {
+      border-color: transparent;
+      background: #2f6fed;
+      color: #fff;
+    }
+
+    .app-crash-hint {
+      color: #9aa3b2;
+    }
+  }
+}
+

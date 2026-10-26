@@ -1,0 +1,78 @@
+// 响应式窄屏调整（兼容 Sidepanel 抽屉宽度 320px~450px）
+@media (max-width: 899px) {
+  .vault-shell-sidepanel {
+    .vault-header {
+      min-height: 44px;
+      height: 44px;
+      padding: 0 10px;
+    }
+
+    .brand-sub-title,
+    .vault-mode-caption {
+      display: none;
+    }
+
+    .vault-workspace {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .account-list-panel {
+      border-right: 0;
+    }
+
+    .account-list-scroll {
+      max-height: none;
+      overflow: visible;
+    }
+
+    .account-editor {
+      display: none;
+    }
+
+    .is-inspecting,
+    .is-editing {
+      .site-quick-access,
+      .vault-toolbar,
+      .group-navigation,
+      .account-list-panel {
+        display: none;
+      }
+
+      .account-editor {
+        display: flex;
+        min-height: calc(100dvh - 70px);
+        border: 1px solid @border-rule;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+    }
+
+    .account-editor-heading .editor-back {
+      display: inline-flex;
+    }
+  }
+}
+
+@media (max-width: 429px) {
+  .vault-header-actions .ant-btn {
+    width: 26px;
+    min-width: 26px;
+    height: 26px;
+    min-height: 26px;
+  }
+  .vault-status {
+    padding: 0 6px;
+    font-size: 10px;
+  }
+  .match-item-actions .ant-btn {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+

@@ -1,0 +1,177 @@
+// 墨匣 / 密码助手 Windows 客户端样式表
+// 设计语汇：温润宣纸底色、朱砂沉红印章、古雅墨黑排印、秩序化现代桌面表格
+
+@ink: #23201a;
+@ink-secondary: #585145;
+@muted: #797163;
+@border-rule: #dfd6c4;
+@border-light: #ece4d4;
+@paper: #f4eee2;
+@paper-sidebar: #ede6d8;
+@paper-card: #faf6ee;
+@paper-light: #ffffff;
+@vermilion: #9e3a34;
+@vermilion-hover: #832b26;
+@vermilion-light: rgba(158, 58, 52, 0.08);
+@vermilion-glow: rgba(158, 58, 52, 0.18);
+@tag-bg: #e6dfce;
+
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; height: 100%; min-width: 0; margin: 0; padding: 0; }
+body {
+  color-scheme: light;
+  overflow: hidden;
+  color: @ink;
+  background: @paper;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Serif CJK SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: auto;
+}
+
+button, input, textarea, .ant-btn, .ant-input, .ant-select { font: inherit; }
+button { color: inherit; }
+::selection { color: #fff; background: @vermilion; }
+
+// 禁用所有输入元素的浏览器原生/内联粗 outline，统一采用现代桌面高质感聚焦环
+:focus { outline: none; }
+:focus-visible { outline: none; }
+.ant-btn:focus-visible {
+  outline: 2px solid rgba(158, 58, 52, 0.45) !important;
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d0c5af; border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #b8ac95; }
+
+kbd {
+  padding: 2px 6px;
+  color: @muted;
+  background: #eae2d1;
+  border: 1px solid #dcd1be;
+  border-radius: 4px;
+  font-family: -apple-system, "Segoe UI", sans-serif;
+  font-size: 11px;
+}
+
+// Antd 基础控件定制
+.ant-btn {
+  height: 34px;
+  padding-inline: 12px;
+  color: @ink-secondary;
+  background: transparent;
+  border-color: #d6ccb9;
+  border-radius: 5px;
+  box-shadow: none;
+  transition: all 0.16s ease;
+}
+.ant-btn:hover {
+  color: @vermilion !important;
+  border-color: @vermilion !important;
+  background: rgba(255, 255, 255, 0.45) !important;
+}
+.ant-btn-primary:not(:disabled) {
+  color: #fff !important;
+  background: @vermilion !important;
+  border-color: @vermilion !important;
+  box-shadow: 0 2px 6px rgba(158, 58, 52, 0.22);
+}
+.ant-btn-primary:not(:disabled):hover {
+  background: @vermilion-hover !important;
+  border-color: @vermilion-hover !important;
+  box-shadow: 0 4px 10px rgba(158, 58, 52, 0.32);
+}
+.ant-btn-primary:disabled,
+.ant-btn-primary[disabled] {
+  color: #a49a88 !important;
+  background: #e3dccc !important;
+  border-color: #d6ccb9 !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+  opacity: 0.85 !important;
+}
+
+// 全局所有输入框、复合密码框、选择器统一样式
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-select:not(.ant-select-customize-input) .ant-select-selector,
+.ant-input-number,
+textarea.ant-input {
+  color: @ink !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid #dcd2bf !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
+}
+
+// 悬浮态
+.ant-input:hover,
+.ant-input-affix-wrapper:hover,
+.ant-select:not(.ant-select-disabled):not(.ant-select-customize-input):hover .ant-select-selector,
+.ant-input-number:hover,
+textarea.ant-input:hover {
+  border-color: #bfae93 !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+}
+
+// 聚焦高亮态：消除同心红圈，呈现单层朱砂边框 + 3px 高级柔和光晕
+.ant-input:focus,
+.ant-input-focused,
+.ant-input-affix-wrapper:focus,
+.ant-input-affix-wrapper-focused,
+.ant-input-affix-wrapper:focus-within,
+.ant-select-focused:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector,
+.ant-input-number-focused,
+textarea.ant-input:focus {
+  border-color: @vermilion !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(158, 58, 52, 0.16) !important;
+  outline: none !important;
+}
+
+// 彻底清除复合输入框（如密码框、搜索框）内部原生 input 的任何轮廓与边框，确保垂直居中
+.ant-input-affix-wrapper {
+  display: inline-flex !important;
+  align-items: center !important;
+
+  > input.ant-input,
+  > input.ant-input:focus,
+  > input.ant-input:focus-visible {
+    height: 100% !important;
+    min-height: 0 !important;
+    line-height: normal !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    vertical-align: middle !important;
+  }
+
+  .ant-input-suffix {
+    display: inline-flex !important;
+    align-items: center !important;
+  }
+}
+
+.ant-input-password-icon.anticon {
+  color: #7d7363;
+  transition: color 0.15s ease;
+  &:hover {
+    color: @vermilion !important;
+  }
+}
+.ant-checkbox .ant-checkbox-inner {
+  border-color: #b5aa94;
+  border-radius: 3px;
+}
+.ant-checkbox-checked .ant-checkbox-inner {
+  background: @vermilion;
+  border-color: @vermilion;
+}
+

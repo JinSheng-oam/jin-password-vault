@@ -1,0 +1,241 @@
+// 暗黑模式
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme-style="windows"]) {
+  @darkBorderColor: #565656;
+  .home,
+  .search-body {
+    background-color: #202124;
+  }
+  .tree-normal,
+  .account-area,
+  .search-list,
+  .search-form {
+    background-color: #2b2b2b;
+    border-color: @darkBorderColor;
+  }
+  .tree-normal .tree-body {
+    background-color: #2b2b2b;
+  }
+  .tree-normal .tree-header,
+  .tree-normal .tree-footer,
+  .account-area .account-list .account-list-header,
+  .account-area .account-list .account-list-footer,
+  .account-area .account-form-header {
+    color: #f3f4f6;
+    background-color: #303133;
+    border-color: @darkBorderColor;
+  }
+  .account-area .account-list .account-list-header {
+    .account-list-count {
+      color: #9ca3af;
+    }
+    .account-list-sort {
+      color: #d1d5db;
+      &:hover {
+        color: #f3f4f6;
+        background-color: #3f4145;
+      }
+    }
+    .account-list-sort-active {
+      color: #93c5fd;
+      background-color: rgba(59, 130, 246, 0.28);
+      &:hover {
+        color: #bfdbfe;
+        background-color: rgba(59, 130, 246, 0.42);
+      }
+    }
+  }
+  .account-area.account-area-empty {
+    color: #ccc;
+  }
+  .account-list-empty,
+  .account-form-empty {
+    color: #ccc;
+  }
+  .tree-root {
+    background-color: #2b2b2b;
+    .tree-root-child {
+      background-color: transparent;
+    }
+  }
+  .tree-node {
+    .tree-node-body {
+      background-color: transparent;
+      border-color: transparent;
+      color: #f1f1f1;
+      &:hover {
+        background-color: #363b48;
+      }
+      .tree-node-edit-box {
+        input {
+          border-color: @darkBorderColor;
+        }
+      }
+    }
+    .tree-node-preview {
+      background-color: #ccc;
+      color: #666;
+    }
+    .tree-node-badge > span {
+      background-color: #515151;
+      color: #ddd;
+    }
+    .tree-node-selected {
+      background-color: #263c58;
+      box-shadow: inset 3px 0 0 #6ba4ed;
+    }
+    .tree-node-icon-arrow-right::after {
+      border-left-color: #ccc;
+    }
+    .tree-node-icon-arrow-down::after {
+      border-bottom-color: #ccc;
+    }
+  }
+  .tree-normal .tree-header {
+    .tree-header-sort {
+      color: #d1d5db;
+      &:hover {
+        color: #f3f4f6;
+        background-color: #3f4145;
+      }
+    }
+    .tree-header-sort-active {
+      color: #93c5fd;
+      background-color: rgba(59, 130, 246, 0.28);
+      &:hover {
+        color: #bfdbfe;
+        background-color: rgba(59, 130, 246, 0.42);
+      }
+    }
+  }
+  .tree-drop-zone .tree-drop-zone-line {
+    background-color: #90caf9;
+  }
+  .account-item {
+    .account-item-body {
+      background-color: rgba(38, 43, 56, 0.96);
+      border-color: transparent;
+      color: #fff;
+      &:hover {
+        background-color: #363b48;
+        border-color: rgba(88, 97, 121, 0.46);
+      }
+      .account-item-username {
+        color: #ccc;
+      }
+      .account-item-title {
+        color: #f3f4f6;
+      }
+    }
+    .account-item-sort {
+      background-color: #90caf9;
+    }
+    .account-item-selected {
+      background-color: #263c58;
+      border-color: #466b9c;
+    }
+  }
+  .search-body {
+    color: #fff;
+    .search-list {
+      .search-section-title {
+        background-color: #303133;
+        border-color: #565656;
+        color: #d1d5db;
+      }
+      .search-result {
+        border-color: #565656;
+        color: #f3f4f6;
+        &:hover,
+        &:focus-visible { background-color: #363b48; }
+      }
+      .search-result-content small,
+      .search-result-path,
+      .search-result-count { color: #b6bcc6; }
+      table {
+        thead {
+          th {
+            background-color: rgba(34, 39, 52, 0.98);
+            color: #ccc;
+          }
+        }
+      }
+      .search-selected {
+        background-color: #3d3d3d;
+      }
+    }
+  }
+  .home-toolbar {
+    .home-toolbar-title { color: #d1d5db; }
+    .ant-input-affix-wrapper {
+      background-color: #2b2b2b;
+      border-color: #565656;
+    }
+  }
+  .search-form-empty { color: #b6bcc6; }
+  .account-form {
+    .account-form-field-label {
+      color: #ccc;
+    }
+    .account-form-error {
+      color: #ff7875;
+    }
+    .account-form-totp {
+      border-color: @darkBorderColor;
+    }
+    .account-form-totp-code {
+      color: #f3f4f6;
+    }
+    .account-form-totp-editor {
+      color: #b6bcc6;
+    }
+    .account-form-suffix-actions .ant-btn {
+      color: #d1d5db;
+      &:hover,
+      &:focus-visible {
+        color: #bfdbfe;
+        background-color: #35465e;
+      }
+    }
+  }
+  .password-history-item {
+    border-color: @darkBorderColor;
+  }
+  .password-history-time,
+  .password-history-empty {
+    color: #ccc;
+  }
+  .export-dialog-content {
+    .export-dialog-text {
+      color: #ccc;
+    }
+  }
+  .ai-import-dialog {
+    .ai-import-section-title,
+    .ai-import-file-box .ai-import-file-name,
+    .ai-import-file-box .ai-import-file-tip,
+    .ai-import-preview-summary,
+    .ai-import-preview-item-sub,
+    .ai-import-preview-empty,
+    .ai-import-preview-count,
+    .ai-import-preview-hint,
+    .ai-import-row-note,
+    .ai-import-privacy-confirm {
+      color: #ccc;
+    }
+    .ai-import-row-note.is-warn {
+      color: #e0a558;
+    }
+    .ai-import-card,
+    .ai-import-preview-list,
+    .ai-import-preview-item,
+    .ai-import-row {
+      border-color: @darkBorderColor;
+    }
+    .ai-import-card {
+      background-color: #303133;
+    }
+  }
+  }
+}
+

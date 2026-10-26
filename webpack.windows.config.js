@@ -28,6 +28,7 @@ module.exports = [
     devtool: 'source-map',
     target: 'web',
     entry: './windows/renderer.jsx',
+    resolve: { extensions: ['.jsx', '.js', '.json'] },
     output: { filename: 'renderer.js', path: outputPath, publicPath: './' },
     module: {
       rules: [
@@ -35,14 +36,18 @@ module.exports = [
         { test: /\.less$/, use: ['style-loader', 'css-loader', 'less-loader'] }
       ]
     },
-    plugins: [new CopyWebpackPlugin({ patterns: [
-      { from: 'windows/index.html', to: 'index.html' },
-      { from: 'windows/preload.cjs', to: 'preload.cjs' },
-      { from: 'windows/icon.ico', to: 'icon.ico' },
-      { from: 'windows/assets/brand-mark.png', to: 'brand-mark.png' },
-      { from: 'windows/assets/tray-icon.png', to: 'tray-icon.png' },
-      { from: 'public/logo.png', to: 'logo.png' }
-    ] })],
+    plugins: [
+      new CopyWebpackPlugin({
+        patterns: [
+          { from: 'windows/index.html', to: 'index.html' },
+          { from: 'windows/preload.cjs', to: 'preload.cjs' },
+          { from: 'windows/icon.ico', to: 'icon.ico' },
+          { from: 'windows/assets/brand-mark.png', to: 'brand-mark.png' },
+          { from: 'windows/assets/tray-icon.png', to: 'tray-icon.png' },
+          { from: 'public/logo.png', to: 'logo.png' }
+        ]
+      })
+    ],
     performance: { hints: false },
     optimization: { splitChunks: false, runtimeChunk: false }
   }

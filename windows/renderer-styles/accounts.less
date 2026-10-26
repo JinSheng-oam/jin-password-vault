@@ -1,0 +1,295 @@
+// 表格头部与行定义
+.account-table-head, .account-row {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: 36px minmax(180px, 1.1fr) minmax(150px, 0.95fr) minmax(170px, 1.2fr) minmax(80px, 0.65fr) minmax(130px, 0.85fr) 140px;
+  align-items: center;
+  padding: 0 8px;
+}
+
+// 详情面板打开时的紧凑列宽
+.detail-open .account-table-head, .detail-open .account-row {
+  grid-template-columns: 32px minmax(130px, 1.1fr) minmax(115px, 0.9fr) minmax(135px, 1.15fr) minmax(70px, 0.6fr) minmax(110px, 0.8fr);
+  .actions-heading, .row-actions { display: none; }
+}
+
+// 侧边栏折叠模式下的宽表格（原型图 3）
+.ledger-mode:not(.detail-open) .account-table-head, .ledger-mode:not(.detail-open) .account-row {
+  grid-template-columns: 36px minmax(160px, 1.05fr) minmax(140px, 0.9fr) minmax(170px, 1.18fr) minmax(78px, 0.55fr) minmax(120px, 0.82fr) minmax(120px, 0.8fr) minmax(130px, 0.88fr) 140px;
+}
+
+.account-table-head {
+  position: relative;
+  z-index: 2;
+  min-height: 40px;
+  flex: 0 0 40px;
+  color: #776e5e;
+  background: @paper;
+  border-bottom: 1px solid #c9bea7;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+
+  > * + * {
+    box-shadow: inset 1px 0 0 rgba(190, 179, 157, 0.35);
+    padding-left: 12px;
+  }
+}
+
+.select-column {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0 !important;
+}
+
+.sort-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px 0 0;
+  overflow: hidden;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+
+  &:hover, &.active { color: @vermilion; }
+  .sort-indicator {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    .sort-both { opacity: 0.45; font-size: 12px; }
+  }
+}
+
+.actions-heading {
+  padding-left: 0 !important;
+  text-align: center;
+}
+
+// 账号列表与行样式
+.account-list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.15);
+    border-radius: 4px;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+.account-row {
+  min-height: 46px;
+  border-bottom: 1px solid rgba(186, 175, 154, 0.45);
+  cursor: pointer;
+  transition: background 0.12s ease;
+
+  > * + * {
+    box-shadow: inset 1px 0 0 rgba(190, 179, 157, 0.28);
+    padding-left: 12px;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.65);
+  }
+
+  &.selected {
+    background: @vermilion-light;
+  }
+}
+
+// 账号图标与名称
+.account-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding-right: 6px;
+  overflow: hidden;
+}
+
+.account-mark-box {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border-radius: 4px;
+  &.large {
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    border-radius: 8px;
+  }
+}
+
+.account-mark-seal {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  color: #fff;
+  background: #b25845;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  &.large {
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    border-radius: 8px;
+    font-size: 24px;
+  }
+}
+
+.account-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.account-title-text {
+  min-width: 0;
+  overflow: hidden;
+  color: @ink;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-row-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.row-tag-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.05);
+  color: #786d5e;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    background: rgba(170, 84, 62, 0.12);
+    color: @vermilion;
+    border-color: rgba(170, 84, 62, 0.3);
+  }
+
+  &.active {
+    background: @vermilion;
+    color: #fff;
+    border-color: @vermilion;
+  }
+}
+
+.row-tag-more {
+  font-size: 11px;
+  color: #9c9180;
+}
+
+.account-user, .account-link, .account-group, .account-updated, .account-created, .account-remark {
+  min-width: 0;
+  overflow: hidden;
+  color: @ink-secondary;
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-user .empty-placeholder {
+  color: #9e9585;
+  font-style: normal;
+}
+
+.account-link {
+  color: #1a68a4;
+  text-decoration: none;
+  &:hover {
+    color: @vermilion;
+    text-decoration: underline;
+  }
+}
+
+.account-group-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 8px;
+  overflow: hidden;
+  color: #554d3e;
+  background: #e8dec7;
+  border-radius: 4px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.account-group-tag.tone-1, .inspector-group.tone-1 { background: #dce3d1; }
+.account-group-tag.tone-2, .inspector-group.tone-2 { background: #efdfc4; }
+.account-group-tag.tone-3, .inspector-group.tone-3 { background: #ecd8d2; }
+.account-group-tag.tone-4, .inspector-group.tone-4 { background: #dce2e2; }
+
+.account-updated, .account-created {
+  color: #797163;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.account-remark {
+  color: #797163;
+  font-size: 12px;
+}
+
+// 行操作按钮（4个常驻按钮）
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-left: 4px !important;
+  white-space: nowrap;
+
+  .action-icon-btn.ant-btn {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+    color: #544d3f;
+    border: 0;
+    border-radius: 4px;
+    font-size: 14px;
+    &:hover {
+      color: @vermilion !important;
+      background: rgba(158, 58, 52, 0.1) !important;
+    }
+  }
+}
+

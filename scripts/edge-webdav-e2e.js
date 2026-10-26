@@ -40,7 +40,7 @@ async function run () {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   const extensionPath = path.join(root, 'dist-edge')
-  const launch = () => chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] })
+  const launch = () => chromium.launchPersistentContext(profile, { channel: 'chromium', executablePath: process.env.UTPM_TEST_BROWSER_EXECUTABLE || undefined, headless: true, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] })
   let context = await launch()
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')
@@ -78,6 +78,7 @@ async function run () {
     await login.bringToFront()
     const quick = panel.getByRole('region', { name: '当前网站快捷操作' })
     await quick.getByRole('button', { name: /填\s*充/ }).click()
+    await login.waitForFunction(() => document.querySelector('[name=password]').value === 'fixture-account-password')
     assert.equal(await login.locator('[name=password]').inputValue(), 'fixture-account-password')
     assert.equal(loginSubmitted, false)
     await panel.getByRole('button', { name: 'WebDAV 同步', exact: true }).click()

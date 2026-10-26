@@ -1,0 +1,386 @@
+'use strict'
+
+const crypto = require('crypto')
+const { EdgeBridgeError } = require('../edge-bridge.js')
+const { ENCRYPTED_ACCOUNT_FIELDS } = require('./constants')
+const { createDocumentId } = require('./document-id')
+const { prepareBrowserPasswordImport } = require('./browser-import')
+
+function createEdgeRpc({
+  assertDbResult,
+  exportBackupDocs,
+  encryptValue,
+  decryptValue,
+  edgeVaultSession,
+  lockEdgeVaultSession,
+  getEdgeVaultSessionKeyIV,
+  unlockEdgeVaultSession,
+  requireEdgeVaultSession,
+  getDb
+}) {
+  const edgeString = (value, field, maxLength = 4096) => {
+    const text = String(value || '').trim()
+    if (text.length > maxLength) throw new EdgeBridgeError('INPUT_INVALID', field + '内容过长')
+    return text
+  }
+
+  const edgeAccountValue = (value, field, maxLength = 4096) => {
+    const text = String(value === null || value === undefined ? '' : value)
+    if (text.length > maxLength) throw new EdgeBridgeError('INPUT_INVALID', field + '内容过长')
+    return ['username', 'password', 'remark'].includes(field) ? text : text.trim()
+  }
+
+  const getEdgeGroup = (id) => {
+    const groupId = edgeString(id, '分组标识', 160)
+    const group = window.utools.db.get(groupId)
+    if (!group || !group._id.startsWith('group/')) throw new EdgeBridgeError('GROUP_NOT_FOUND', '分组不存在或已被删除')
+    return group
+  }
+
+  const getEdgeAccount = (id) => {
+    const accountId = edgeString(id, '账号标识', 160)
+    const account = window.utools.db.get(accountId)
+    if (!account || !account._id.startsWith('account/'))
+      throw new EdgeBridgeError('ACCOUNT_NOT_FOUND', '账号不存在或已被删除')
+    return account
+  }
+
+  const edgeGroupPath = (groupId, groupMap) => {
+    const names = []
+    const visited = new Set()
+    let current = groupMap.get(groupId)
+    while (current && !visited.has(current._id) && names.length < 16) {
+      visited.add(current._id)
+      names.unshift(current.name)
+      current = current.parentId ? groupMap.get(current.parentId) : null
+    }
+    return names
+  }
+
+  const serializeEdgeAccount = (account, keyIV, includePassword = false, groupMap = null) => {
+    const read = (field) => (account[field] ? decryptValue(keyIV, account[field]) : '')
+    const result = {
+      id: account._id,
+      rev: account._rev,
+      groupId: account.groupId,
+      sort: Number(account.sort || 0),
+      createAt: Number(account.createAt || 0),
+      title: read('title'),
+      username: read('username'),
+      link: read('link'),
+      remark: read('remark')
+    }
+    if (account.favorite) result.favorite = true
+    const lastUsedAt = Number(account.lastUsedAt || 0)
+    if (lastUsedAt) result.lastUsedAt = lastUsedAt
+    const updateAt = Number(account.updateAt || 0)
+    if (updateAt) result.updateAt = updateAt
+    if (groupMap) result.groupPath = edgeGroupPath(account.groupId, groupMap)
+    if (includePassword) result.password = read('password')
+    return result
+  }
+
+  const assertExpectedRevision = (doc, expectedRev) => {
+    if (!expectedRev || doc._rev !== expectedRev) {
+      throw new EdgeBridgeError('REV_CONFLICT', '数据已在其他窗口更新，请刷新后重试')
+    }
+  }
+
+  const encryptEdgeAccountFields = (target, values, keyIV) => {
+    ENCRYPTED_ACCOUNT_FIELDS.forEach((field) => {
+      if (!Object.prototype.hasOwnProperty.call(values, field)) return
+      const maxLength = field === 'remark' ? 20000 : 4096
+      const value = edgeAccountValue(values[field], field, maxLength)
+      if (value) target[field] = encryptValue(keyIV, value)
+      else delete target[field]
+    })
+    return target
+  }
+
+  const pendingEdgeImports = new Map()
+
+  const prunePendingEdgeImports = () => {
+    const now = Date.now()
+    for (const [token, pending] of pendingEdgeImports.entries()) {
+      if (pending.expiresAt <= now) pendingEdgeImports.delete(token)
+    }
+  }
+
+  const dispatchEdgeRpc = async (method, params) => {
+    if (method === 'session.status') {
+      const keyIV = getEdgeVaultSessionKeyIV(false)
+      return {
+        initialized: Boolean(window.utools.db.get('bcryptpass')),
+        unlocked: Boolean(keyIV),
+        expiresAt: keyIV ? edgeVaultSession.expiresAt : 0
+      }
+    }
+    if (method === 'session.unlock') {
+      unlockEdgeVaultSession(params.password)
+      return { unlocked: true, expiresAt: edgeVaultSession.expiresAt }
+    }
+    if (method === 'session.lock') {
+      lockEdgeVaultSession()
+      return { unlocked: false }
+    }
+
+    const keyIV = requireEdgeVaultSession()
+    if (method === 'groups.list') {
+      return window.utools.db
+        .allDocs('group/')
+        .map((group) => ({
+          id: group._id,
+          rev: group._rev,
+          name: group.name,
+          parentId: group.parentId || ''
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+    }
+    if (method === 'groups.create') {
+      const name = edgeString(params.name, '分组名称', 100)
+      if (!name) throw new EdgeBridgeError('INPUT_INVALID', '请输入分组名称')
+      const parentId = edgeString(params.parentId, '父分组标识', 160)
+      if (parentId) getEdgeGroup(parentId)
+      const result = assertDbResult(
+        getDb().put({
+          _id: createDocumentId('group'),
+          name,
+          parentId
+        }),
+        '创建分组失败'
+      )
+      return { id: result.id, rev: result.rev, name, parentId }
+    }
+    if (method === 'groups.update') {
+      const group = getEdgeGroup(params.id)
+      assertExpectedRevision(group, params.expectedRev)
+      const name = edgeString(params.name, '分组名称', 100)
+      if (!name) throw new EdgeBridgeError('INPUT_INVALID', '请输入分组名称')
+      const parentId = edgeString(params.parentId, '父分组标识', 160)
+      if (parentId === group._id) throw new EdgeBridgeError('INPUT_INVALID', '分组不能移动到自身')
+      if (parentId) {
+        let parent = getEdgeGroup(parentId)
+        const visited = new Set([group._id])
+        while (parent) {
+          if (visited.has(parent._id)) throw new EdgeBridgeError('INPUT_INVALID', '分组移动后会形成循环层级')
+          visited.add(parent._id)
+          parent = parent.parentId ? window.utools.db.get(parent.parentId) : null
+        }
+      }
+      group.name = name
+      group.parentId = parentId
+      const result = getDb().put(group)
+      if (!result || result.error)
+        throw new EdgeBridgeError(
+          result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED',
+          '更新分组失败'
+        )
+      return { id: result.id, rev: result.rev, name, parentId }
+    }
+    if (method === 'groups.delete') {
+      const group = getEdgeGroup(params.id)
+      assertExpectedRevision(group, params.expectedRev)
+      if (window.utools.db.allDocs('account/').some((account) => account.groupId === group._id)) {
+        throw new EdgeBridgeError('GROUP_NOT_EMPTY', '分组中仍有账号，请先移动或删除账号')
+      }
+      if (window.utools.db.allDocs('group/').some((item) => item.parentId === group._id)) {
+        throw new EdgeBridgeError('GROUP_NOT_EMPTY', '分组中仍有子分组，请先移动或删除子分组')
+      }
+      const result = getDb().remove(group)
+      if (!result || result.error)
+        throw new EdgeBridgeError(
+          result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED',
+          '删除分组失败'
+        )
+      return { deleted: true, id: group._id }
+    }
+    if (method === 'accounts.search') {
+      const query = edgeString(params.query, '搜索条件', 200).toLocaleLowerCase()
+      const groupId = edgeString(params.groupId, '分组标识', 160)
+      const groups = window.utools.db.allDocs('group/')
+      const groupMap = new Map(groups.map((group) => [group._id, group]))
+      const results = []
+      for (const account of window.utools.db.allDocs('account/')) {
+        if (groupId && account.groupId !== groupId) continue
+        let serialized = null
+        try {
+          serialized = serializeEdgeAccount(account, keyIV, false, groupMap)
+        } catch (error) {
+          continue
+        }
+        const haystack = [serialized.title, serialized.username, serialized.link, serialized.groupPath.join(' ')]
+          .join('\n')
+          .toLocaleLowerCase()
+        if (!query || haystack.includes(query)) results.push(serialized)
+      }
+      return results.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'))
+    }
+    if (method === 'accounts.get') {
+      return serializeEdgeAccount(getEdgeAccount(params.id), keyIV, params.includePassword !== false)
+    }
+    if (method === 'accounts.create') {
+      const group = getEdgeGroup(params.groupId)
+      const title = edgeString(params.title, '标题', 4096)
+      if (!title) throw new EdgeBridgeError('INPUT_INVALID', '请输入账号标题')
+      const account = {
+        _id: createDocumentId('account'),
+        groupId: group._id,
+        createAt: Date.now(),
+        sort: window.utools.db.allDocs('account/').filter((item) => item.groupId === group._id).length
+      }
+      encryptEdgeAccountFields(account, params, keyIV)
+      const result = assertDbResult(getDb().put(account), '创建账号失败')
+      account._rev = result.rev
+      return serializeEdgeAccount(account, keyIV, true)
+    }
+    if (method === 'accounts.update') {
+      const account = getEdgeAccount(params.id)
+      assertExpectedRevision(account, params.expectedRev)
+      const group = getEdgeGroup(params.groupId || account.groupId)
+      const previousPassword = account.password ? decryptValue(keyIV, account.password) : ''
+      const nextPassword = Object.prototype.hasOwnProperty.call(params, 'password')
+        ? edgeAccountValue(params.password, 'password', 4096)
+        : previousPassword
+      if (previousPassword && nextPassword !== previousPassword) {
+        const lastHistory = Array.isArray(account.passwordHistory)
+          ? account.passwordHistory[account.passwordHistory.length - 1]
+          : null
+        let alreadyRecorded = false
+        if (lastHistory && lastHistory.value) {
+          try {
+            alreadyRecorded = decryptValue(keyIV, lastHistory.value) === previousPassword
+          } catch (error) {}
+        }
+        if (!alreadyRecorded) {
+          account.passwordHistory = Array.isArray(account.passwordHistory) ? [...account.passwordHistory] : []
+          account.passwordHistory.push({ value: encryptValue(keyIV, previousPassword), updateAt: Date.now() })
+        }
+      }
+      account.groupId = group._id
+      encryptEdgeAccountFields(account, params, keyIV)
+      if (Object.prototype.hasOwnProperty.call(params, 'favorite')) {
+        if (params.favorite) account.favorite = true
+        else delete account.favorite
+      }
+      const result = getDb().put(account)
+      if (!result || result.error)
+        throw new EdgeBridgeError(
+          result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED',
+          '更新账号失败'
+        )
+      account._rev = result.rev
+      return serializeEdgeAccount(account, keyIV, true)
+    }
+    if (method === 'accounts.markUsed') {
+      const account = getEdgeAccount(params.id)
+      assertExpectedRevision(account, params.expectedRev)
+      account.lastUsedAt = Date.now()
+      const result = getDb().put(account)
+      if (!result || result.error)
+        throw new EdgeBridgeError(
+          result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED',
+          '更新最近使用时间失败'
+        )
+      account._rev = result.rev
+      return serializeEdgeAccount(account, keyIV, false)
+    }
+    if (method === 'accounts.delete') {
+      const account = getEdgeAccount(params.id)
+      assertExpectedRevision(account, params.expectedRev)
+      const result = getDb().remove(account)
+      if (!result || result.error)
+        throw new EdgeBridgeError(
+          result && result.name === 'conflict' ? 'REV_CONFLICT' : 'DB_WRITE_FAILED',
+          '删除账号失败'
+        )
+      return { deleted: true, id: account._id }
+    }
+    if (method === 'imports.previewBrowserCsv') {
+      const fileName = edgeString(params.fileName, '文件名', 260)
+      const content = String(params.content || '')
+      if (!content || content.length > 1024 * 1024) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 文件为空或超过 1MB')
+      const prepared = prepareBrowserPasswordImport({ fileName, content })
+      if (prepared.accounts.length > 5000) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 记录超过 5000 条')
+      prunePendingEdgeImports()
+      const token = crypto.randomBytes(24).toString('hex')
+      pendingEdgeImports.set(token, { accounts: prepared.accounts, expiresAt: Date.now() + 10 * 60 * 1000 })
+      return {
+        token,
+        count: prepared.accounts.length,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        accounts: prepared.accounts.slice(0, 100).map((account) => ({
+          sourceId: account.source_id,
+          title: account.title,
+          username: account.username,
+          link: account.link,
+          hasPassword: Boolean(account.password)
+        }))
+      }
+    }
+    if (method === 'imports.commit') {
+      prunePendingEdgeImports()
+      const pending = pendingEdgeImports.get(edgeString(params.token, '导入令牌', 100))
+      if (!pending) throw new EdgeBridgeError('IMPORT_EXPIRED', '导入预览已过期，请重新选择 CSV')
+      const group = getEdgeGroup(params.groupId)
+      const created = []
+      const baseSort = window.utools.db.allDocs('account/').filter((item) => item.groupId === group._id).length
+      try {
+        for (const [index, item] of pending.accounts.entries()) {
+          const account = {
+            _id: createDocumentId('account'),
+            groupId: group._id,
+            createAt: Date.now(),
+            sort: baseSort + index
+          }
+          encryptEdgeAccountFields(
+            account,
+            {
+              title: item.title || item.link || item.username || '浏览器账号 ' + (index + 1),
+              username: item.username,
+              password: item.password,
+              link: item.link,
+              remark: item.note
+            },
+            keyIV
+          )
+          const result = assertDbResult(getDb().put(account), '浏览器密码导入失败')
+          account._rev = result.rev
+          created.push(account)
+        }
+      } catch (error) {
+        const rollbackErrors = []
+        created.reverse().forEach((account) => {
+          const current = window.utools.db.get(account._id)
+          if (!current) return
+          const result = getDb().remove(current)
+          if (!result || result.error) rollbackErrors.push(account._id)
+        })
+        if (rollbackErrors.length) throw new EdgeBridgeError('IMPORT_ROLLBACK_FAILED', error.message + '；导入回滚失败')
+        throw new EdgeBridgeError('IMPORT_FAILED', error.message + '；已自动回滚本次导入')
+      }
+      pendingEdgeImports.delete(params.token)
+      return { imported: created.length, groupId: group._id }
+    }
+    if (method === 'backup.exportEncrypted') {
+      return {
+        fileName: 'utools-password-manager-edge-backup-' + Date.now() + '.json',
+        content: JSON.stringify(exportBackupDocs(), null, 2)
+      }
+    }
+    throw new EdgeBridgeError('METHOD_NOT_ALLOWED', '不允许调用该密码库方法')
+  }
+  return {
+    edgeString,
+    edgeAccountValue,
+    getEdgeGroup,
+    getEdgeAccount,
+    edgeGroupPath,
+    serializeEdgeAccount,
+    assertExpectedRevision,
+    encryptEdgeAccountFields,
+    pendingEdgeImports,
+    prunePendingEdgeImports,
+    dispatchEdgeRpc
+  }
+}
+module.exports = { createEdgeRpc }

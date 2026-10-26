@@ -1,0 +1,625 @@
+// -------------------------------------------------------------
+// 主题风格：Windows 经典应用程序风格（纸本文册 · 古典账册 · 宋体）
+// -------------------------------------------------------------
+.home-theme-palette(@background; @surface) {
+  --home-theme-bg: @background;
+  --home-theme-surface: @surface;
+  --home-theme-sidebar: #f7f2e8;
+  --home-theme-text: #23201a;
+  --home-theme-border: #ded1bf;
+  --home-theme-primary: #9e3a34;
+  --home-theme-primary-hover: #832b26;
+  --home-theme-selected: rgba(158, 58, 52, 0.08);
+}
+
+[data-theme-style="windows"],
+.home.theme-windows {
+  .home-theme-palette(#f7f2e8; #f9f6ed);
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #f7f2e8 !important;
+  color: #23201a !important;
+
+  // 1. 顶栏 Toolbar
+  .home-toolbar {
+    height: 46px !important;
+    min-height: 46px !important;
+    padding: 0 18px !important;
+    background-color: #f7f2e9 !important;
+    border-bottom: 1px solid #ded1bf !important;
+
+    .home-toolbar-title {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+      font-size: 18px !important;
+      font-weight: 700 !important;
+      color: #1f1e1c !important;
+      letter-spacing: 0.02em;
+    }
+
+    .home-toolbar-search {
+      flex: 0 1 296px !important;
+      max-width: 296px !important;
+
+      .ant-input-affix-wrapper {
+        background-color: #ffffff !important;
+        border: 1px solid #dcd2bf !important;
+        border-radius: 4px !important;
+        color: #23201a !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 0 10px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+
+        .ant-input-prefix {
+          color: #797163 !important;
+        }
+
+        .ant-input::placeholder {
+          color: #8b8070 !important;
+          opacity: 1 !important;
+        }
+
+        &:hover {
+          border-color: #bfae93 !important;
+          background-color: #ffffff !important;
+        }
+
+        &:focus,
+        &-focused {
+          border-color: #9e3a34 !important;
+          background-color: #ffffff !important;
+          box-shadow: 0 0 0 2px rgba(158, 58, 52, 0.16) !important;
+        }
+
+        > input.ant-input,
+        > input.ant-input:focus,
+        > input.ant-input:focus-visible,
+        .ant-input {
+          height: 100% !important;
+          min-height: 0 !important;
+          line-height: normal !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          border: none !important;
+          outline: none !important;
+          box-shadow: none !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          vertical-align: middle !important;
+        }
+      }
+    }
+  }
+
+  // 2. 主体外层容器：消除所有外边距与缝隙，实现无缝整板桌面端质感
+  .home-body {
+    padding: 0 !important;
+    gap: 0 !important;
+    background-color: #f7f2e8 !important;
+
+    // 左列侧边栏
+    & > div:first-child {
+      flex: 0 0 189px !important;
+      width: 189px !important;
+      max-width: 189px !important;
+      padding: 0 !important;
+      background-color: #f7f2e8 !important;
+      border-right: 1px solid #ded1bf !important;
+    }
+
+    // 右列工作区
+    & > div:last-child {
+      flex: 1 !important;
+      padding: 0 !important;
+      background-color: #f7f2e8 !important;
+    }
+  }
+
+  // 3. 左侧分组树（Tree）
+  .tree-normal {
+    background-color: #f7f2e8 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+
+    .tree-root,
+    .tree-root-child {
+      background-color: transparent !important;
+    }
+
+    .tree-header {
+      height: 42px !important;
+      min-height: 42px !important;
+      padding: 0 12px 0 14px !important;
+      background-color: #f6f1e7 !important;
+      border-bottom: 1px solid #ded1bf !important;
+      color: #1f1e1c !important;
+      font-family: inherit !important;
+      font-size: 15px !important;
+      line-height: 42px !important;
+      font-weight: 700 !important;
+
+      .tree-header-sort {
+        color: #797163 !important;
+        font-size: 14px !important;
+        &:hover {
+          color: #9e3a34 !important;
+          background: rgba(0, 0, 0, 0.05) !important;
+        }
+      }
+    }
+
+    .tree-body {
+      background-color: #f7f2e8 !important;
+      padding: 6px 0 0 !important;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+        width: 0;
+      }
+    }
+
+    .tree-footer {
+      height: 40px !important;
+      min-height: 40px !important;
+      padding: 0 6px !important;
+      background-color: #f6f1e7 !important;
+      border-top: 1px solid #ded1bf !important;
+
+      .ant-btn {
+        color: #585145 !important;
+        border-radius: 4px !important;
+        &:hover {
+          color: #9e3a34 !important;
+          background: rgba(0, 0, 0, 0.05) !important;
+        }
+      }
+    }
+
+    .tree-node {
+      position: relative !important;
+      height: 28px !important;
+      min-height: 28px !important;
+
+      .tree-node-body {
+        position: relative !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        height: 28px !important;
+        background-color: transparent !important;
+        border-radius: 0 !important;
+        padding-right: 12px !important;
+        line-height: 28px !important;
+        transition: all 0.12s ease;
+        border-left: 3px solid transparent;
+
+        &:hover {
+          background-color: rgba(255, 255, 255, 0.45) !important;
+        }
+
+        &.tree-node-selected {
+          background-color: #faede9 !important;
+          border-left: 3px solid #9e3a34 !important;
+          box-shadow: none !important;
+
+          .tree-node-title {
+            color: #9e3a34 !important;
+            font-weight: 700 !important;
+          }
+          .tree-node-badge > span {
+            background-color: #f2dbd6 !important;
+            color: #9e3a34 !important;
+          }
+        }
+      }
+
+      .tree-node-title {
+        color: #23201a !important;
+        font-family: inherit !important;
+        font-size: 13.5px !important;
+        font-weight: 400 !important;
+        line-height: 28px !important;
+      }
+
+      .tree-node-parent .tree-node-title {
+        font-size: 14.5px !important;
+        font-weight: 700 !important;
+        line-height: 28px !important;
+      }
+
+      .tree-node-badge {
+        padding: 0 !important;
+        background-color: transparent !important;
+        color: #797163 !important;
+        font-size: 11px !important;
+        margin-left: auto !important;
+        margin-right: 8px !important;
+
+        & > span {
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          min-width: 18px !important;
+          height: 18px !important;
+          padding: 0 5px !important;
+          border-radius: 9px !important;
+          background-color: #ede6d8 !important;
+          color: #797163 !important;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+          font-weight: 500 !important;
+          font-size: 11px !important;
+          line-height: 1 !important;
+        }
+      }
+
+      .tree-node-icon-arrow-right::after {
+        border-top-color: transparent !important;
+        border-bottom-color: transparent !important;
+        border-left-color: #797163 !important;
+      }
+
+      .tree-node-icon-arrow-down::after {
+        border-top: 5px solid #797163 !important;
+        border-right: 5px solid transparent !important;
+        border-bottom: 0 !important;
+        border-left: 5px solid transparent !important;
+      }
+
+      .tree-node-icon-arrow-right,
+      .tree-node-icon-arrow-down {
+        width: 16px !important;
+        flex-basis: 16px !important;
+      }
+    }
+  }
+
+  // 4. 右侧账号与详情工作区（AccountArea）
+  .account-area {
+    background-color: #f7f2e8 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+
+    // 中间账号列表列
+    & > div:first-child {
+      flex: 0 0 224px !important;
+      width: 224px !important;
+      max-width: 224px !important;
+      background-color: #f7f2e8 !important;
+      border-right: 1px solid #ded1bf !important;
+    }
+
+    .account-list {
+      background-color: #f7f2e8 !important;
+
+      .account-list-header {
+        height: 42px !important;
+        min-height: 42px !important;
+        padding: 0 12px !important;
+        background-color: #f6f2e8 !important;
+        border-bottom: 1px solid #ded1bf !important;
+        color: #1f1e1c !important;
+        font-family: inherit !important;
+        font-size: 15px !important;
+        line-height: 42px !important;
+        font-weight: 700 !important;
+
+        .account-list-count {
+          color: #797163 !important;
+          font-family: inherit !important;
+          font-weight: 400 !important;
+          font-size: 13px !important;
+          margin-left: 6px !important;
+        }
+        .account-list-sort {
+          color: #797163 !important;
+          &:hover {
+            color: #9e3a34 !important;
+            background: rgba(0, 0, 0, 0.05) !important;
+          }
+        }
+      }
+
+      .account-list-body {
+        padding: 5px 9px 0 !important;
+        background-color: #f7f2e8 !important;
+
+        & > div {
+          padding: 0 !important;
+        }
+      }
+
+      .account-list-footer {
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 10px !important;
+        background-color: #f6f2e8 !important;
+        border-top: 1px solid #ded1bf !important;
+
+        .ant-btn {
+          color: #585145 !important;
+          border-radius: 4px !important;
+          &:hover {
+            color: #9e3a34 !important;
+            background: rgba(0, 0, 0, 0.05) !important;
+          }
+        }
+      }
+
+      .account-list-entry {
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        outline: none !important;
+        border-bottom: 1px solid #e8e0d4 !important;
+
+        &:last-child {
+          border-bottom: none !important;
+        }
+
+        &:focus-visible {
+          outline: 2px solid #9e3a34 !important;
+          outline-offset: -2px;
+        }
+      }
+
+      .account-item {
+        padding: 0 !important;
+
+        .account-item-body {
+          background-color: transparent !important;
+          border: 1px solid transparent !important;
+          border-radius: 4px !important;
+          padding: 6px 8px !important;
+          min-height: 52px !important;
+          height: 52px !important;
+          box-shadow: none !important;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
+
+          &:hover {
+            background-color: rgba(255, 255, 255, 0.45) !important;
+          }
+
+          &.account-item-selected {
+            background-color: #f7e3dc !important;
+            border: 1px solid #9e3a34 !important;
+            border-radius: 4px !important;
+            box-shadow: none !important;
+
+            .account-item-mark {
+              color: #9e3a34 !important;
+            }
+
+            .account-item-title {
+              color: #1f1e1c !important;
+              font-weight: 600 !important;
+            }
+            .account-item-username {
+              color: #594a44 !important;
+            }
+          }
+        }
+
+        .account-item-mark {
+          display: inline-flex !important;
+          align-items: center;
+          justify-content: center;
+          flex: 0 0 20px;
+          width: 20px;
+          height: 20px;
+          margin-right: 10px;
+          color: #62584b;
+          font-size: 16px;
+          line-height: 1;
+        }
+
+        .account-item-content {
+          min-width: 0;
+          flex: 1;
+          margin-right: 2px;
+        }
+
+        .account-item-title {
+          color: #1f1e1c !important;
+          font-family: inherit !important;
+          font-size: 13.5px !important;
+          font-weight: 600 !important;
+          line-height: 19px !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .account-item-username {
+          color: #797163 !important;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+          font-size: 11.5px !important;
+          line-height: 16px !important;
+          padding-top: 1px !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .account-item-autofill {
+          color: #797163 !important;
+          width: 24px !important;
+          height: 24px !important;
+          padding: 0 !important;
+          margin-left: 2px !important;
+          font-size: 15px !important;
+          &:hover {
+            color: #9e3a34 !important;
+            background: rgba(158, 58, 52, 0.1) !important;
+          }
+        }
+      }
+    }
+
+    // 右侧详情列
+    & > div:last-child {
+      flex: 1 !important;
+      background-color: #f9f6ed !important;
+    }
+
+    .account-form-header {
+      height: 42px !important;
+      min-height: 42px !important;
+      padding: 0 16px !important;
+      background-color: #f9f6ed !important;
+      border-bottom: 1px solid #ded1bf !important;
+      color: #1f1e1c !important;
+      font-family: inherit !important;
+      font-size: 15px !important;
+      line-height: 42px !important;
+      font-weight: 700 !important;
+    }
+
+    .account-form {
+      background-color: #f9f6ed !important;
+      padding: 10px 16px 8px !important;
+      overflow-y: hidden !important;
+
+      & > div {
+        padding-bottom: 5px !important;
+      }
+
+      label,
+      .account-form-field-label {
+        color: #383228 !important;
+        font-weight: 500 !important;
+        font-size: 12.5px !important;
+        font-family: inherit !important;
+        line-height: 17px !important;
+        margin-bottom: 3px !important;
+        padding-bottom: 2px !important;
+      }
+
+      .account-form-action-divider {
+        display: inline-block;
+        width: 1px;
+        height: 14px;
+        background-color: #dcd2bf;
+        margin: 0 4px;
+        vertical-align: middle;
+      }
+
+      .ant-input-affix-wrapper,
+      textarea.ant-input,
+      & > div > input.ant-input {
+        background-color: #ffffff !important;
+        border: 1px solid #dcd2bf !important;
+        border-radius: 4px !important;
+        color: #23201a !important;
+        -webkit-text-fill-color: #23201a !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-size: 13px !important;
+        line-height: 18px !important;
+        caret-color: #9e3a34;
+
+        &::placeholder {
+          color: #8b8070 !important;
+          opacity: 1 !important;
+          font-family: inherit !important;
+        }
+
+        &:hover {
+          border-color: #bfae93 !important;
+        }
+
+        &:focus,
+        &-focused {
+          border-color: #9e3a34 !important;
+          box-shadow: 0 0 0 2px rgba(158, 58, 52, 0.16) !important;
+        }
+      }
+
+      .ant-input-affix-wrapper {
+        height: 34px !important;
+        min-height: 34px !important;
+        padding: 0 10px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+
+        > input.ant-input,
+        > input.ant-input:focus,
+        > input.ant-input:focus-visible,
+        .ant-input {
+          height: 100% !important;
+          min-height: 0 !important;
+          line-height: normal !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          border: none !important;
+          outline: none !important;
+          box-shadow: none !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          vertical-align: middle !important;
+        }
+      }
+
+      textarea.ant-input,
+      .account-form-remark {
+        height: 112px !important;
+        min-height: 112px !important;
+        padding: 8px 10px !important;
+        resize: none !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+      }
+
+      .account-form-totp-add {
+        height: 34px !important;
+        background: #ffffff !important;
+        border: 1px dashed #dcd2bf !important;
+        border-radius: 4px !important;
+        color: #383228 !important;
+        font-family: inherit !important;
+        font-size: 13px !important;
+        box-shadow: none !important;
+        &:hover {
+          border-color: #9e3a34 !important;
+          color: #9e3a34 !important;
+        }
+      }
+
+      .ant-btn.ant-btn-text {
+        color: #6e6456 !important;
+        &:hover {
+          color: #9e3a34 !important;
+          background: rgba(158, 58, 52, 0.08) !important;
+        }
+      }
+    }
+  }
+
+  .ant-btn-primary {
+    background: #9e3a34 !important;
+    border-color: #9e3a34 !important;
+    border-radius: 4px !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 5px rgba(158, 58, 52, 0.22) !important;
+    &:hover {
+      background: #832b26 !important;
+      border-color: #832b26 !important;
+    }
+  }
+
+  .setting-body-wide {
+    background-color: #f7f2e8 !important;
+  }
+
+  .setting-panel {
+    background-color: #f9f6ed !important;
+    border-color: #ded1bf !important;
+    border-radius: 6px !important;
+  }
+}
+

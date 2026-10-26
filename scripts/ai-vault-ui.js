@@ -1,5 +1,5 @@
 const path = require('node:path')
-const fs = require('node:fs')
+
 const assert = require('node:assert/strict')
 const webpack = require('webpack')
 const { chromium } = require('@playwright/test')
@@ -270,6 +270,30 @@ async function main () {
         assert.equal(cliModels.staleIgnored, true)
         assert.equal(cliModels.loading, false)
         console.log('PASS CLI settings/import use discovered models, replace legacy cache and never fall back to API')
+        await page.evaluate(() => {
+          localStorage.setItem('aiImport.apiMode', 'responses')
+          window.settingsBackCount = 0
+          window.services.getAutoLockMinutes = () => 5
+          window.services.getEdgeBridgeStatus = () => ({ configured: false })
+          window.services.verifyPassword = () => ({})
+          window.mountSettings()
+        })
+        const oldPassword = page.getByPlaceholder('输入旧的开门密码')
+        await oldPassword.fill('fictional-settings-draft')
+        await page.getByText('AI 设置', { exact: true }).click()
+        await page.getByText('安全与密码', { exact: true }).click()
+        assert.equal(await oldPassword.inputValue(), 'fictional-settings-draft')
+        await page.getByText('系统与高级', { exact: true }).click()
+        await page.getByPlaceholder('再次输入当前开门密码').fill('fictional-confirmation')
+        await page.getByRole('button', { name: '清空所有数据', exact: true }).click()
+        await page.getByRole('dialog').waitFor()
+        await page.getByRole('dialog').getByRole('button', { name: /取\s*消/ }).focus()
+        await page.keyboard.press('Escape')
+        await page.getByRole('dialog').waitFor({ state: 'hidden' })
+        assert.equal(await page.evaluate(() => window.settingsBackCount), 0)
+        await page.keyboard.press('Escape')
+        assert.equal(await page.evaluate(() => window.settingsBackCount), 1)
+        console.log('PASS split settings retain drafts and give modal Escape priority')
       }
       assert.deepEqual(errors, [])
       await page.close()

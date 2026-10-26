@@ -3,7 +3,8 @@ const ReactDOM = require('react-dom')
 const { ConfigProvider, theme } = require('antd')
 const AIVaultDialog = require('../../src/AIVaultDialog').default
 const Home = require('../../src/Home').default
-window.AiSettings = require('../../src/Reset').default
+const VaultSettings = require('../../src/Reset').default
+window.AiSettings = require('../../src/settings/AiSettings').default
 window.AiImport = require('../../src/AIImportDialog').default
 require('../../src/home.less')
 
@@ -22,4 +23,7 @@ window.mountAiVault = () => {
 }
 window.mountHome = () => {
   ReactDOM.render(React.createElement(Home, { ref: instance => { window.homeRef = instance }, keyIV: {}, onOut: () => ReactDOM.unmountComponentAtNode(document.getElementById('root')) }), document.getElementById('root'))
+}
+window.mountSettings = () => {
+  ReactDOM.render(React.createElement(VaultSettings, { onCancel: () => { window.settingsBackCount++ } }), document.getElementById('root'))
 }

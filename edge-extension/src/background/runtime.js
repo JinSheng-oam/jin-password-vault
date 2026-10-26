@@ -1,0 +1,39 @@
+import { callBridge as callLocalBridge, hasStoredPairing as hasLocalPairing } from '../bridge-client'
+import { createStandaloneVault } from '../standalone-vault'
+import { normalizePreferences } from '../preferences'
+
+export const standalone = createStandaloneVault(chrome.storage.local, chrome.storage.session)
+
+export const getVaultMode = async () =>
+  (await chrome.storage.local.get('vaultMode')).vaultMode === 'standalone' ? 'standalone' : 'utools'
+
+export const callBridge = async (method, params = {}) =>
+  (await getVaultMode()) === 'standalone' ? standalone.call(method, params) : callLocalBridge(method, params)
+
+export const hasStoredPairing = async () =>
+  (await getVaultMode()) === 'standalone'
+    ? Boolean((await chrome.storage.local.get('standaloneVault')).standaloneVault)
+    : hasLocalPairing()
+
+export const getPreferences = async () =>
+  normalizePreferences((await chrome.storage.local.get('extensionPreferences')).extensionPreferences)
+
+export const startupRecovery = (async () => {
+  const preferences = await getPreferences()
+  await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
+  const mode = await getVaultMode()
+  const resumed = mode === 'standalone' ? await standalone.restoreSession() : { unlocked: false }
+  if (resumed.unlocked) return
+  const { standaloneSessionActive } = await chrome.storage.local.get('standaloneSessionActive')
+  if (!standaloneSessionActive) return
+  if (preferences.autoLockAction === 'logout' && mode === 'standalone')
+    await chrome.storage.local.remove('standaloneVault')
+  await chrome.storage.local.remove('standaloneSessionActive')
+})()
+
+export const setTrustedStorage = async () => {
+  try {
+    await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+    await chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+  } catch (error) {}
+}

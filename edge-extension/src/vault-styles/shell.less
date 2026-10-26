@@ -1,0 +1,229 @@
+// 扩展主骨架
+.vault-shell {
+  min-height: 100vh;
+  background: @paper;
+  color: @ink;
+}
+
+// 顶部头部栏（统一墨匣印章风格）
+.vault-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  min-height: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  background: #f6efe3;
+  border-bottom: 1px solid @border-rule;
+  backdrop-filter: blur(8px);
+}
+
+.vault-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-seal {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  background: var(--vault-primary);
+  border-radius: 4px;
+  box-shadow: 0 1px 3px var(--vault-ring-glow);
+
+  span {
+    color: #fff;
+    font-family: "Noto Serif SC", "SimSun", "STSong", "Noto Serif CJK SC", serif;
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1;
+  }
+}
+
+.vault-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.vault-brand-title {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.brand-name {
+  color: @ink;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.brand-sub-title {
+  color: @muted;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vault-mode-caption {
+  overflow: hidden;
+  color: #8c8273;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  .ant-btn {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    color: @ink-secondary;
+    font-size: 13.5px;
+
+    &:hover {
+      color: var(--vault-primary) !important;
+      background: rgba(0, 0, 0, 0.05) !important;
+    }
+  }
+}
+
+// 状态胶囊指示器
+.vault-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #d8cfbc;
+  border-radius: 11px;
+  background: #e6dfce;
+  color: @ink-secondary;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  .vault-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: @muted;
+  }
+
+  &.vault-status-unlocked {
+    background: #e7efe4;
+    border-color: #bad3b4;
+    color: #3b6b44;
+    .vault-status-dot {
+      background: #3b6b44;
+      box-shadow: 0 0 4px rgba(59, 107, 68, 0.35);
+    }
+  }
+
+  &.vault-status-locked {
+    background: #fdf2e8;
+    border-color: #e8d0b5;
+    color: #9c5821;
+    .vault-status-dot { background: #9c5821; }
+  }
+
+  &.vault-status-offline {
+    background: #fbeae8;
+    border-color: #e5b7b1;
+    color: #a82315;
+    .vault-status-dot { background: #a82315; }
+  }
+
+  &.vault-status-unpaired {
+    background: #e6dfce;
+    border-color: #d8cfbc;
+    color: @muted;
+  }
+}
+
+// 加载态
+.vault-loading {
+  display: flex;
+  min-height: 280px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  color: @muted;
+}
+
+// 解锁/配对 闸门卡片（温润宣纸卡片质感）
+.vault-gate {
+  width: min(390px, calc(100% - 28px));
+  margin: 32px auto;
+  padding: 24px 20px;
+  border: 1px solid @border-rule;
+  border-radius: 10px;
+  background: @paper-card;
+  box-shadow: 0 4px 16px rgba(35, 32, 26, 0.07);
+
+  h1 {
+    margin: 12px 0 6px;
+    color: @ink;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  p {
+    margin: 0 0 16px;
+    color: @muted;
+    text-align: center;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  label {
+    display: block;
+    margin: 0 0 6px;
+    color: @ink-secondary;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .ant-alert,
+  .ant-btn {
+    margin-top: 14px;
+  }
+}
+
+.vault-gate-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin: 0 auto;
+  border-radius: 10px;
+  background: #ede4d3;
+  color: var(--vault-primary);
+  font-size: 22px;
+}
+
+.vault-gate-note {
+  margin-top: 12px;
+  color: #8c8273;
+  font-size: 11.5px;
+  text-align: center;
+}
+

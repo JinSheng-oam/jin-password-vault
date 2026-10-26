@@ -1,0 +1,169 @@
+// 题名检阅在 Windows 客户端同样跟随系统暗色；另外两种纸面主题保持浅色。
+@media (prefers-color-scheme: dark) {
+  body[data-theme-style="extension"] {
+    color-scheme: dark;
+    --gate-background: #0f172a;
+    --gate-surface: #111827;
+    --gate-text: #e2e8f0;
+    --gate-muted: #94a3b8;
+    --gate-secondary: #cbd5e1;
+    --gate-border: #334155;
+    --gate-primary: #60a5fa;
+    --gate-primary-hover: #3b82f6;
+    --gate-soft: #1e293b;
+    --gate-input-background: #111827;
+    --gate-placeholder: #94a3b8;
+    --gate-disabled-background: #1e293b;
+    --gate-disabled-text: #94a3b8;
+    --gate-shadow: none;
+    background: #0f172a !important;
+    color: #e2e8f0 !important;
+
+    .desktop-shell {
+      color-scheme: dark;
+      --gate-background: #0f172a;
+      --gate-surface: #111827;
+      --gate-text: #e2e8f0;
+      --gate-muted: #94a3b8;
+      --gate-secondary: #cbd5e1;
+      --gate-border: #334155;
+      --gate-primary: #60a5fa;
+      --gate-primary-hover: #3b82f6;
+      --gate-soft: #1e293b;
+      --gate-input-background: #111827;
+      --gate-placeholder: #94a3b8;
+      --gate-disabled-background: #1e293b;
+      --gate-disabled-text: #94a3b8;
+      --gate-shadow: none;
+      background: #0f172a !important;
+      color: #e2e8f0 !important;
+    }
+
+    .app-titlebar,
+    .toolbar,
+    .account-table-head,
+    .workspace-foot {
+      background: #111827 !important;
+      border-color: #334155 !important;
+      color: #cbd5e1 !important;
+    }
+
+    .brand-name,
+    .sidebar-heading h2,
+    .account-title-text,
+    .inspector-title-row h2 { color: #e2e8f0 !important; }
+    .brand-sub-title,
+    .brand-motto,
+    .sidebar-heading em,
+    .nav-group,
+    .account-updated { color: #94a3b8 !important; }
+    .brand-seal { background: #2563eb !important; }
+
+    .toolbar .search-field {
+      background: #111827 !important;
+      border-color: #334155 !important;
+      input { color: #e2e8f0 !important; }
+      input::placeholder { color: #94a3b8 !important; }
+      .search-icon { color: #94a3b8 !important; }
+      .search-kbd { background: #1e293b !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+    }
+    .toolbar-actions .btn-add-account { background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important; }
+    .toolbar-actions .btn-ai-manager { background: #1e3a5f !important; border-color: #334155 !important; color: #93c5fd !important; }
+    .toolbar-actions .btn-import,
+    .toolbar-actions .btn-export,
+    .toolbar-actions .more-button.ant-btn { background: #111827 !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+
+    .app-body,
+    .workspace,
+    .content-area { background: #0f172a !important; color: #e2e8f0 !important; }
+
+    .sidebar,
+    .account-list,
+    .account-inspector { background: #111827 !important; border-color: #334155 !important; }
+    .sidebar { border-right-color: #334155 !important; }
+    .nav-group { color: #cbd5e1 !important; &:hover { background: #1e293b !important; color: #93c5fd !important; } }
+    .nav-group.selected { background: #1e3a5f !important; color: #ffffff !important; }
+    .sidebar .nav-group { color: #cbd5e1 !important; &:hover { background: #1e293b !important; color: #93c5fd !important; } }
+    .sidebar .nav-group.selected { background: #1e3a5f !important; color: #ffffff !important; }
+
+    .group-tabs-shell { background: #0f172a !important; border-color: #334155 !important; }
+    .group-tabs button { color: #94a3b8 !important; &:hover { color: #93c5fd !important; } }
+    .group-tabs button.active,
+    .group-tabs button.is-active { color: #93c5fd !important; border-color: #60a5fa !important; }
+
+    .search-field,
+    .inspector-value,
+    .inspector-note { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .search-field input,
+    .inspector-text { color: #e2e8f0 !important; }
+    .search-field input::placeholder { color: #94a3b8 !important; }
+
+    .account-row { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .account-row:hover { background: #1e293b !important; }
+    .account-row.selected { background: #1e3a5f !important; border-left-color: #60a5fa !important; }
+    .account-table-head .sort-heading { color: #94a3b8 !important; &:hover, &.active { color: #60a5fa !important; } }
+    .account-row .account-title-text { color: #e2e8f0 !important; }
+    .account-row .account-user,
+    .account-row .account-remark,
+    .account-row .account-updated,
+    .account-row .account-created { color: #94a3b8 !important; }
+    .account-row .account-link { color: #93c5fd !important; &:hover { color: #bfdbfe !important; } }
+    .account-row .account-mark-seal { background: #2563eb !important; }
+    .account-row .account-group-tag { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-row .row-tag-badge { background: #1e3a5f !important; border-color: #334155 !important; color: #bfdbfe !important; }
+    .account-row .row-actions .action-icon-btn.ant-btn { color: #94a3b8 !important; &:hover { color: #93c5fd !important; background: #1e3a5f !important; } }
+    .account-user,
+    .account-remark,
+    .inspector-field label,
+    .inspector-meta { color: #94a3b8 !important; }
+    .account-link,
+    .inspector-url,
+    .inspector-value .plain-password { color: #93c5fd !important; }
+    .account-group-tag,
+    .inspector-group { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-inspector .inspector-title-row h2,
+    .account-inspector .inspector-value .inspector-text { color: #e2e8f0 !important; }
+    .account-inspector .inspector-group { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-inspector .inspector-field label,
+    .account-inspector .inspector-meta { color: #94a3b8 !important; }
+    .account-inspector .inspector-value { background: #0f172a !important; border-color: #334155 !important; }
+    .account-inspector .inspector-note { background: #0f172a !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+
+    .gate-panel { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; box-shadow: none !important; }
+    .gate-panel h1 { color: #e2e8f0 !important; }
+    .gate-panel .gate-lead,
+    .gate-panel .field-label,
+    .gate-panel .gate-note { color: #94a3b8 !important; }
+
+    .ant-btn:not(.ant-btn-primary) { background: #111827 !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+    .ant-btn-primary:not(:disabled) { background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important; &:hover { background: #1d4ed8 !important; border-color: #1d4ed8 !important; } }
+    .ant-input,
+    .ant-input-affix-wrapper,
+    .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+    .ant-input-number,
+    textarea.ant-input { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .ant-input::placeholder,
+    .ant-select-selection-placeholder { color: #94a3b8 !important; }
+    .ant-checkbox-inner { background: #111827 !important; border-color: #64748b !important; }
+    .ant-checkbox-checked .ant-checkbox-inner { background: #2563eb !important; border-color: #2563eb !important; }
+
+    .ant-modal {
+      .ant-modal-content,
+      .ant-modal-body,
+      .ant-modal-footer { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+      .ant-modal-header { background: #0f172a !important; border-color: #334155 !important; }
+      .ant-modal-title,
+      .ant-modal-confirm-body .ant-modal-confirm-title { color: #e2e8f0 !important; }
+      .ant-modal-confirm-body .ant-modal-confirm-content { color: #94a3b8 !important; }
+      .ant-modal-close { color: #94a3b8 !important; }
+    }
+
+    .ant-select-dropdown,
+    .ant-dropdown-menu { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .ant-select-item-option,
+    .ant-dropdown-menu-item { color: #cbd5e1 !important; }
+    .ant-select-item-option-selected:not(.ant-select-item-option-disabled),
+    .ant-dropdown-menu-item-selected { background: #1e3a5f !important; color: #bfdbfe !important; }
+  }
+}
+
