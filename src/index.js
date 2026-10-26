@@ -4,8 +4,18 @@ import 'antd/dist/reset.css'
 import './index.less'
 import App from './App'
 import ErrorBoundary from './ErrorBoundary'
+import { readThemeStyle } from './themeStyle'
 
 const root = document.getElementById('root')
+
+try {
+  const themeStyle = readThemeStyle()
+  document.documentElement.dataset.themeStyle = themeStyle
+  document.body.dataset.themeStyle = themeStyle
+} catch (error) {
+  document.documentElement.dataset.themeStyle = 'classic'
+  document.body.dataset.themeStyle = 'classic'
+}
 
 const recordGlobalError = (message, detail) => {
   try {

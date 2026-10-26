@@ -62,7 +62,7 @@ export default class AccountArea extends React.Component {
         selectedIndex = parseInt(selectedIndex, 10)
         this.restoreSelectionTimer = setTimeout(() => {
           if (this.props.data && selectedIndex < this.props.data.length) {
-            this.setState({ selectedIndex })
+            this.setState({ selectedIndex, selectedIndexes: [selectedIndex] })
           }
         }, 10)
       }
@@ -405,7 +405,7 @@ export default class AccountArea extends React.Component {
         </div>
         <div className='account-area-right'>
           <div className='account-form-header'>详情</div>
-          {currentAccount ? <AccountForm ref={form => { this.accountFormRef = form }} keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
+          {currentAccount ? <AccountForm key={currentAccount._id} ref={form => { this.accountFormRef = form }} keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
         </div>
       </div>)
   }

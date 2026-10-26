@@ -13,43 +13,41 @@ export const createSavePrompt = request => {
 
   const show = pending => {
     if (!pending) return hide()
-    const signature = JSON.stringify([pending.captureId, pending.connection, pending.mode, pending.groups])
+    const themeStyle = ['extension', 'windows', 'classic'].includes(pending.themeStyle) ? pending.themeStyle : 'extension'
+    const signature = JSON.stringify([pending.captureId, pending.connection, pending.mode, pending.groups, themeStyle])
     if (busy || (host?.isConnected && currentSignature === signature)) return
     hide()
     currentSignature = signature
     host = document.createElement('div')
     host.setAttribute('data-utpm-save-prompt', '')
+    host.dataset.themeStyle = themeStyle
     host.style.cssText = 'all:initial!important;position:fixed!important;top:16px!important;right:16px!important;width:min(360px,calc(100vw - 32px))!important;z-index:2147483647!important;display:block!important;'
     const shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all:initial; color-scheme:light dark; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; color:#172033; }
+      :host { all:initial; color-scheme:light; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; --surface:#ffffff; --surface-soft:#f1f5f9; --text:#0f172a; --muted:#64748b; --line:#dbe3ed; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#2563eb; --shadow:0 8px 32px #0f172a30; color:var(--text); }
+      :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Noto Serif SC","SimSun","STSong",serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-hover:#832b26; --focus:#9e3a34; --shadow:0 8px 32px #38261f24; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1890ff; --primary-hover:#096dd9; --focus:#1890ff; --shadow:0 4px 16px #0002; }
       * { box-sizing:border-box; }
-      section { font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; color:#172033; color-scheme:light dark; padding:18px; border-radius:12px; background:#fff; box-shadow:0 8px 32px #0f172a30; max-height:calc(100dvh - 32px); overflow:auto; }
+      section { font:inherit; color:var(--text); color-scheme:inherit; padding:18px; border-radius:12px; background:var(--surface); box-shadow:var(--shadow); max-height:calc(100dvh - 32px); overflow:auto; }
       h2 { margin:0 0 12px; font-size:17px; line-height:1.5; font-weight:650; }
       p { margin:0; overflow-wrap:anywhere; }
-      .site { color:#64748b; font-size:12px; margin-bottom:4px; }
+      .site { color:var(--muted); font-size:12px; margin-bottom:4px; }
       .user { font-size:14px; font-weight:600; }
-      label { display:block; font-size:12px; margin:14px 0 4px; color:#64748b; }
-      select { width:100%; min-height:36px; padding:6px; border:1px solid #dbe3ed; border-radius:6px; font:inherit; color:inherit; background:#fff; }
-      .status { margin-top:12px; font-size:12px; color:#64748b; }
+      label { display:block; font-size:12px; margin:14px 0 4px; color:var(--muted); }
+      select { width:100%; min-height:36px; padding:6px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); }
+      .status { margin-top:12px; font-size:12px; color:var(--muted); }
       .error { color:#b91c1c; }
       .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
-      button { min-height:36px; padding:6px 14px; border:1px solid #dbe3ed; border-radius:6px; font:inherit; color:inherit; background:#fff; cursor:pointer; }
-      button:hover { background:#eef3f8; }
-      button.primary { background:#1e3a5f; border-color:#1e3a5f; color:#fff; }
-      button.primary:hover { background:#294f7c; }
+      button { min-height:36px; padding:6px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); cursor:pointer; }
+      button:hover { background:var(--surface-soft); }
+      button.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+      button.primary:hover { background:var(--primary-hover); }
       button:disabled { opacity:.55; cursor:default; }
-      :focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+      :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
       @media (prefers-color-scheme:dark) {
-        :host { color:#e2e8f0; }
-        section { color:#e2e8f0; }
-        section,select,button { background:#172033; }
-        select,button { border-color:#475569; }
-        .site,label,.status { color:#b6c3d4; }
-        button:hover { background:#29405d; }
-        button.primary { background:#294f7c; border-color:#294f7c; }
-        .error { color:#fca5a5; }
+        :host([data-theme-style="extension"]) { color-scheme:dark; --surface:#111827; --surface-soft:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --line:#334155; --primary:#60a5fa; --primary-hover:#3b82f6; --focus:#60a5fa; --shadow:0 8px 32px #0008; }
+        :host([data-theme-style="extension"]) .error { color:#fca5a5; }
       }
     `
     const card = document.createElement('section')

@@ -52,7 +52,7 @@ const nodeTarget = {
 class TreeNode extends React.Component {
   render () {
     const { isOverCurrent, canDrop, connectDragSource, connectDropTarget, deep, onClick, isParent, children, isSelected, isInput, title, badge, onBlur, onExpand } = this.props
-    const left = deep * 16 + (isParent ? 0 : 15) + 8
+    const left = deep * 14 + (isParent ? 0 : 14) + 12
     return connectDragSource(connectDropTarget(
       <div style={(isOverCurrent && canDrop) ? { opacity: 0.3 } : null}>
         <div
@@ -70,7 +70,7 @@ class TreeNode extends React.Component {
           aria-label={title}
           className='tree-node'
         >
-          <div style={{ paddingLeft: left }} className={'tree-node-body' + (isSelected ? ' tree-node-selected' : '')}>
+          <div style={{ paddingLeft: left }} className={'tree-node-body' + (deep === 0 ? ' tree-node-root' : '') + (isParent ? ' tree-node-parent' : '') + (isSelected ? ' tree-node-selected' : '')}>
             {isParent && (
               <button
                 type='button'

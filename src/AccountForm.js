@@ -6,6 +6,7 @@ import {
   DeleteOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
+  ExportOutlined,
   KeyOutlined,
   LinkOutlined,
   ProfileOutlined,
@@ -21,6 +22,7 @@ import {
 } from '@ant-design/icons'
 import RandomPassword from './RandomPassword'
 import { readTotpImage } from './totpImage'
+import { getAccountServiceIcon } from './AccountItem'
 
 export default class AccountForm extends React.Component {
   isMacOs = window.utools.isMacOs()
@@ -549,7 +551,7 @@ export default class AccountForm extends React.Component {
           <Input
             id='accountFormTitle'
             aria-label='标题'
-            prefix={<ProfileOutlined className='account-form-prev-icon' />}
+            prefix={React.cloneElement(getAccountServiceIcon(titleValue), { className: 'account-form-prev-icon' })}
             onChange={this.handleInputChang('title')}
             value={titleValue}
             suffix={(
@@ -564,6 +566,7 @@ export default class AccountForm extends React.Component {
                     onMouseDown={(e) => e.preventDefault()}
                   />
                 </Tooltip>
+                <span className='account-form-action-divider' />
                 <Popover
                   open={autofillSettingOpen}
                   onOpenChange={this.handleAutofillSettingOpenChange}
@@ -680,11 +683,14 @@ export default class AccountForm extends React.Component {
             value={linkValue}
             suffix={(
               <span className='account-form-suffix-actions'>
-                <Tooltip title='浏览器中打开'>
-                  <Button type='text' aria-label='浏览器中打开' icon={<SendOutlined />} onClick={this.handleOpenLink} />
+                <Tooltip title='直接填充并登录'>
+                  <Button type='text' aria-label='直接填充并登录' icon={<SendOutlined />} onClick={this.handleAutofill} />
                 </Tooltip>
                 <Tooltip title='复制链接'>
                   <Button type='text' aria-label='复制链接' icon={<CopyOutlined />} onClick={this.handleCopy('linkValue')} />
+                </Tooltip>
+                <Tooltip title='在默认浏览器中打开'>
+                  <Button type='text' aria-label='在默认浏览器中打开' icon={<ExportOutlined />} onClick={this.handleOpenLink} />
                 </Tooltip>
               </span>
             )}

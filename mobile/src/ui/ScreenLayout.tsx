@@ -36,7 +36,7 @@ export function PageHeader({
             pressed && styles.pressed,
           ]}
         >
-          <AppIcon name="left" color={colors.primary} />
+          <AppIcon name="left" size={20} color={colors.primary} />
         </Pressable>
       ) : null}
       <View style={styles.heading}>
@@ -55,7 +55,7 @@ export function PageHeader({
             pressed && styles.pressed,
           ]}
         >
-          <AppIcon name="lock" size={25} color={colors.primary} />
+          <AppIcon name="lock" size={21} color={colors.primary} />
         </Pressable>
       ) : null}
     </View>
@@ -100,27 +100,34 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   header: {
     paddingHorizontal: pageInset,
-    paddingTop: 40,
-    paddingBottom: 18,
+    paddingTop: 16,
+    paddingBottom: 14,
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  detailHeader: { paddingTop: 14, paddingBottom: 14, paddingLeft: 8 },
-  heading: { flex: 1, gap: 6 },
-  title: { fontSize: 28, lineHeight: 38, fontWeight: '800', color: colors.ink },
-  detailTitle: { fontSize: 22, lineHeight: 31, fontWeight: '700' },
-  subtitle: { fontSize: 14, lineHeight: 22, color: colors.muted },
+  detailHeader: { paddingTop: 12, paddingBottom: 12, paddingLeft: 14 },
+  heading: { flex: 1, gap: 3 },
+  title: { fontSize: 24, lineHeight: 32, fontWeight: '800', color: colors.ink },
+  detailTitle: { fontSize: 19, lineHeight: 27, fontWeight: '700' },
+  subtitle: { fontSize: 13, lineHeight: 19, color: colors.muted },
   iconButton: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.soft,
+    borderWidth: 1,
+    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   content: {
     paddingHorizontal: pageInset,
-    paddingTop: 12,
-    paddingBottom: 32,
+    paddingTop: 16,
+    paddingBottom: 36,
     gap: 16,
   },
   pressed: { opacity: 0.6 },

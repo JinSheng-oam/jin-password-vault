@@ -95,6 +95,20 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
         <Input.TextArea id='autofill-excluded-sites' value={sites} rows={3} placeholder='https://example.com' onChange={event => setSites(event.target.value)} />
         <p className='autofill-setting-hint'>按协议、主机和端口停用自动识别及保存提示，路径不区分。</p>
         {currentOrigin && <Button size='small' disabled={busy} onClick={() => setSites(current => [...new Set([...current.split(/\r?\n/).filter(Boolean), currentOrigin])].join('\n'))}>停用当前网站</Button>}
+        <label className='modal-field-label' htmlFor='theme-style-select'>外观与主题风格</label>
+        <Select
+          id='theme-style-select'
+          aria-label='外观与主题风格'
+          value={draft.themeStyle || 'extension'}
+          disabled={busy}
+          onChange={value => change('themeStyle', value)}
+          options={[
+            { value: 'extension', label: '题名检阅（扩展默认 · 现代卡片双栏）' },
+            { value: 'windows', label: '纸本文册（Windows 经典 · 古典账册）' },
+            { value: 'classic', label: '极简灰白（uTools 原生风格）' }
+          ]}
+        />
+        <p className='autofill-setting-hint'>自定义界面的排印字体、色彩与卡片账册形态。</p>
         <div className='autofill-shortcuts'>
           <h3>键盘快捷键</h3>
           {(snapshot.shortcuts || []).filter(item => item.description).map(item => <div key={item.name}><span>{item.description}</span><kbd>{item.shortcut || '未设置'}</kbd></div>)}

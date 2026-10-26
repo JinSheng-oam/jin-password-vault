@@ -94,7 +94,7 @@ const installContent = () => {
       if (serial !== reportSerial || pageUrl !== location.href || tokenFor(anchorFor(loginFields())) !== formToken) return
       const result = response?.ok ? response.result : null
       if (!result || result.inline?.state === 'unavailable') lastFormSignature = ''
-      picker.show(result?.matches || [], pickerField(fields), formToken, result?.inline, document.activeElement === pickerField(fields) && !result?.autoFilled)
+      picker.show(result?.matches || [], pickerField(fields), formToken, result?.inline, document.activeElement === pickerField(fields) && !result?.autoFilled, result?.themeStyle || 'extension')
     } catch (error) {
       if (serial === reportSerial) {
         lastFormSignature = ''

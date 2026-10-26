@@ -30,12 +30,12 @@ function AccountAvatar({
     host = new URL(account.link || '').hostname.toLowerCase();
   } catch (_) {}
   let icon: IconName = 'user';
-  let background = '#EEF3F8';
+  let background = '#EEF5FF';
   let color = palette.navy;
   if (account.templateType === 'card') {
     icon = 'key';
-    background = '#CCFBF1';
-    color = '#0F766E';
+    background = '#E6F4F1';
+    color = '#08735B';
   } else if (account.templateType === 'note') {
     icon = 'edit';
     background = '#FEF3C7';
@@ -54,7 +54,7 @@ function AccountAvatar({
     title === 'notion'
   ) {
     icon = 'notion';
-    background = '#F3F6F9';
+    background = '#F1F5F9';
     color = '#171717';
   } else if (/邮箱|邮件|mail/.test(title)) {
     icon = 'mail';
@@ -73,7 +73,7 @@ function AccountAvatar({
         { backgroundColor: background },
       ]}
     >
-      <AppIcon name={icon} size={large ? 29 : 27} color={color} />
+      <AppIcon name={icon} size={large ? 24 : 22} color={color} />
     </View>
   );
 }
@@ -108,11 +108,13 @@ export function VaultTabs({
             onPress={() => onChange(item.id)}
             style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
           >
-            <AppIcon
-              name={selected ? item.selectedIcon || item.icon : item.icon}
-              size={25}
-              color={selected ? palette.navy : palette.muted}
-            />
+            <View style={[styles.tabPill, selected && styles.selectedTabPill]}>
+              <AppIcon
+                name={selected ? item.selectedIcon || item.icon : item.icon}
+                size={21}
+                color={selected ? palette.navy : palette.muted}
+              />
+            </View>
             <Text style={[styles.tabText, selected && styles.selectedTabText]}>
               {item.title}
             </Text>
@@ -152,6 +154,7 @@ export interface VaultHomeProps {
 
 export function VaultHome(props: VaultHomeProps) {
   const [width, setWidth] = useState(390);
+  const [searchFocused, setSearchFocused] = useState(false);
   const shortcuts = useMemo(
     () => props.summaries.filter(account => account.favorite),
     [props.summaries],
@@ -169,11 +172,12 @@ export function VaultHome(props: VaultHomeProps) {
     : selectedGroup
     ? props.groupLabel(selectedGroup)
     : '全部账号';
+  const syncSynced = !props.syncWarning && props.syncText.startsWith('已同步');
   const syncLabel = props.syncWarning
     ? props.syncText
     : props.syncing
     ? '同步中'
-    : props.syncText.startsWith('已同步')
+    : syncSynced
     ? '已同步'
     : props.syncText;
   const favoriteButton = (account: VaultDoc, card = false) => (
@@ -190,8 +194,8 @@ export function VaultHome(props: VaultHomeProps) {
       disabled={props.busyFavorite !== ''}
       onPress={() => props.onToggleFavorite(account)}
       style={({ pressed }) => [
-        styles.iconButton,
-        card && styles.cardStar,
+        card ? styles.cardStar : styles.quickActionButton,
+        account.favorite && !card && styles.favoriteActiveBtn,
         pressed && styles.pressed,
       ]}
     >
@@ -200,7 +204,7 @@ export function VaultHome(props: VaultHomeProps) {
       ) : (
         <AppIcon
           name={account.favorite ? 'starFilled' : 'star'}
-          size={card ? 17 : 21}
+          size={card ? 17 : 18}
           color={account.favorite ? palette.teal : palette.muted}
         />
       )}
@@ -238,78 +242,112 @@ export function VaultHome(props: VaultHomeProps) {
       style={styles.screen}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
     >
-      <View style={styles.header}>
-        <Text style={styles.title}>密码库</Text>
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={'查看同步状态，' + props.syncText}
-            onPress={props.onSyncDetails}
-            style={({ pressed }) => [styles.sync, pressed && styles.pressed]}
-          >
-            {props.syncing ? (
-              <ActivityIndicator size="small" color={palette.teal} />
-            ) : (
-              <AppIcon
-                name={
-                  props.syncWarning
-                    ? 'warning'
-                    : props.syncText.startsWith('已同步')
-                    ? 'check'
-                    : 'cloud'
-                }
-                size={18}
-                color={props.syncWarning ? palette.danger : palette.teal}
-              />
-            )}
-            <Text
-              numberOfLines={1}
-              style={[styles.syncText, props.syncWarning && styles.warning]}
-            >
-              {syncLabel}
-            </Text>
-          </Pressable>
-          {props.onOpenHealthCheck ? (
+      <View style={styles.topPanel}>
+        <View style={styles.header}>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>密码库</Text>
+            <View style={styles.countBadge}>
+              <Text style={styles.countBadgeText}>
+                {props.summaries.length}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.headerActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="密码安全与健康检查"
-              onPress={props.onOpenHealthCheck}
+              accessibilityLabel={'查看同步状态，' + props.syncText}
+              onPress={props.onSyncDetails}
+              style={({ pressed }) => [
+                styles.sync,
+                syncSynced && styles.syncSuccess,
+                props.syncWarning && styles.syncWarningPill,
+                pressed && styles.pressed,
+              ]}
+            >
+              {props.syncing ? (
+                <ActivityIndicator size="small" color={palette.teal} />
+              ) : (
+                <AppIcon
+                  name={
+                    props.syncWarning
+                      ? 'warning'
+                      : syncSynced
+                      ? 'check'
+                      : 'cloud'
+                  }
+                  size={15}
+                  color={props.syncWarning ? palette.danger : palette.teal}
+                />
+              )}
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.syncText,
+                  syncSynced && styles.syncSuccessText,
+                  props.syncWarning && styles.warning,
+                ]}
+              >
+                {syncLabel}
+              </Text>
+            </Pressable>
+            {props.onOpenHealthCheck ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="密码安全与健康检查"
+                onPress={props.onOpenHealthCheck}
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <AppIcon name="shield" size={20} color={palette.teal} />
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="锁定密码库"
+              onPress={props.onLock}
               style={({ pressed }) => [
                 styles.iconButton,
                 pressed && styles.pressed,
               ]}
             >
-              <AppIcon name="shield" size={24} color={palette.teal} />
+              <AppIcon name="lock" size={20} color={palette.navy} />
+            </Pressable>
+          </View>
+        </View>
+        <View style={[styles.search, searchFocused && styles.searchFocused]}>
+          <AppIcon
+            name="search"
+            size={19}
+            color={searchFocused ? palette.navy : palette.muted}
+          />
+          <TextInput
+            accessibilityLabel="搜索账号或分组"
+            placeholder="搜索账号、用户名、网址或分组…"
+            placeholderTextColor={palette.muted}
+            value={props.query}
+            onChangeText={props.onQueryChange}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoComplete="off"
+            importantForAutofill="no"
+            style={styles.searchInput}
+            returnKeyType="search"
+          />
+          {props.query.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="清空搜索"
+              onPress={() => props.onQueryChange('')}
+              style={styles.clearBtn}
+            >
+              <Text style={styles.clearBtnText}>清空</Text>
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="锁定密码库"
-            onPress={props.onLock}
-            style={({ pressed }) => [
-              styles.iconButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <AppIcon name="lock" size={25} color={palette.navy} />
-          </Pressable>
         </View>
-      </View>
-      <View style={styles.search}>
-        <AppIcon name="search" size={23} />
-        <TextInput
-          accessibilityLabel="搜索账号或分组"
-          placeholder="搜索账号"
-          placeholderTextColor={palette.muted}
-          value={props.query}
-          onChangeText={props.onQueryChange}
-          autoCorrect={false}
-          autoCapitalize="none"
-          autoComplete="off"
-          importantForAutofill="no"
-          style={styles.searchInput}
-          returnKeyType="search"
-        />
       </View>
       <FlatList
         data={props.accounts}
@@ -327,7 +365,12 @@ export function VaultHome(props: VaultHomeProps) {
           <View>
             {showShortcuts ? (
               <View style={styles.favoritesSection}>
-                <Text style={styles.sectionTitle}>常用账号</Text>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>常用账号</Text>
+                  <Text style={styles.sectionMeta}>
+                    {shortcuts.length} 个收藏
+                  </Text>
+                </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -339,7 +382,7 @@ export function VaultHome(props: VaultHomeProps) {
                       key={account._id}
                       style={[
                         styles.shortcut,
-                        { width: Math.max(130, (width - 44) / 2) },
+                        { width: Math.max(142, (width - 46) / 2) },
                       ]}
                     >
                       <Pressable
@@ -358,16 +401,25 @@ export function VaultHome(props: VaultHomeProps) {
                           <Text numberOfLines={1} style={styles.shortcutTitle}>
                             {account.title || '未命名账号'}
                           </Text>
-                          <AppIcon name="right" size={12} />
+                          <AppIcon
+                            name="right"
+                            size={12}
+                            color={palette.muted}
+                          />
                         </View>
                         <Text numberOfLines={1} style={styles.shortcutUsername}>
                           {account.templateType === 'card'
-                            ? (account.username
-                                ? account.username.replace(/(\d{4})(?=\d)/g, '$1 ')
-                                : '银行卡')
+                            ? account.username
+                              ? account.username.replace(
+                                  /(\d{4})(?=\d)/g,
+                                  '$1 ',
+                                )
+                              : '银行卡'
                             : account.templateType === 'note'
                             ? '安全便签'
-                            : account.username || account.link || '未填写用户名'}
+                            : account.username ||
+                              account.link ||
+                              '未填写用户名'}
                         </Text>
                       </Pressable>
                       {favoriteButton(account, true)}
@@ -377,9 +429,14 @@ export function VaultHome(props: VaultHomeProps) {
               </View>
             ) : null}
             <View style={styles.listHeading}>
-              <Text numberOfLines={1} style={styles.listTitle}>
-                {heading}
-              </Text>
+              <View style={styles.listTitleBar}>
+                <Text numberOfLines={1} style={styles.listTitle}>
+                  {heading}
+                </Text>
+                <Text style={styles.listCountText}>
+                  {props.accounts.length} 项
+                </Text>
+              </View>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -422,7 +479,9 @@ export function VaultHome(props: VaultHomeProps) {
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <AppIcon name="folder" size={38} />
+            <View style={styles.emptyIconWrap}>
+              <AppIcon name="folder" size={32} color={palette.navy} />
+            </View>
             <Text style={styles.emptyTitle}>
               {props.query.trim()
                 ? '没有找到账号'
@@ -457,68 +516,77 @@ export function VaultHome(props: VaultHomeProps) {
                 </Text>
                 <Text numberOfLines={1} style={styles.accountUsername}>
                   {item.templateType === 'card'
-                    ? (item.username
-                        ? item.username.replace(/(\d{4})(?=\d)/g, '$1 ')
-                        : '银行卡')
+                    ? item.username
+                      ? item.username.replace(/(\d{4})(?=\d)/g, '$1 ')
+                      : '银行卡'
                     : item.templateType === 'note'
                     ? '安全便签'
                     : item.username || item.link || '未填写用户名'}
                 </Text>
               </View>
             </Pressable>
-            {props.onCopyUsername && item.username ? (
+            <View style={styles.rowActions}>
+              {props.onCopyUsername && item.username ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    '复制账号 ' + (item.title || '') + ' 用户名'
+                  }
+                  onPress={() => props.onCopyUsername!(item)}
+                  style={({ pressed }) => [
+                    styles.quickActionButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="copy" size={16} color={palette.navy} />
+                </Pressable>
+              ) : null}
+              {props.onCopyPassword ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    '复制账号 ' + (item.title || '') + ' 密码'
+                  }
+                  onPress={() => props.onCopyPassword!(item)}
+                  style={({ pressed }) => [
+                    styles.quickActionButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="key" size={16} color={palette.navy} />
+                </Pressable>
+              ) : null}
+              {props.onCopyTotp && item.totp ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    '复制账号 ' + (item.title || '') + ' 动态验证码'
+                  }
+                  onPress={() => props.onCopyTotp!(item)}
+                  style={({ pressed }) => [
+                    styles.quickActionButton,
+                    styles.totpActionBtn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="shield" size={16} color={palette.teal} />
+                </Pressable>
+              ) : null}
+              {favoriteButton(item)}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={'复制账号 ' + (item.title || '') + ' 用户名'}
-                onPress={() => props.onCopyUsername!(item)}
+                accessibilityLabel={
+                  '打开账号详情 ' + (item.title || '未命名账号')
+                }
+                onPress={() => props.onOpenAccount(item)}
                 style={({ pressed }) => [
-                  styles.quickActionButton,
+                  styles.chevronButton,
                   pressed && styles.pressed,
                 ]}
               >
-                <AppIcon name="copy" size={17} color={palette.muted} />
+                <AppIcon name="right" size={14} color={palette.muted} />
               </Pressable>
-            ) : null}
-            {props.onCopyPassword ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={'复制账号 ' + (item.title || '') + ' 密码'}
-                onPress={() => props.onCopyPassword!(item)}
-                style={({ pressed }) => [
-                  styles.quickActionButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="key" size={17} color={palette.muted} />
-              </Pressable>
-            ) : null}
-            {props.onCopyTotp && item.totp ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={'复制账号 ' + (item.title || '') + ' 动态验证码'}
-                onPress={() => props.onCopyTotp!(item)}
-                style={({ pressed }) => [
-                  styles.quickActionButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="shield" size={17} color={palette.teal} />
-              </Pressable>
-            ) : null}
-            {favoriteButton(item)}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                '打开账号详情 ' + (item.title || '未命名账号')
-              }
-              onPress={() => props.onOpenAccount(item)}
-              style={({ pressed }) => [
-                styles.chevronButton,
-                pressed && styles.pressed,
-              ]}
-            >
-              <AppIcon name="right" size={15} />
-            </Pressable>
+            </View>
           </View>
         )}
       />
@@ -529,7 +597,7 @@ export function VaultHome(props: VaultHomeProps) {
           onPress={props.onAddAccount}
           style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
         >
-          <AppIcon name="plus" size={22} color="#FFFFFF" />
+          <AppIcon name="plus" size={20} color="#FFFFFF" />
           <Text style={styles.addText}>新增账号</Text>
         </Pressable>
       </View>
@@ -538,23 +606,47 @@ export function VaultHome(props: VaultHomeProps) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#FFFFFF' },
+  screen: { flex: 1, backgroundColor: palette.bg },
+  topPanel: {
+    backgroundColor: palette.surface,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.line,
+  },
   header: {
     paddingHorizontal: 18,
-    paddingTop: 40,
-    paddingBottom: 12,
-    minHeight: 80,
+    paddingTop: 14,
+    paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   title: {
-    fontSize: 28,
-    lineHeight: 38,
+    fontSize: 25,
+    lineHeight: 33,
     fontWeight: '800',
     color: palette.ink,
-    flexShrink: 0,
+  },
+  countBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: palette.favorite,
+    borderWidth: 1,
+    borderColor: '#DCE7F9',
+  },
+  countBadgeText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: palette.navy,
   },
   headerActions: {
     flexDirection: 'row',
@@ -565,63 +657,112 @@ const styles = StyleSheet.create({
   sync: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: palette.soft,
+    borderWidth: 1,
+    borderColor: palette.line,
     flexShrink: 1,
+  },
+  syncSuccess: {
+    backgroundColor: palette.accentSurface,
+    borderColor: '#A7F3D0',
+  },
+  syncWarningPill: {
+    backgroundColor: palette.dangerSurface,
+    borderColor: '#FECDCA',
   },
   syncText: {
-    fontSize: 14,
+    fontSize: 12,
+    fontWeight: '600',
     color: palette.muted,
     flexShrink: 1,
-    maxWidth: 106,
+    maxWidth: 102,
   },
+  syncSuccessText: { color: palette.teal },
   warning: { color: palette.danger },
   iconButton: {
-    width: 44,
-    height: 44,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: palette.soft,
+    borderWidth: 1,
+    borderColor: palette.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   search: {
     marginHorizontal: 18,
-    height: 46,
-    borderRadius: 14,
-    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 12,
+    paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     backgroundColor: palette.soft,
+    borderWidth: 1,
+    borderColor: palette.line,
+  },
+  searchFocused: {
+    backgroundColor: palette.surface,
+    borderColor: palette.navy,
   },
   searchInput: {
     flex: 1,
     padding: 0,
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15,
+    lineHeight: 22,
     color: palette.ink,
     height: '100%',
   },
-  scroll: { flex: 1, backgroundColor: '#F7F9FB' },
-  listContent: { paddingHorizontal: 18, backgroundColor: '#FFFFFF' },
-  favoritesSection: { paddingTop: 22 },
+  clearBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: palette.line,
+  },
+  clearBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: palette.ink,
+  },
+  scroll: { flex: 1, backgroundColor: palette.bg },
+  listContent: { paddingHorizontal: 18, paddingBottom: 18 },
+  favoritesSection: { paddingTop: 16 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
   sectionTitle: {
-    fontSize: 18,
-    lineHeight: 27,
+    fontSize: 16,
+    lineHeight: 23,
     fontWeight: '700',
     color: palette.ink,
   },
-  shortcuts: { gap: 8, paddingTop: 3 },
+  sectionMeta: {
+    fontSize: 12,
+    color: palette.muted,
+    fontWeight: '500',
+  },
+  shortcuts: { gap: 10, paddingBottom: 2 },
   shortcut: {
-    backgroundColor: palette.favorite,
-    borderRadius: 14,
-    minHeight: 110,
+    backgroundColor: palette.surface,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#DCE7F9',
+    minHeight: 108,
     overflow: 'hidden',
   },
   shortcutContent: {
-    paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 9,
+    paddingHorizontal: 13,
+    paddingTop: 13,
+    paddingBottom: 11,
     gap: 0,
-    minHeight: 110,
+    minHeight: 108,
   },
   largeAvatar: { width: 38, height: 38 },
   avatar: {
@@ -631,59 +772,85 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardStar: { position: 'absolute', top: 0, right: 0 },
+  cardStar: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   shortcutTitleRow: {
     marginTop: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   shortcutTitle: {
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '700',
     color: palette.ink,
     flex: 1,
   },
-  shortcutUsername: { fontSize: 13, lineHeight: 18, color: '#536578' },
+  shortcutUsername: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: palette.muted,
+    marginTop: 2,
+  },
   listHeading: {
-    marginTop: 26,
+    marginTop: 18,
     marginBottom: 10,
+    gap: 10,
+  },
+  listTitleBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 32,
+    justifyContent: 'space-between',
   },
   listTitle: {
-    fontSize: 18,
-    lineHeight: 26,
+    fontSize: 16,
+    lineHeight: 23,
     fontWeight: '700',
     color: palette.ink,
-    maxWidth: '42%',
+    flex: 1,
   },
-  filters: { flex: 1 },
-  filterContent: { gap: 6 },
+  listCountText: {
+    fontSize: 12,
+    color: palette.muted,
+    fontWeight: '600',
+  },
+  filters: { flexGrow: 0 },
+  filterContent: { gap: 8 },
   chip: {
-    minWidth: 48,
-    minHeight: 32,
+    minWidth: 52,
+    height: 33,
     paddingHorizontal: 13,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: palette.line,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.soft,
+    backgroundColor: palette.surface,
   },
-  selectedChip: { backgroundColor: palette.navy },
+  selectedChip: {
+    backgroundColor: palette.navy,
+    borderColor: palette.navy,
+  },
   chipText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
     color: palette.muted,
   },
   selectedChipText: { color: '#FFFFFF', fontWeight: '700' },
   resultCaption: {
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 18,
     color: palette.muted,
     paddingBottom: 8,
   },
@@ -691,85 +858,137 @@ const styles = StyleSheet.create({
     minHeight: 66,
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    backgroundColor: palette.surface,
+    borderRadius: 14,
+    borderWidth: 1,
     borderColor: palette.line,
+    paddingLeft: 12,
+    paddingRight: 8,
+    marginBottom: 8,
   },
   accountContent: {
     flex: 1,
-    minHeight: 65,
+    minHeight: 62,
     flexDirection: 'row',
-    gap: 13,
+    gap: 12,
     alignItems: 'center',
-    paddingVertical: 9,
+    paddingVertical: 10,
   },
-  accountText: { flex: 1, gap: 3 },
+  accountText: { flex: 1, gap: 2 },
   accountTitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '600',
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '700',
     color: palette.ink,
   },
-  accountUsername: { fontSize: 14, lineHeight: 21, color: palette.muted },
+  accountUsername: { fontSize: 13, lineHeight: 19, color: palette.muted },
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginLeft: 4,
+  },
   chevronButton: {
-    width: 32,
-    minHeight: 44,
-    alignItems: 'flex-end',
+    width: 24,
+    minHeight: 36,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   quickActionButton: {
-    width: 34,
-    minHeight: 44,
+    width: 33,
+    height: 33,
+    borderRadius: 9,
+    backgroundColor: palette.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  empty: { alignItems: 'center', paddingVertical: 40, gap: 12 },
+  totpActionBtn: {
+    backgroundColor: palette.accentSurface,
+  },
+  favoriteActiveBtn: {
+    backgroundColor: palette.accentSurface,
+  },
+  empty: {
+    alignItems: 'center',
+    paddingVertical: 42,
+    paddingHorizontal: 20,
+    marginTop: 8,
+    backgroundColor: palette.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.line,
+    gap: 10,
+  },
+  emptyIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    backgroundColor: palette.favorite,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
   emptyTitle: {
-    fontSize: 18,
-    lineHeight: 26,
-    fontWeight: '600',
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '700',
     color: palette.ink,
   },
   emptyText: {
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 13,
+    lineHeight: 20,
     color: palette.muted,
     textAlign: 'center',
   },
   addArea: {
     paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 16,
-    backgroundColor: '#F7F9FB',
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: palette.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.line,
   },
   addButton: {
-    height: 48,
-    borderRadius: 10,
+    height: 46,
+    borderRadius: 12,
     backgroundColor: palette.navy,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 14,
+    gap: 10,
   },
   addText: {
     color: '#FFFFFF',
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15,
+    lineHeight: 22,
     fontWeight: '700',
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    paddingTop: 5,
+    backgroundColor: palette.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.line,
+    paddingTop: 6,
     paddingBottom: 8,
   },
   tab: {
     flex: 1,
-    minHeight: 60,
+    minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 3,
   },
-  tabText: { fontSize: 12, lineHeight: 18, color: palette.muted },
+  tabPill: {
+    width: 52,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectedTabPill: {
+    backgroundColor: palette.favorite,
+  },
+  tabText: { fontSize: 12, lineHeight: 16, color: palette.muted },
   selectedTabText: { color: palette.navy, fontWeight: '700' },
   pressed: { opacity: 0.6 },
 });

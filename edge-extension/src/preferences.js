@@ -1,4 +1,7 @@
+export const THEME_STYLES = ['extension', 'windows', 'classic']
+
 export const DEFAULT_PREFERENCES = {
+  themeStyle: 'extension',
   autoLockMode: 'time',
   autoLockMinutes: 5,
   autoLockAction: 'lock',
@@ -17,6 +20,7 @@ export const AUTO_LOCK_MINUTES = [1, 5, 10, 15, 30, 60, 240, 480, 720, 1440]
 
 export const normalizePreferences = (value = {}) => {
   const next = { ...DEFAULT_PREFERENCES }
+  if (THEME_STYLES.includes(value.themeStyle)) next.themeStyle = value.themeStyle
   for (const field of ['autoFillOnLoad', 'showInlineMenu', 'promptToSave', 'showMatchCount', 'contextMenu']) {
     if (typeof value[field] === 'boolean') next[field] = value[field]
   }

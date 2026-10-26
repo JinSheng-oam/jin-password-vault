@@ -80,32 +80,29 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all: initial; font-family: system-ui, "Microsoft YaHei", sans-serif; }
+      :host { all: initial; color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; --surface:#ffffff; --surface-soft:#eff6ff; --text:#0f172a; --muted:#64748b; --line:#cbd5e1; --primary:#2563eb; --primary-soft:#eff6ff; --shadow:0 8px 24px #0f172a30; }
+      :host([data-theme-style="windows"]) { color-scheme:light; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-soft:#efe4d6; --shadow:0 8px 24px #38261f24; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1890ff; --primary-soft:#e6f7ff; --shadow:0 4px 16px #0002; }
       * { box-sizing: border-box; }
-      button { font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; cursor: pointer; }
-      .trigger { min-width: 48px; height: 30px; padding: 0 8px; border: 1px solid #a7f3d0; border-radius: 15px; color: #064e3b; background: #ecfdf5; box-shadow: 0 2px 8px #0002; font-size: 12px; }
-      .trigger:hover, .trigger:focus-visible { border-color: #059669; outline: 2px solid #34d399; outline-offset: 1px; }
+      button { font-family: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }
+      .trigger { min-width: 48px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 15px; color: var(--primary); background: var(--surface-soft); box-shadow: 0 2px 8px #0002; font-size: 12px; }
+      .trigger:hover, .trigger:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 1px; }
       .trigger:disabled { opacity: .65; cursor: wait; }
-      .menu { position: fixed; width: 300px; max-height: min(260px, calc(100vh - 16px)); overflow: auto; padding: 6px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px #0003; color: #111827; font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+      .menu { position: fixed; width: 300px; max-height: min(260px, calc(100vh - 16px)); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
       .menu[hidden] { display: none; }
-      .menu-title { padding: 4px 7px 7px; font-size: 12px; color: #6b7280; }
-      .item { display: block; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; color: inherit; }
-      .item:hover, .item:focus-visible { background: #ecfdf5; outline: none; }
+      .menu-title { padding: 4px 7px 7px; font-size: 12px; color: var(--muted); }
+      .item { display: block; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; color: inherit; }
+      .item:hover, .item:focus-visible { background: var(--primary-soft); outline: none; }
       .item strong, .item span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .item strong { font-size: 13px; font-weight: 600; }
-      .item span { margin-top: 2px; font-size: 12px; color: #6b7280; }
+      .item span { margin-top: 2px; font-size: 12px; color: var(--muted); }
       .status { padding: 4px 7px; font-size: 12px; color: #b91c1c; }
-      .empty { padding: 8px; color: #64748b; overflow-wrap: anywhere; }
+      .empty { padding: 8px; color: var(--muted); overflow-wrap: anywhere; }
       .empty p { margin: 0 0 8px; }
       .empty .origin { font-size: 12px; }
-      .empty button { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #172033; }
+      .empty button { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--text); }
       @media (prefers-color-scheme: dark) {
-        .trigger { border-color: #047857; color: #d1fae5; background: #064e3b; }
-        .menu { border-color: #475569; background: #1e293b; color: #f1f5f9; }
-        .item:hover, .item:focus-visible { background: #064e3b; }
-        .menu-title, .item span, .empty { color: #cbd5e1; }
-        .empty button { color: #f1f5f9; background: #29405d; border-color: #64748b; }
-        .status { color: #fca5a5; }
+        :host([data-theme-style="extension"]) { color-scheme:dark; --surface:#111827; --surface-soft:#0f172a; --text:#e2e8f0; --muted:#94a3b8; --line:#334155; --primary:#60a5fa; --primary-soft:#1e3a5f; --shadow:0 8px 24px #0008; }
       }
     `
     trigger = document.createElement('button')
@@ -162,9 +159,10 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     }, { signal: listeners.signal })
   }
 
-  const show = (nextMatches, nextField, nextFormToken, state = null, openOnFocus = false) => {
+  const show = (nextMatches, nextField, nextFormToken, state = null, openOnFocus = false, themeStyle = 'extension') => {
     if ((!nextMatches.length && !state) || !nextField || !nextField.isConnected) return hide()
-    const signature = JSON.stringify([nextMatches, state])
+    const activeTheme = ['extension', 'windows', 'classic'].includes(themeStyle) ? themeStyle : 'extension'
+    const signature = JSON.stringify([nextMatches, state, activeTheme])
     const shouldOpen = openOnFocus && dismissedField !== nextField && Date.now() >= suppressOpenUntil
     if (host?.isConnected && field === nextField && formToken === nextFormToken && matchSignature === signature) {
       if (shouldOpen) { menu.hidden = false; trigger.setAttribute('aria-expanded', 'true') }
@@ -172,6 +170,7 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     }
     if (host && !host.isConnected) hide()
     if (!host) create()
+    host.dataset.themeStyle = activeTheme
     matches = nextMatches
     field = nextField
     formToken = nextFormToken

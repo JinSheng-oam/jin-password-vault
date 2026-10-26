@@ -203,7 +203,9 @@ export function HealthCheckModal({
               contentContainerStyle={styles.listContent}
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
-                  <AppIcon name="check" size={36} color={C.accent} />
+                  <View style={styles.emptyIconBadge}>
+                    <AppIcon name="check" size={30} color={C.accent} />
+                  </View>
                   <Text style={styles.emptyTitle}>未发现该类型安全隐患</Text>
                   <Text style={styles.emptySubtitle}>
                     此类别账号均保持良好安全标准。
@@ -214,23 +216,34 @@ export function HealthCheckModal({
                 <View style={styles.issueCard}>
                   <View style={styles.issueHeader}>
                     <View style={styles.issueTitleContainer}>
-                      <AppIcon
-                        name={
+                      <View
+                        style={[
+                          styles.issueIconWrap,
                           item.severity === 'danger'
-                            ? 'warning'
+                            ? styles.issueIconDanger
                             : item.severity === 'warning'
-                            ? 'key'
-                            : 'shield'
-                        }
-                        size={18}
-                        color={
-                          item.severity === 'danger'
-                            ? C.danger
-                            : item.severity === 'warning'
-                            ? '#D97706'
-                            : C.accent
-                        }
-                      />
+                            ? styles.issueIconWarn
+                            : styles.issueIconInfo,
+                        ]}
+                      >
+                        <AppIcon
+                          name={
+                            item.severity === 'danger'
+                              ? 'warning'
+                              : item.severity === 'warning'
+                              ? 'key'
+                              : 'shield'
+                          }
+                          size={16}
+                          color={
+                            item.severity === 'danger'
+                              ? C.danger
+                              : item.severity === 'warning'
+                              ? '#D97706'
+                              : C.accent
+                          }
+                        />
+                      </View>
                       <Text style={styles.issueAccountTitle} numberOfLines={1}>
                         {item.title}
                       </Text>
@@ -268,7 +281,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
   },
   center: {
     flex: 1,
@@ -291,7 +304,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     backgroundColor: C.primary,
   },
   retryBtnText: {
@@ -299,16 +312,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   scoreCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    backgroundColor: C.surface,
+    borderRadius: 16,
     padding: 16,
-    marginVertical: 12,
+    marginVertical: 14,
     borderWidth: 1.5,
-    shadowColor: '#000000',
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 2,
   },
   scoreRow: {
     flexDirection: 'row',
@@ -317,6 +325,7 @@ const styles = StyleSheet.create({
   },
   scoreLabel: {
     fontSize: 13,
+    fontWeight: '600',
     color: C.muted,
     marginBottom: 4,
   },
@@ -325,14 +334,14 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   scoreMax: {
-    fontSize: 16,
+    fontSize: 15,
     color: C.muted,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   levelBadge: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 999,
   },
   levelBadgeText: {
     color: '#FFFFFF',
@@ -343,7 +352,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     fontSize: 13,
     color: C.ink,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   chipsRow: {
     flexDirection: 'row',
@@ -354,31 +363,34 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#E2E8F0',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.surface,
   },
   chipActive: {
     backgroundColor: C.primary,
+    borderColor: C.primary,
   },
   chipText: {
     fontSize: 12,
-    color: C.ink,
-    fontWeight: '500',
+    color: C.muted,
+    fontWeight: '600',
   },
   chipTextActive: {
     color: '#FFFFFF',
-    fontWeight: '600',
+    fontWeight: '700',
   },
   listContent: {
     paddingBottom: 24,
   },
   issueCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    backgroundColor: C.surface,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: C.line,
   },
   issueHeader: {
     flexDirection: 'row',
@@ -391,11 +403,21 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 8,
   },
+  issueIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  issueIconDanger: { backgroundColor: C.dangerSurface },
+  issueIconWarn: { backgroundColor: C.warningSurface },
+  issueIconInfo: { backgroundColor: C.accentSurface },
   issueAccountTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: C.primary,
-    marginLeft: 6,
+    color: C.ink,
+    marginLeft: 8,
     flexShrink: 1,
   },
   issueAccountUser: {
@@ -405,38 +427,50 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   fixBtn: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
+    backgroundColor: C.favorite,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
   },
   fixBtnText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: C.primary,
   },
   issueTag: {
-    marginTop: 6,
+    marginTop: 8,
     fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
+    fontWeight: '700',
+    color: C.primary,
   },
   issueDetail: {
-    marginTop: 2,
+    marginTop: 3,
     fontSize: 13,
     color: C.muted,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 48,
+    paddingVertical: 44,
+    backgroundColor: C.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  emptyIconBadge: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+    backgroundColor: C.accentSurface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyTitle: {
     marginTop: 12,
     fontSize: 16,
     fontWeight: '700',
-    color: C.primary,
+    color: C.ink,
   },
   emptySubtitle: {
     marginTop: 4,

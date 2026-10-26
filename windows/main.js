@@ -19,6 +19,7 @@ const ALLOWED_RPC = new Set([
   'sync.configure', 'sync.disconnect', 'sync.enable'
 ])
 const DEFAULT_SHORTCUT = 'Ctrl+Shift+Space'
+const DEV_MAIN_RESTART_EXIT_CODE = 87
 app.setName('密码助手')
 if (!app.isPackaged) {
   try {
@@ -64,7 +65,8 @@ const DEFAULT_PREFERENCES = {
   startAtLogin: false,
   autoLockMode: 'time',
   autoLockMinutes: 5,
-  autoLockAction: 'lock'
+  autoLockAction: 'lock',
+  themeStyle: 'windows'
 }
 let preferences = { ...DEFAULT_PREFERENCES }
 let volatileCredentials = null
@@ -419,12 +421,23 @@ const createWindow = () => {
   mainWindow.on('closed', () => { mainWindow = null })
 
   if (!app.isPackaged) {
-    let reloadTimer = null
+    let rendererReloadTimer = null
+    let mainRestartTimer = null
     try {
       fs.watch(__dirname, (eventType, filename) => {
-        if (filename && (filename.endsWith('.js') || filename.endsWith('.css') || filename.endsWith('.html'))) {
-          clearTimeout(reloadTimer)
-          reloadTimer = setTimeout(() => {
+        const changedFile = filename && filename.toString()
+        if (changedFile === 'main.cjs' && process.env.PASSWORD_VAULT_DEV_WATCH === '1') {
+          clearTimeout(mainRestartTimer)
+          mainRestartTimer = setTimeout(() => {
+            console.log('检测到 Electron 主进程更新，正在重启以重新注册 IPC 通道...')
+            if (vault) vault.lock()
+            globalShortcut.unregisterAll()
+            clearTimeout(clearClipboardTimer)
+            app.exit(DEV_MAIN_RESTART_EXIT_CODE)
+          }, 300)
+        } else if (changedFile && (changedFile.endsWith('.js') || changedFile.endsWith('.css') || changedFile.endsWith('.html'))) {
+          clearTimeout(rendererReloadTimer)
+          rendererReloadTimer = setTimeout(() => {
             if (mainWindow && !mainWindow.isDestroyed()) {
               mainWindow.webContents.reload()
             }
@@ -700,6 +713,9 @@ handle('desktop:save-preferences', (_, patch = {}) => {
     const previous = preferences.shortcut
     try { registerShortcut(patch.shortcut, previous) } catch (error) { preferences.shortcut = previous; throw error }
     preferences.shortcut = patch.shortcut
+  }
+  if (['windows', 'extension', 'classic'].includes(patch.themeStyle)) {
+    preferences.themeStyle = patch.themeStyle
   }
   writeJsonAtomic(dataPath(PREFS_FILE), preferences)
   return { ...preferences, secureStorage: secureAvailable() }

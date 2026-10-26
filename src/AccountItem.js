@@ -1,6 +1,6 @@
 import React from 'react'
 import { Button, Tooltip } from 'antd'
-import { LoginOutlined, StarFilled } from '@ant-design/icons'
+import { CloudOutlined, CodeOutlined, CreditCardOutlined, DatabaseOutlined, DesktopOutlined, GlobalOutlined, LoginOutlined, MailOutlined, StarFilled } from '@ant-design/icons'
 import { DragSource, DropTarget } from 'react-dnd'
 
 const boxSource = {
@@ -38,6 +38,17 @@ const boxTarget = {
   }
 }
 
+export const getAccountServiceIcon = (title = '') => {
+  const normalizedTitle = String(title).toLowerCase()
+  if (/邮箱|邮件|mail/.test(normalizedTitle)) return <MailOutlined />
+  if (/云|cloud/.test(normalizedTitle)) return <CloudOutlined />
+  if (/数据库|mysql|database|\bdb\b/.test(normalizedTitle)) return <DatabaseOutlined />
+  if (/支付|银行|账单|credit|pay/.test(normalizedTitle)) return <CreditCardOutlined />
+  if (/开发|代码|git|\bdev\b/.test(normalizedTitle)) return <CodeOutlined />
+  if (/网络|vpn|ssh|远程|连接/.test(normalizedTitle)) return <GlobalOutlined />
+  return <DesktopOutlined />
+}
+
 @DropTarget('account', boxTarget, (connect, monitor) => ({
   connectDropTarget: connect.dropTarget(),
   canDrop: monitor.canDrop(),
@@ -60,6 +71,7 @@ class AccountItem extends React.Component {
       <div className={'account-item' + (isDragging ? ' account-item-dragging' : '')}>
         {(isOver && canDrop) && <div className='account-item-sort' />}
         <div className={'account-item-body' + (isSelected ? ' account-item-selected' : '')}>
+          <span className='account-item-mark' aria-hidden='true'>{getAccountServiceIcon(data.title)}</span>
           <div className='account-item-content'>
             <div className='account-item-title' id={data.account._id + '_title'} title={data.title}>
               {data.account.favorite && <StarFilled className='account-item-favorite' aria-label='已收藏' />}

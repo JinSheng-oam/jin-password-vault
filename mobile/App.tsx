@@ -49,47 +49,55 @@ function RestoreBackupModal({
     <Modal visible={visible} animationType="slide" onRequestClose={close}>
       <SafeAreaView style={s.full}>
         <PageHeader title="从离线加密备份恢复" onBack={close} />
-        <ScrollView contentContainerStyle={s.content}>
-          <Text style={s.body}>
-            请粘贴导出的 JSON 加密备份文本，并输入该备份对应的开门主密码。
-          </Text>
-          <Field
-            label="加密备份数据 (JSON)"
-            value={backupText}
-            onChange={setBackupText}
-            multiline
-          />
-          <Field
-            label="备份库主密码"
-            value={password}
-            onChange={setPassword}
-            secret
-          />
-          <Button
-            title={restoring ? '正在验证并导入…' : '验证并还原密码库'}
-            disabled={restoring || !backupText.trim() || !password}
-            onPress={() =>
-              report(async () => {
-                setRestoring(true);
-                try {
-                  const count = await vault.importEncryptedBackup(
-                    backupText,
-                    password,
-                  );
-                  close();
-                  setBackupText('');
-                  setPassword('');
-                  Alert.alert(
-                    '恢复成功',
-                    `成功从加密备份中恢复 ${count} 个账号！`,
-                  );
-                } finally {
-                  setRestoring(false);
-                }
-              })
-            }
-          />
-          <Button secondary title="取消" onPress={close} />
+        <ScrollView
+          contentContainerStyle={s.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={s.card}>
+            <SectionHeading title="导入加密灾备数据" icon="shield" />
+            <Text style={s.body}>
+              请粘贴导出的 JSON 加密备份文本，并输入该备份对应的开门主密码。
+            </Text>
+            <Field
+              label="加密备份数据 (JSON)"
+              placeholder='粘贴 {"type":"utpm-encrypted-backup",...}'
+              value={backupText}
+              onChange={setBackupText}
+              multiline
+            />
+            <Field
+              label="备份库主密码"
+              placeholder="输入备份创建时的主密码"
+              value={password}
+              onChange={setPassword}
+              secret
+            />
+            <Button
+              title={restoring ? '正在验证并导入…' : '验证并还原密码库'}
+              disabled={restoring || !backupText.trim() || !password}
+              onPress={() =>
+                report(async () => {
+                  setRestoring(true);
+                  try {
+                    const count = await vault.importEncryptedBackup(
+                      backupText,
+                      password,
+                    );
+                    close();
+                    setBackupText('');
+                    setPassword('');
+                    Alert.alert(
+                      '恢复成功',
+                      `成功从加密备份中恢复 ${count} 个账号！`,
+                    );
+                  } finally {
+                    setRestoring(false);
+                  }
+                })
+              }
+            />
+            <Button secondary title="取消" onPress={close} />
+          </View>
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -112,40 +120,72 @@ function PasswordGenerator({
       close={close}
       onInteract={() => native.touch().catch(() => {})}
     >
-      <Text style={s.body}>包含大写字母、小写字母、数字及符号。</Text>
-      <Field label="密码长度（12–128）" value={length} onChange={setLength} />
-      <Button
-        title="生成密码"
-        onPress={() =>
-          report(async () => {
-            if (
-              !/^\d+$/.test(length) ||
-              Number(length) < 12 ||
-              Number(length) > 128
-            ) {
-              throw new Error('请输入 12 到 128 之间的整数');
-            }
-            setValue(await native.generatePassword(Number(length)));
-            setVisible(false);
-          })
-        }
-      />
+      <View style={s.card}>
+        <SectionHeading title="高强度随机密码" icon="key" />
+        <Text style={s.body}>包含大写字母、小写字母、数字及符号。</Text>
+        <View style={s.presetRow}>
+          {['16', '20', '24', '32'].map(preset => {
+            const active = length === preset;
+            return (
+              <Pressable
+                key={preset}
+                accessibilityRole="button"
+                accessibilityLabel={`预设长度 ${preset} 位`}
+                onPress={() => setLength(preset)}
+                style={[s.presetChip, active && s.presetChipActive]}
+              >
+                <Text
+                  style={[s.presetChipText, active && s.presetChipTextActive]}
+                >
+                  {preset} 位
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Field label="密码长度（12–128）" value={length} onChange={setLength} />
+        <Button
+          title="生成密码"
+          onPress={() =>
+            report(async () => {
+              if (
+                !/^\d+$/.test(length) ||
+                Number(length) < 12 ||
+                Number(length) > 128
+              ) {
+                throw new Error('请输入 12 到 128 之间的整数');
+              }
+              setValue(await native.generatePassword(Number(length)));
+              setVisible(false);
+            })
+          }
+        />
+      </View>
       {value ? (
-        <>
-          <Text selectable={visible} style={s.body}>
-            {visible ? value : '••••••••••••••••'}
-          </Text>
-          <Button
-            secondary
-            title={visible ? '隐藏密码' : '显示密码'}
-            onPress={() => setVisible(!visible)}
-          />
-          <Button
-            title="复制密码"
-            onPress={() => report(() => native.copy(value))}
-          />
+        <View style={s.card}>
+          <Text style={s.label}>生成结果</Text>
+          <View style={s.generatedBox}>
+            <Text selectable={visible} style={s.generatedText}>
+              {visible ? value : '••••••••••••••••••••'}
+            </Text>
+          </View>
+          <View style={s.row}>
+            <View style={s.grow}>
+              <Button
+                secondary
+                title={visible ? '隐藏密码' : '显示密码'}
+                onPress={() => setVisible(!visible)}
+              />
+            </View>
+            <View style={s.grow}>
+              <Button
+                title="复制密码"
+                onPress={() => report(() => native.copy(value))}
+              />
+            </View>
+          </View>
           <Text style={s.muted}>复制后 30 秒清理本次剪贴板内容。</Text>
-        </>
+        </View>
       ) : null}
     </ModalScreen>
   );
@@ -203,6 +243,7 @@ function GroupPicker({
       >
         <View style={s.scrim}>
           <SafeAreaView style={s.sheet}>
+            <View style={s.sheetHandle} />
             <Text style={s.h2}>选择分组</Text>
             <ScrollView contentContainerStyle={s.pickerOptions}>
               {allowRoot ? (
@@ -316,198 +357,216 @@ function AccountEditor({
       close={close}
       onInteract={() => native.touch().catch(() => {})}
     >
-      <View style={s.field}>
-        <Text style={s.label}>记录模板</Text>
-        <View style={s.templateChips}>
-          {[
-            { id: 'login', label: '账号密码' },
-            { id: 'card', label: '银行卡' },
-            { id: 'note', label: '安全便签' },
-          ].map(t => {
-            const isSelected = templateType === t.id;
-            return (
-              <Pressable
-                key={t.id}
-                accessibilityRole="button"
-                accessibilityLabel={'切换模板为' + t.label}
-                onPress={() => update('templateType', t.id)}
-                style={[s.templateChip, isSelected && s.selectedTemplateChip]}
-              >
-                <Text
-                  style={[
-                    s.templateChipText,
-                    isSelected && s.selectedTemplateChipText,
-                  ]}
+      <View style={s.card}>
+        <View style={s.field}>
+          <Text style={s.label}>记录模板</Text>
+          <View style={s.templateChips}>
+            {[
+              { id: 'login', label: '账号密码' },
+              { id: 'card', label: '银行卡' },
+              { id: 'note', label: '安全便签' },
+            ].map(t => {
+              const isSelected = templateType === t.id;
+              return (
+                <Pressable
+                  key={t.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={'切换模板为' + t.label}
+                  onPress={() => update('templateType', t.id)}
+                  style={[s.templateChip, isSelected && s.selectedTemplateChip]}
                 >
-                  {t.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    style={[
+                      s.templateChipText,
+                      isSelected && s.selectedTemplateChipText,
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {templateType === 'card' ? (
+          <>
+            <Field
+              label="卡片 / 银行机构名称"
+              value={draft.title || ''}
+              onChange={v => update('title', v)}
+            />
+            <Field
+              label="银行卡号"
+              value={draft.username || ''}
+              onChange={v => update('username', v)}
+            />
+            <Button
+              secondary
+              title="复制银行卡号"
+              onPress={() => report(() => native.copy(draft.username || ''))}
+            />
+            <Field
+              label="CVV / 安全码 (3-4位)"
+              value={draft.password || ''}
+              onChange={v => update('password', v)}
+              secret={!shown}
+            />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={shown ? '隐藏 CVV' : '显示 CVV'}
+                  onPress={() => setShown(!shown)}
+                />
+              </View>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title="复制 CVV"
+                  onPress={() =>
+                    report(() => native.copy(draft.password || ''))
+                  }
+                />
+              </View>
+            </View>
+            <Field
+              label="发卡机构 / 网银地址"
+              value={draft.link || ''}
+              onChange={v => update('link', v)}
+            />
+            <Field
+              label="有效期 / 持卡人姓名 / 备注"
+              value={draft.remark || ''}
+              onChange={v => update('remark', v)}
+              multiline
+            />
+          </>
+        ) : templateType === 'note' ? (
+          <>
+            <Field
+              label="便签标题"
+              value={draft.title || ''}
+              onChange={v => update('title', v)}
+            />
+            <Field
+              label="保密便签正文"
+              value={draft.remark || ''}
+              onChange={v => update('remark', v)}
+              multiline
+              secret={!shown}
+            />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={shown ? '遮罩便签正文' : '明文查看正文'}
+                  onPress={() => setShown(!shown)}
+                />
+              </View>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title="复制便签正文"
+                  onPress={() => report(() => native.copy(draft.remark || ''))}
+                />
+              </View>
+            </View>
+            <Field
+              label="关联网址 / 来源说明 (可选)"
+              value={draft.link || ''}
+              onChange={v => update('link', v)}
+            />
+            <Field
+              label="关联口令 / 密码 (可选)"
+              value={draft.password || ''}
+              onChange={v => update('password', v)}
+              secret
+            />
+          </>
+        ) : (
+          <>
+            <Field
+              label="账号名称"
+              value={draft.title || ''}
+              onChange={v => update('title', v)}
+            />
+            <Field
+              label="用户名"
+              value={draft.username || ''}
+              onChange={v => update('username', v)}
+            />
+            <Button
+              secondary
+              title="复制用户名"
+              onPress={() => report(() => native.copy(draft.username || ''))}
+            />
+            <Field
+              label="密码"
+              value={draft.password || ''}
+              onChange={v => update('password', v)}
+              secret={!shown}
+            />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={shown ? '隐藏密码' : '显示密码'}
+                  onPress={() => setShown(!shown)}
+                />
+              </View>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title="复制密码"
+                  onPress={() =>
+                    report(() => native.copy(draft.password || ''))
+                  }
+                />
+              </View>
+            </View>
+            <Button
+              secondary
+              title="生成 20 位随机密码"
+              onPress={() =>
+                report(async () =>
+                  update('password', await native.generatePassword(20)),
+                )
+              }
+            />
+            <Field
+              label="网址"
+              value={draft.link || ''}
+              onChange={v => update('link', v)}
+            />
+            <Field
+              label="备注"
+              value={draft.remark || ''}
+              onChange={v => update('remark', v)}
+              multiline
+            />
+          </>
+        )}
+
+        <GroupPicker
+          docs={docs}
+          value={draft.groupId || ''}
+          onChange={v => update('groupId', v)}
+        />
+        <View style={s.switchRow}>
+          <Text style={s.label}>收藏账号</Text>
+          <Switch
+            trackColor={{ false: C.line, true: C.accent }}
+            thumbColor="#FFFFFF"
+            accessibilityLabel="收藏账号"
+            value={!!draft.favorite}
+            onValueChange={v => update('favorite', v)}
+          />
         </View>
       </View>
 
-      {templateType === 'card' ? (
-        <>
-          <Field
-            label="卡片 / 银行机构名称"
-            value={draft.title || ''}
-            onChange={v => update('title', v)}
-          />
-          <Field
-            label="银行卡号"
-            value={draft.username || ''}
-            onChange={v => update('username', v)}
-          />
-          <Button
-            secondary
-            title="复制银行卡号"
-            onPress={() => report(() => native.copy(draft.username || ''))}
-          />
-          <Field
-            label="CVV / 安全码 (3-4位)"
-            value={draft.password || ''}
-            onChange={v => update('password', v)}
-            secret={!shown}
-          />
-          <View style={s.row}>
-            <Button
-              secondary
-              title={shown ? '隐藏 CVV' : '显示 CVV'}
-              onPress={() => setShown(!shown)}
-            />
-            <Button
-              secondary
-              title="复制 CVV"
-              onPress={() => report(() => native.copy(draft.password || ''))}
-            />
-          </View>
-          <Field
-            label="发卡机构 / 网银地址"
-            value={draft.link || ''}
-            onChange={v => update('link', v)}
-          />
-          <Field
-            label="有效期 / 持卡人姓名 / 备注"
-            value={draft.remark || ''}
-            onChange={v => update('remark', v)}
-            multiline
-          />
-        </>
-      ) : templateType === 'note' ? (
-        <>
-          <Field
-            label="便签标题"
-            value={draft.title || ''}
-            onChange={v => update('title', v)}
-          />
-          <Field
-            label="保密便签正文"
-            value={draft.remark || ''}
-            onChange={v => update('remark', v)}
-            multiline
-            secret={!shown}
-          />
-          <View style={s.row}>
-            <Button
-              secondary
-              title={shown ? '遮罩便签正文' : '明文查看正文'}
-              onPress={() => setShown(!shown)}
-            />
-            <Button
-              secondary
-              title="复制便签正文"
-              onPress={() => report(() => native.copy(draft.remark || ''))}
-            />
-          </View>
-          <Field
-            label="关联网址 / 来源说明 (可选)"
-            value={draft.link || ''}
-            onChange={v => update('link', v)}
-          />
-          <Field
-            label="关联口令 / 密码 (可选)"
-            value={draft.password || ''}
-            onChange={v => update('password', v)}
-            secret
-          />
-        </>
-      ) : (
-        <>
-          <Field
-            label="账号名称"
-            value={draft.title || ''}
-            onChange={v => update('title', v)}
-          />
-          <Field
-            label="用户名"
-            value={draft.username || ''}
-            onChange={v => update('username', v)}
-          />
-          <Button
-            secondary
-            title="复制用户名"
-            onPress={() => report(() => native.copy(draft.username || ''))}
-          />
-          <Field
-            label="密码"
-            value={draft.password || ''}
-            onChange={v => update('password', v)}
-            secret={!shown}
-          />
-          <View style={s.row}>
-            <Button
-              secondary
-              title={shown ? '隐藏密码' : '显示密码'}
-              onPress={() => setShown(!shown)}
-            />
-            <Button
-              secondary
-              title="复制密码"
-              onPress={() => report(() => native.copy(draft.password || ''))}
-            />
-          </View>
-          <Button
-            secondary
-            title="生成 20 位随机密码"
-            onPress={() =>
-              report(async () =>
-                update('password', await native.generatePassword(20)),
-              )
-            }
-          />
-          <Field
-            label="网址"
-            value={draft.link || ''}
-            onChange={v => update('link', v)}
-          />
-          <Field
-            label="备注"
-            value={draft.remark || ''}
-            onChange={v => update('remark', v)}
-            multiline
-          />
-        </>
-      )}
-
-      <GroupPicker
-        docs={docs}
-        value={draft.groupId || ''}
-        onChange={v => update('groupId', v)}
-      />
-      <View style={s.switchRow}>
-        <Text style={s.label}>收藏账号</Text>
-        <Switch
-          trackColor={{ false: C.line, true: C.accent }}
-          thumbColor="#FFFFFF"
-          accessibilityLabel="收藏账号"
-          value={!!draft.favorite}
-          onValueChange={v => update('favorite', v)}
-        />
-      </View>
-
       {templateType === 'login' ? (
-        <>
+        <View style={s.card}>
           <Field
             label="TOTP 密钥（或 otpauth 地址）"
             value={draft.totp || ''}
@@ -515,9 +574,13 @@ function AccountEditor({
             secret
           />
           {otp.code ? (
-            <View style={s.card}>
-              <Text style={s.otp}>{otp.code}</Text>
-              <Text style={s.muted}>{otp.remaining} 秒后更新</Text>
+            <View style={s.otpBox}>
+              <View style={s.otpHeaderRow}>
+                <Text style={s.otp}>{otp.code}</Text>
+                <View style={s.otpBadge}>
+                  <Text style={s.otpBadgeText}>{otp.remaining} 秒后更新</Text>
+                </View>
+              </View>
               <Button
                 secondary
                 title="复制验证码"
@@ -526,7 +589,7 @@ function AccountEditor({
             </View>
           ) : null}
           {otpError ? <Text style={s.error}>{otpError}</Text> : null}
-        </>
+        </View>
       ) : null}
       {(draft.passwordHistory || []).length > 0 ? (
         <View style={s.card}>
@@ -607,18 +670,20 @@ function GroupEditor({
       close={close}
       onInteract={() => native.touch().catch(() => {})}
     >
-      <Field
-        label="分组名称"
-        value={draft.name || ''}
-        onChange={name => setDraft({ ...draft, name })}
-      />
-      <GroupPicker
-        docs={docs}
-        value={draft.parentId || ''}
-        allowRoot
-        exclude={doc._id}
-        onChange={parentId => setDraft({ ...draft, parentId })}
-      />
+      <View style={s.card}>
+        <Field
+          label="分组名称"
+          value={draft.name || ''}
+          onChange={name => setDraft({ ...draft, name })}
+        />
+        <GroupPicker
+          docs={docs}
+          value={draft.parentId || ''}
+          allowRoot
+          exclude={doc._id}
+          onChange={parentId => setDraft({ ...draft, parentId })}
+        />
+      </View>
       <Button
         title="保存分组"
         onPress={() =>
@@ -1022,6 +1087,7 @@ function Main() {
       }
     });
   if (!view.unlocked) {
+    const isSetup = setup && !connecting;
     return (
       <KeyboardAvoidingView
         style={s.full}
@@ -1038,132 +1104,212 @@ function Main() {
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
           >
-            <View style={s.brand}>
-              <AppIcon name="lock" size={30} color={C.primary} />
+            <View style={s.lockHero}>
+              <View style={s.brandRow}>
+                <View style={s.brand}>
+                  <AppIcon
+                    name={isSetup ? 'cloud' : 'lock'}
+                    size={26}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <View style={s.securityBadge}>
+                  <AppIcon name="shield" size={14} color={C.accent} />
+                  <Text style={s.securityBadgeText}>
+                    {isSetup ? 'WebDAV 同步配对' : 'AES-256-GCM 离线加密'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={s.h1}>{isSetup ? '连接 WebDAV' : '解锁密码库'}</Text>
+              <Text style={s.subtitle}>
+                {isSetup
+                  ? '连接电脑插件初始化的密码库，支持扫码快速配对'
+                  : '验证开门主密码或生物识别后，即可离线查看与管理'}
+              </Text>
             </View>
-            <Text style={s.h1}>
-              {setup && !connecting ? '连接 WebDAV' : '解锁密码库'}
-            </Text>
-            <Text style={s.subtitle}>
-              {setup && !connecting
-                ? '连接电脑插件初始化的密码库'
-                : '解锁后可离线查看与管理'}
-            </Text>
-            {setup && !connecting ? (
+            {isSetup ? (
               <>
                 <View style={s.card}>
                   <SectionHeading title="先在电脑启用手机同步" icon="folder" />
                   <Text style={s.body}>
-                    在 uTools 设置页配置 WebDAV 并初始化，再填写同一目录。
+                    在 uTools 设置页配置 WebDAV 并初始化，再扫描电脑配对码或手动填写同一目录。
                   </Text>
-                </View>
-                <Button
-                  secondary
-                  title="扫描电脑配对码"
-                  disabled={working}
-                  onPress={async () => {
-                    setError('');
-                    try {setPairingCode(await native.scanPairing());}
-                    catch (e) {setError(e instanceof Error ? e.message : '扫描未完成');}
-                  }}
-                />
-                {!pairingCode ? (
-                  <Field
-                    label="或直接粘贴配对码 (utpm-pair:...)"
-                    value=""
-                    onChange={val => {
-                      if (val.trim().startsWith('utpm-pair:')) {
-                        setPairingCode(val.trim());
-                      }
-                    }}
-                  />
-                ) : null}
-                {pairingCode ? (
-                  <View style={s.card}>
-                    <Text style={s.body}>已扫描加密配对码，输入电脑密码库主密码后确认连接地址。</Text>
-                    <Field label="配对主密码" value={password} secret onChange={setPassword} />
-                    <Button title="解密并连接" disabled={working || !password} onPress={() => operate(async () => {
-                      const paired = JSON.parse(await native.decodePairing(pairingCode, password));
-                      core.syncUrl(paired.connection.url, paired.connection.allowHttp);
-                      const confirmed = await new Promise<boolean>(resolve => Alert.alert(
-                        '确认连接电脑密码库',
-                        `服务器：${paired.connection.url}\n用户名：${paired.connection.username}\n${hasLocal ? '成功解锁后将替换本地库，请先备份未上传修改。' : '请核对是否为你的 WebDAV 服务。'}`,
-                        [{text: '取消', onPress: () => resolve(false)}, {text: '连接', onPress: () => resolve(true)}],
-                        {cancelable: false},
-                      ));
-                      if (!confirmed) {return;}
-                      await vault.connect(paired.connection, paired);
-                      setConnecting(true);
-                      await vault.unlock(password);
-                      await native.markPairingUsed(paired.nonce, paired.expiresAt);
-                      setConnecting(false);
-                      setConfig({...paired.connection, password: ''});
-                    })} />
-                    <Button secondary title="取消配对" disabled={working} onPress={() => {setPairingCode(''); setPassword('');}} />
-                  </View>
-                ) : null}
-                <Field
-                  label="WebDAV 目录地址"
-                  value={config.url}
-                  onChange={url => setConfig({ ...config, url })}
-                />
-                <Field
-                  label="WebDAV 用户名"
-                  value={config.username}
-                  onChange={username => setConfig({ ...config, username })}
-                />
-                <Field
-                  label="WebDAV 密码"
-                  value={config.password || ''}
-                  secret
-                  onChange={value => setConfig({ ...config, password: value })}
-                />
-                <View style={s.switchRow}>
-                  <Text style={s.body}>允许局域网 HTTP</Text>
-                  <Switch
-                    trackColor={{ false: C.line, true: C.accent }}
-                    thumbColor="#FFFFFF"
-                    accessibilityLabel="允许局域网 HTTP"
-                    value={config.allowHttp}
-                    onValueChange={allowHttp =>
-                      setConfig({ ...config, allowHttp })
-                    }
-                  />
-                </View>
-                {config.allowHttp ? (
-                  <Text style={s.error}>HTTP 不加密，仅供受信任的局域网。</Text>
-                ) : null}
-                <Button
-                  title={working ? '正在检查服务…' : '连接密码库'}
-                  disabled={working || !config.url}
-                  onPress={() =>
-                    operate(async () => {
-                      await vault.connect(config);
-                      if (vault.view().warning) {
-                        Alert.alert('服务兼容性提示', vault.view().warning);
-                      }
-                      setConnecting(true);
-                      setConfig({ ...config, password: '' });
-                    })
-                  }
-                />
-                {hasLocal ? (
                   <Button
                     secondary
-                    title="返回本地密码库"
-                    onPress={() => {
-                      vault.cancelConnection().catch(() => {});
-                      setSetup(false);
-                      setConnecting(false);
-                      setConfig({ ...config, password: '' });
+                    title="扫描电脑配对码"
+                    disabled={working}
+                    onPress={async () => {
+                      setError('');
+                      try {
+                        setPairingCode(await native.scanPairing());
+                      } catch (e) {
+                        setError(
+                          e instanceof Error ? e.message : '扫描未完成',
+                        );
+                      }
                     }}
                   />
+                  {!pairingCode ? (
+                    <Field
+                      label="或直接粘贴配对码 (utpm-pair:...)"
+                      placeholder="粘贴 utpm-pair: 开头的配对串"
+                      value=""
+                      onChange={val => {
+                        if (val.trim().startsWith('utpm-pair:')) {
+                          setPairingCode(val.trim());
+                        }
+                      }}
+                    />
+                  ) : null}
+                </View>
+                {pairingCode ? (
+                  <View style={s.card}>
+                    <SectionHeading title="验证加密配对码" icon="shield" />
+                    <Text style={s.body}>
+                      已扫描加密配对码，输入电脑密码库主密码后确认连接地址。
+                    </Text>
+                    <Field
+                      label="配对主密码"
+                      value={password}
+                      secret
+                      onChange={setPassword}
+                    />
+                    <Button
+                      title="解密并连接"
+                      disabled={working || !password}
+                      onPress={() =>
+                        operate(async () => {
+                          const paired = JSON.parse(
+                            await native.decodePairing(pairingCode, password),
+                          );
+                          core.syncUrl(
+                            paired.connection.url,
+                            paired.connection.allowHttp,
+                          );
+                          const confirmed = await new Promise<boolean>(
+                            resolve =>
+                              Alert.alert(
+                                '确认连接电脑密码库',
+                                `服务器：${paired.connection.url}\n用户名：${
+                                  paired.connection.username
+                                }\n${
+                                  hasLocal
+                                    ? '成功解锁后将替换本地库，请先备份未上传修改。'
+                                    : '请核对是否为你的 WebDAV 服务。'
+                                }`,
+                                [
+                                  {
+                                    text: '取消',
+                                    onPress: () => resolve(false),
+                                  },
+                                  {
+                                    text: '连接',
+                                    onPress: () => resolve(true),
+                                  },
+                                ],
+                                { cancelable: false },
+                              ),
+                          );
+                          if (!confirmed) {
+                            return;
+                          }
+                          await vault.connect(paired.connection, paired);
+                          setConnecting(true);
+                          await vault.unlock(password);
+                          await native.markPairingUsed(
+                            paired.nonce,
+                            paired.expiresAt,
+                          );
+                          setConnecting(false);
+                          setConfig({ ...paired.connection, password: '' });
+                        })
+                      }
+                    />
+                    <Button
+                      secondary
+                      title="取消配对"
+                      disabled={working}
+                      onPress={() => {
+                        setPairingCode('');
+                        setPassword('');
+                      }}
+                    />
+                  </View>
                 ) : null}
+                <View style={s.card}>
+                  <SectionHeading title="手动配置 WebDAV" icon="server" />
+                  <Field
+                    label="WebDAV 目录地址"
+                    placeholder="https://example.com/dav/vault/"
+                    value={config.url}
+                    onChange={url => setConfig({ ...config, url })}
+                  />
+                  <Field
+                    label="WebDAV 用户名"
+                    placeholder="输入服务器用户名"
+                    value={config.username}
+                    onChange={username => setConfig({ ...config, username })}
+                  />
+                  <Field
+                    label="WebDAV 密码"
+                    placeholder="输入服务器密码或应用专用密码"
+                    value={config.password || ''}
+                    secret
+                    onChange={value =>
+                      setConfig({ ...config, password: value })
+                    }
+                  />
+                  <View style={s.switchRow}>
+                    <Text style={s.body}>允许局域网 HTTP</Text>
+                    <Switch
+                      trackColor={{ false: C.line, true: C.accent }}
+                      thumbColor="#FFFFFF"
+                      accessibilityLabel="允许局域网 HTTP"
+                      value={config.allowHttp}
+                      onValueChange={allowHttp =>
+                        setConfig({ ...config, allowHttp })
+                      }
+                    />
+                  </View>
+                  {config.allowHttp ? (
+                    <Text style={s.error}>
+                      HTTP 不加密，仅供受信任的局域网。
+                    </Text>
+                  ) : null}
+                  <Button
+                    title={working ? '正在检查服务…' : '连接密码库'}
+                    disabled={working || !config.url}
+                    onPress={() =>
+                      operate(async () => {
+                        await vault.connect(config);
+                        if (vault.view().warning) {
+                          Alert.alert('服务兼容性提示', vault.view().warning);
+                        }
+                        setConnecting(true);
+                        setConfig({ ...config, password: '' });
+                      })
+                    }
+                  />
+                  {hasLocal ? (
+                    <Button
+                      secondary
+                      title="返回本地密码库"
+                      onPress={() => {
+                        vault.cancelConnection().catch(() => {});
+                        setSetup(false);
+                        setConnecting(false);
+                        setConfig({ ...config, password: '' });
+                      }}
+                    />
+                  ) : null}
+                </View>
               </>
             ) : (
-              <>
+              <View style={s.card}>
+                <SectionHeading title="身份验证" icon="key" />
                 <Field
                   label="密码库主密码"
+                  placeholder="请输入开门主密码"
                   value={password}
                   secret
                   onChange={setPassword}
@@ -1209,13 +1355,16 @@ function Main() {
                     }
                   }}
                 />
-              </>
+              </View>
             )}
             {working ? <ActivityIndicator color={C.primary} /> : null}
             {error ? (
-              <Text accessibilityRole="alert" style={s.error}>
-                {error}
-              </Text>
+              <View style={s.errorBanner}>
+                <AppIcon name="warning" size={18} color={C.danger} />
+                <Text accessibilityRole="alert" style={s.error}>
+                  {error}
+                </Text>
+              </View>
             ) : null}
             <Text style={s.footnote}>主密码不会保存。忘记主密码无法找回。</Text>
           </ScrollView>
@@ -1269,8 +1418,19 @@ function Main() {
               setTab(view.conflicts.length ? 'conflicts' : 'settings')
             }
           >
-            <Text style={s.syncText}>{syncText}</Text>
-            <Text style={s.syncText}>查看</Text>
+            <View style={s.syncBannerLeft}>
+              <AppIcon
+                name={
+                  view.error || view.conflicts.length > 0 ? 'warning' : 'cloud'
+                }
+                size={16}
+                color={
+                  view.error || view.conflicts.length > 0 ? C.warning : C.accent
+                }
+              />
+              <Text style={s.syncText}>{syncText}</Text>
+            </View>
+            <Text style={s.syncActionText}>查看</Text>
           </Pressable>
         </>
       ) : null}
@@ -1332,7 +1492,9 @@ function Main() {
             keyExtractor={g => g._id}
             contentContainerStyle={s.list}
             ListEmptyComponent={
-              <Text style={s.muted}>先创建分组来整理账号。</Text>
+              <View style={s.card}>
+                <Text style={s.muted}>先创建分组来整理账号。</Text>
+              </View>
             }
             renderItem={({ item }) => (
               <View style={s.groupRow}>
@@ -1346,7 +1508,7 @@ function Main() {
                   }}
                 >
                   <View style={s.groupIcon}>
-                    <AppIcon name="folder" size={24} color={C.primary} />
+                    <AppIcon name="folder" size={22} color={C.primary} />
                   </View>
                   <View style={s.grow}>
                     <Text numberOfLines={1} style={s.accountTitle}>
@@ -1369,7 +1531,7 @@ function Main() {
                   style={({ pressed }) => [s.iconButton, pressed && s.dim]}
                   onPress={() => setGroupEditor(item)}
                 >
-                  <AppIcon name="edit" size={20} color={C.muted} />
+                  <AppIcon name="edit" size={18} color={C.primary} />
                 </Pressable>
               </View>
             )}
@@ -1389,7 +1551,9 @@ function Main() {
               />
             ))
           ) : (
-            <Text style={s.body}>没有待处理冲突。</Text>
+            <View style={s.card}>
+              <Text style={s.body}>没有待处理冲突。</Text>
+            </View>
           )}
           <Button
             secondary
@@ -1410,11 +1574,29 @@ function Main() {
                 : '尚未同步'}
             </Text>
             {view.error ? <Text style={s.error}>{view.error}</Text> : null}
-            {view.reconnectRequired ? <Button secondary title="连接电脑端的新同步代次" onPress={() => Alert.alert(
-              '重新连接密码库？',
-              `手机有 ${view.pending} 次待上传修改。成功连接后本地库会替换为电脑端新代次，请先保留需要的修改。`,
-              [{text: '取消'}, {text: '继续', onPress: () => report(async () => {await vault.lock(); setSetup(true);})}],
-            )} /> : null}
+            {view.reconnectRequired ? (
+              <Button
+                secondary
+                title="连接电脑端的新同步代次"
+                onPress={() =>
+                  Alert.alert(
+                    '重新连接密码库？',
+                    `手机有 ${view.pending} 次待上传修改。成功连接后本地库会替换为电脑端新代次，请先保留需要的修改。`,
+                    [
+                      { text: '取消' },
+                      {
+                        text: '继续',
+                        onPress: () =>
+                          report(async () => {
+                            await vault.lock();
+                            setSetup(true);
+                          }),
+                      },
+                    ],
+                  )
+                }
+              />
+            ) : null}
             {view.warning ? <Text style={s.body}>{view.warning}</Text> : null}
             <Button
               disabled={view.syncing}
@@ -1429,8 +1611,14 @@ function Main() {
           </View>
           <View style={s.card}>
             <SectionHeading title="安全" icon="shield" />
-            <Button secondary title="启用系统自动填充" onPress={() => report(() => native.openAutofillSettings())} />
-            <Text style={s.muted}>在系统中选择密码库。填充时需认证、选择账号并确认目标应用；目前支持标准用户名和密码框。</Text>
+            <Button
+              secondary
+              title="启用系统自动填充"
+              onPress={() => report(() => native.openAutofillSettings())}
+            />
+            <Text style={s.muted}>
+              在系统中选择密码库。填充时需认证、选择账号并确认目标应用；目前支持标准用户名和密码框。
+            </Text>
             <Button
               secondary
               title="密码生成器"
@@ -1496,7 +1684,7 @@ function Main() {
           </View>
           <View style={s.card}>
             <SectionHeading title="连接" icon="server" />
-            <Text style={s.body}>{config.url}</Text>
+            <Text style={s.body}>{config.url || '尚未绑定远端地址'}</Text>
             <Text style={s.muted}>{config.username}</Text>
             <Button
               secondary
@@ -1579,148 +1767,293 @@ export default function App() {
 const s = StyleSheet.create({
   full: { flex: 1, backgroundColor: C.bg },
   homeSurface: { backgroundColor: C.bg },
-  content: { padding: 18, paddingBottom: 32, gap: 20 },
+  content: { padding: 18, paddingBottom: 32, gap: 16 },
   lockContent: {
     padding: 18,
-    paddingTop: 40,
+    paddingTop: 24,
     paddingBottom: 32,
-    gap: 18,
+    gap: 16,
     flexGrow: 1,
   },
+  lockHero: {
+    gap: 8,
+    marginBottom: 4,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
   brand: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: C.favorite,
+    width: 52,
+    height: 52,
+    borderRadius: 15,
+    backgroundColor: C.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 6,
   },
-  h1: { fontSize: 28, fontWeight: '800', color: C.ink, lineHeight: 38 },
-  h2: { fontSize: 18, fontWeight: '700', color: C.ink, lineHeight: 27 },
-  subtitle: { fontSize: 14, lineHeight: 22, color: C.muted, marginBottom: 8 },
-  body: { fontSize: 15, lineHeight: 24, color: C.ink, flexShrink: 1 },
-  muted: { fontSize: 14, color: C.muted, lineHeight: 22 },
-  label: { fontSize: 14, fontWeight: '600', color: C.ink, lineHeight: 21 },
+  securityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: C.accentSurface,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  securityBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.accent,
+  },
+  h1: { fontSize: 26, fontWeight: '800', color: C.ink, lineHeight: 34 },
+  h2: { fontSize: 18, fontWeight: '700', color: C.ink, lineHeight: 26 },
+  subtitle: { fontSize: 14, lineHeight: 21, color: C.muted },
+  body: { fontSize: 14, lineHeight: 22, color: C.ink, flexShrink: 1 },
+  muted: { fontSize: 13, color: C.muted, lineHeight: 20 },
+  label: { fontSize: 13, fontWeight: '600', color: C.ink, lineHeight: 20 },
   field: { gap: 8 },
   pickerOptions: { gap: 8 },
-  dim: { opacity: 0.55 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dim: { opacity: 0.6 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   grow: { flex: 1 },
-  card: { padding: 18, borderRadius: 14, backgroundColor: C.card, gap: 14 },
-  error: { fontSize: 14, color: C.danger, lineHeight: 22 },
+  card: {
+    padding: 18,
+    borderRadius: 16,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.line,
+    gap: 14,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 13,
+    borderRadius: 12,
+    backgroundColor: C.dangerSurface,
+    borderWidth: 1,
+    borderColor: '#FECDCA',
+  },
+  error: { fontSize: 13, color: C.danger, lineHeight: 20, flexShrink: 1 },
   footnote: {
     fontSize: 12,
     color: C.muted,
     textAlign: 'center',
-    lineHeight: 20,
-    marginTop: 12,
+    lineHeight: 18,
+    marginTop: 8,
   },
   syncBanner: {
     marginHorizontal: 18,
-    marginBottom: 8,
+    marginTop: 12,
+    marginBottom: 4,
     borderRadius: 12,
     backgroundColor: C.favorite,
-    padding: 12,
+    borderWidth: 1,
+    borderColor: '#DCE7F9',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
-  syncWarning: { backgroundColor: '#FFF5E8' },
-  syncText: { fontSize: 13, color: C.ink, lineHeight: 20, flexShrink: 1 },
-  list: { paddingHorizontal: 18, paddingBottom: 24 },
-  groupRow: {
-    minHeight: 88,
+  syncBannerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    flex: 1,
+  },
+  syncWarning: {
+    backgroundColor: C.warningSurface,
+    borderColor: '#FDE68A',
+  },
+  syncText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.ink,
+    lineHeight: 19,
+    flexShrink: 1,
+  },
+  syncActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: C.primary,
+  },
+  list: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24, gap: 10 },
+  groupRow: {
+    minHeight: 78,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: C.surface,
+    borderRadius: 15,
+    borderWidth: 1,
     borderColor: C.line,
+    paddingHorizontal: 14,
   },
   groupContent: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 16,
+    paddingVertical: 14,
   },
   groupIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     backgroundColor: C.favorite,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconButton: {
-    width: 44,
-    height: 44,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: C.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accountTitle: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
     color: C.ink,
-    lineHeight: 24,
+    lineHeight: 22,
   },
-  groupCaption: { fontSize: 12, color: C.muted, lineHeight: 20 },
+  groupCaption: { fontSize: 12, color: C.muted, lineHeight: 18, marginTop: 2 },
   addBar: {
     paddingHorizontal: 18,
-    paddingTop: 18,
-    paddingBottom: 16,
-    backgroundColor: C.card,
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: C.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: C.line,
   },
   switchRow: {
     flexDirection: 'row',
     gap: 12,
     justifyContent: 'space-between',
     alignItems: 'center',
-    minHeight: 48,
+    minHeight: 44,
   },
-  otp: { fontSize: 34, color: C.accent, fontWeight: '700', letterSpacing: 5 },
+  otpBox: {
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: C.accentSurface,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    gap: 12,
+  },
+  otpHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  otp: { fontSize: 30, color: C.accent, fontWeight: '800', letterSpacing: 4 },
+  otpBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.surface,
+  },
+  otpBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: C.accent,
+  },
   history: {
     paddingVertical: 14,
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
   scrim: { flex: 1, backgroundColor: '#14283F66', justifyContent: 'flex-end' },
   sheet: {
     maxHeight: '85%',
-    backgroundColor: C.bg,
+    backgroundColor: C.surface,
     padding: 18,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    gap: 16,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    gap: 14,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.line,
+    marginBottom: 2,
   },
   templateChips: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
+    gap: 8,
+    marginTop: 4,
+    padding: 4,
+    borderRadius: 12,
+    backgroundColor: C.soft,
   },
   templateChip: {
     flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.line,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
   selectedTemplateChip: {
     backgroundColor: C.primary,
-    borderColor: C.primary,
   },
   templateChipText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: C.ink,
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.muted,
   },
   selectedTemplateChipText: {
     color: '#FFFFFF',
     fontWeight: '700',
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  presetChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.soft,
+    alignItems: 'center',
+  },
+  presetChipActive: {
+    backgroundColor: C.favorite,
+    borderColor: C.primary,
+  },
+  presetChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  presetChipTextActive: {
+    color: C.primary,
+    fontWeight: '700',
+  },
+  generatedBox: {
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: C.soft,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  generatedText: {
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: C.ink,
+    letterSpacing: 1,
   },
 });

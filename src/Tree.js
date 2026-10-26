@@ -8,19 +8,19 @@ import { getGroupSortLabel, getGroupSortValue, GROUP_SORT_MODE_LABELS, normalize
 import { listGroups } from './vaultSearch'
 
 export default class Tree extends React.Component {
-  state={
+  state = {
     expandIds: [],
     inputKey: '',
     selectedKey: '',
     selectedKeys: [],
-    sortMode: 'name',
-    sortOrder: 'asc'
+    sortMode: readGroupSortPreference().mode,
+    sortOrder: readGroupSortPreference().order
   }
 
   componentDidMount () {
     const sortPreference = readGroupSortPreference()
     if (sortPreference.mode !== this.state.sortMode || sortPreference.order !== this.state.sortOrder) {
-      this.setState(sortPreference)
+      this.setState({ sortMode: sortPreference.mode, sortOrder: sortPreference.order })
     }
     let expandIds = window.localStorage.getItem('grouptree.expandIds')
     if (expandIds) {
@@ -695,7 +695,7 @@ export default class Tree extends React.Component {
                 className={'tree-header-sort' + (customSort ? ' tree-header-sort-active' : '')}
                 title={'排序方式：' + sortLabel}
                 aria-label={'排序方式：' + sortLabel}
-                icon={manualSort ? <UnorderedListOutlined /> : (sortOrder === 'desc' ? <SortDescendingOutlined /> : <SortAscendingOutlined />)}
+                icon={sortOrder === 'desc' ? <SortDescendingOutlined /> : <SortAscendingOutlined />}
               />
             </Dropdown>
           </span>

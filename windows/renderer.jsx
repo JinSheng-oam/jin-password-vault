@@ -46,6 +46,7 @@ import {
   SearchOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
+  SkinOutlined,
   SortAscendingOutlined,
   SortDescendingOutlined,
   StarFilled,
@@ -324,13 +325,17 @@ function WindowControls() {
   )
 }
 
-function GateShell({ children }) {
+function GateShell({ children, themeStyle }) {
+  const savedTheme = typeof document !== 'undefined' ? document.body?.dataset.themeStyle : ''
+  const activeTheme = ['windows', 'extension', 'classic'].includes(themeStyle)
+    ? themeStyle
+    : (['windows', 'extension', 'classic'].includes(savedTheme) ? savedTheme : 'windows')
   return (
-    <div className='desktop-shell'>
+    <div className={'desktop-shell gate-shell theme-' + activeTheme} data-theme-style={activeTheme}>
       <header className='app-titlebar gate-titlebar'>
         <div className='titlebar-brand'>
           <div className='brand-seal'><span>墨</span></div>
-          <span className='brand-name'>墨匣</span>
+          <b className='brand-name'>墨匣</b>
           <span className='brand-sub-title'>密码管理器</span>
           <span className='brand-motto'>· 安全于芯，温润如玉</span>
         </div>
@@ -343,7 +348,7 @@ function GateShell({ children }) {
   )
 }
 
-function Gate({ refresh }) {
+function Gate({ refresh, themeStyle }) {
   const [mode, setMode] = useState('local')
   const [remoteCreate, setRemoteCreate] = useState(false)
   const [master, setMaster] = useState('')
@@ -415,7 +420,7 @@ function Gate({ refresh }) {
   }
 
   return (
-    <GateShell>
+    <GateShell themeStyle={themeStyle}>
       <section className='gate-panel'>
         <div className='gate-mark'><KeyOutlined /></div>
         <h1>你的密码库，从这里开始</h1>
@@ -519,7 +524,7 @@ function Gate({ refresh }) {
   )
 }
 
-function Unlock({ refresh }) {
+function Unlock({ refresh, themeStyle }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -529,7 +534,7 @@ function Unlock({ refresh }) {
     try { await desk.unlock(secret); await refresh() } catch (failure) { setError(failure.message || '解锁失败') } finally { setPassword(''); setBusy(false) }
   }
   return (
-    <GateShell>
+    <GateShell themeStyle={themeStyle}>
       <form className='gate-panel unlock-panel' onSubmit={submit}>
         <div className='gate-mark'><LockOutlined /></div><h1>密码库已锁定</h1><p className='gate-lead'>输入主密码，在本机解锁加密数据。</p>
         <label className='field-label'>主密码</label><Input.Password size='large' autoFocus autoComplete='current-password' value={password} onChange={event => setPassword(event.target.value)} placeholder='请输入密码库主密码' />
@@ -580,8 +585,8 @@ function AccountEditor({ value, groups, allVaultTags = [], onClose, onSaved }) {
   </Modal>
 }
 
-function Settings({ snapshot, onClose, refresh }) {
-  const [preferences, setPreferences] = useState({ shortcut: 'Ctrl+Shift+Space', startAtLogin: false, secureStorage: true, autoLockMode: 'time', autoLockMinutes: 5, autoLockAction: 'lock' })
+function Settings({ snapshot, onClose, refresh, onThemeChange }) {
+  const [preferences, setPreferences] = useState({ shortcut: 'Ctrl+Shift+Space', startAtLogin: false, secureStorage: true, autoLockMode: 'time', autoLockMinutes: 5, autoLockAction: 'lock', themeStyle: 'windows' })
   const [autoLockMode, setAutoLockMode] = useState('time')
   const [autoLockMinutes, setAutoLockMinutes] = useState(5)
   const [autoLockAction, setAutoLockAction] = useState('lock')
@@ -597,8 +602,7 @@ function Settings({ snapshot, onClose, refresh }) {
   const [conflicts, setConflicts] = useState([])
   const [conflictDialog, setConflictDialog] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [feedback, setFeedback] = useState({})
   const [shortcut, setShortcut] = useState('Ctrl+Shift+Space')
 
   useEffect(() => {
@@ -613,66 +617,83 @@ function Settings({ snapshot, onClose, refresh }) {
     desk.call('sync.status').then(status => { setSyncStatus(status); setUrl(status.url || ''); setUsername(status.username || '') }).catch(() => {})
     desk.ai.getSettings().then(setAiSettings).catch(() => {})
   }, [snapshot.syncUrl])
-  const run = async action => {
-    setBusy(true); setError(''); setNotice('')
-    try { await action() } catch (failure) { setError(failure.message || '设置未能保存') } finally { setBusy(false) }
+  const setSectionFeedback = (section, type, text) => {
+    setFeedback(current => ({ ...current, [section]: text ? { type, text } : null }))
   }
-  const saveAutoLock = () => run(async () => {
+  const renderSectionFeedback = section => {
+    const item = feedback[section]
+    return item && <Alert className='settings-feedback' type={item.type} showIcon message={item.text} />
+  }
+  const run = async (section, action) => {
+    setBusy(true); setSectionFeedback(section, '', '')
+    try { await action() } catch (failure) {
+      setSectionFeedback(section, 'error', failure.message || '设置未能保存')
+    } finally { setBusy(false) }
+  }
+  const updateThemeStyle = (nextStyle) => run('theme', async () => {
+    const next = await desk.savePreferences({ themeStyle: nextStyle })
+    setPreferences(current => ({ ...current, ...next, themeStyle: nextStyle }))
+    setSectionFeedback('theme', 'success', '主题风格已应用')
+    if (typeof onThemeChange === 'function') onThemeChange(nextStyle)
+  })
+  const saveAutoLock = () => run('lock', async () => {
     const next = await desk.setAutoLock({ mode: autoLockMode, minutes: autoLockMinutes, action: autoLockAction })
     setPreferences(current => ({ ...current, ...next }))
-    setNotice('会话锁定设置已保存')
+    setSectionFeedback('lock', 'success', '会话锁定设置已保存')
   })
-  const saveWebdav = () => run(async () => {
+  const saveWebdav = () => run('webdav', async () => {
     const method = syncStatus && syncStatus.enabled ? 'sync.configure' : 'sync.enable'
     const next = await desk.call(method, { url, username, password, allowHttp })
-    setPassword(''); setSyncStatus(next); setNotice('WebDAV 同步设置已保存'); await refresh()
+    setPassword(''); setSyncStatus(next); setSectionFeedback('webdav', 'success', 'WebDAV 同步设置已保存'); await refresh()
   })
-  const updateShortcut = () => run(async () => {
+  const updateShortcut = () => run('shortcut', async () => {
     const value = await desk.setShortcut(shortcut)
-    setShortcut(value); setPreferences(current => ({ ...current, shortcut: value })); setNotice('快捷键已更新')
+    setShortcut(value); setPreferences(current => ({ ...current, shortcut: value })); setSectionFeedback('shortcut', 'success', '快捷键已更新')
   })
-  const updateStartup = checked => run(async () => {
+  const updateStartup = checked => run('startup', async () => {
     const next = await desk.setStartup(checked)
     setPreferences(current => ({ ...current, startAtLogin: next }))
-    setNotice(next ? '已开启开机启动' : '已关闭开机启动')
+    setSectionFeedback('startup', 'success', next ? '已开启开机启动' : '已关闭开机启动')
   })
-  const disconnect = () => run(async () => { const next = await desk.call('sync.disconnect'); setSyncStatus(next); setNotice('已暂停同步，本机密码库仍可使用') })
-  const loadConflicts = () => run(async () => { setConflicts(await desk.call('sync.conflicts')); setConflictDialog(true) })
-  const keepConflict = (conflict, index) => run(async () => {
+  const disconnect = () => run('webdav', async () => { const next = await desk.call('sync.disconnect'); setSyncStatus(next); setSectionFeedback('webdav', 'success', '已暂停同步，本机密码库仍可使用') })
+  const loadConflicts = () => run('webdav', async () => { setConflicts(await desk.call('sync.conflicts')); setConflictDialog(true) })
+  const keepConflict = (conflict, index) => run('webdav', async () => {
     setSyncStatus(await desk.call('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index }))
     const remaining = await desk.call('sync.conflicts')
     setConflicts(remaining)
     if (!remaining.length) setConflictDialog(false)
     await refresh()
-    setNotice('已保留所选版本')
+    setSectionFeedback('webdav', 'success', '已保留所选版本')
   })
-  const saveAiSettings = () => run(async () => {
+  const saveAiSettings = () => run('ai', async () => {
     const next = await desk.ai.saveSettings({ ...aiSettings, apiKey: aiKeyDraft })
-    setAiSettings(next); setAiKeyDraft(''); setNotice('AI 设置已保存')
+    setAiSettings(next); setAiKeyDraft(''); setSectionFeedback('ai', 'success', 'AI 设置已保存')
   })
-  const clearAiApiKey = () => run(async () => {
+  const clearAiApiKey = () => run('ai', async () => {
     const next = await desk.ai.saveSettings({ ...aiSettings, clearApiKey: true })
-    setAiSettings(next); setAiKeyDraft(''); setNotice('已清除保存的 AI API Key')
+    setAiSettings(next); setAiKeyDraft(''); setSectionFeedback('ai', 'success', '已清除保存的 AI API Key')
   })
   const loadAiModels = async () => {
-    setAiModelsBusy(true); setError(''); setNotice('')
+    setAiModelsBusy(true); setSectionFeedback('ai', '', '')
     try {
       const result = await desk.ai.listModels({ ...aiSettings, apiKey: aiKeyDraft, refresh: true })
       setAiModels(result.models || [])
       if (result.defaultModel && (!aiSettings.model || (aiSettings.apiMode === 'cli_codex' && !result.models.includes(aiSettings.model)))) {
         setAiSettings(current => ({ ...current, model: result.defaultModel }))
       }
-      setNotice(result.version
+      setSectionFeedback('ai', 'success', result.version
         ? `已读取 ${result.models.length} 个 Codex CLI 模型（${result.version}）`
         : `已读取 ${result.models.length} 个可用模型`)
-    } catch (failure) { setError(failure.message || '读取模型失败') } finally { setAiModelsBusy(false) }
+    } catch (failure) { setSectionFeedback('ai', 'error', failure.message || '读取模型失败') } finally { setAiModelsBusy(false) }
   }
   useEffect(() => {
     if (aiSettings.apiMode !== 'cli_codex') {
       setAiModels([])
+      setFeedback(current => ({ ...current, ai: null }))
       return undefined
     }
     let active = true
+    setFeedback(current => ({ ...current, ai: null }))
     setAiModelsBusy(true)
     desk.ai.listModels({ apiMode: 'cli_codex', refresh: false }).then(result => {
       if (!active) return
@@ -683,7 +704,7 @@ function Settings({ snapshot, onClose, refresh }) {
         return model === current.model ? current : { ...current, model }
       })
     }).catch(failure => {
-      if (active) setError(failure.message || '读取 Codex CLI 模型失败')
+      if (active) setSectionFeedback('ai', 'error', failure.message || '读取 Codex CLI 模型失败')
     }).finally(() => { if (active) setAiModelsBusy(false) })
     return () => { active = false }
   }, [aiSettings.apiMode])
@@ -712,6 +733,7 @@ function Settings({ snapshot, onClose, refresh }) {
           {aiSettings.apiMode !== 'cli_codex' && aiSettings.keyConfigured && <Button danger loading={busy} onClick={clearAiApiKey}>清除 API Key</Button>}
           {aiSettings.configured && <Tag color='green'>{aiSettings.apiMode === 'cli_codex' ? '本地 CLI' : '已配置'}</Tag>}
         </div>
+        {renderSectionFeedback('ai')}
         {aiSettings.apiMode !== 'cli_codex' && !aiSettings.secureStorage && <Alert className='settings-alert' type='warning' showIcon message='Windows 安全存储不可用，API Key 仅保留在当前应用进程；退出后需重新输入。' />}
       </section>
       <section className='settings-section'><h3><CloudSyncOutlined /> WebDAV 双向同步</h3>
@@ -724,8 +746,9 @@ function Settings({ snapshot, onClose, refresh }) {
         {allowHttp && <Alert type='warning' showIcon message='HTTP 会明文传输 WebDAV 凭据。' />}
         <div className='settings-actions'>
           <Button type='primary' loading={busy} disabled={!url || !username || !password} onClick={saveWebdav}>{syncStatus?.enabled ? '验证并更新连接' : '启用同步'}</Button>
-          {syncStatus?.enabled && <><Button loading={busy} onClick={() => run(async () => { setSyncStatus(await desk.call('sync.run')); await refresh(); setNotice('同步完成') })}>立即同步</Button><Button loading={busy} onClick={disconnect}>暂停同步</Button></>}
+          {syncStatus?.enabled && <><Button loading={busy} onClick={() => run('webdav', async () => { setSyncStatus(await desk.call('sync.run')); await refresh(); setSectionFeedback('webdav', 'success', '同步完成') })}>立即同步</Button><Button loading={busy} onClick={disconnect}>暂停同步</Button></>}
         </div>
+        {renderSectionFeedback('webdav')}
         {!preferences.secureStorage && <Alert className='settings-alert' type='info' showIcon message='Windows 安全存储不可用，WebDAV 密码仅保留在当前会话；下次启动需重新输入。' />}
       </section>
       <section className='settings-section'><h3><LockOutlined /> 会话安全与超时锁定</h3>
@@ -803,15 +826,38 @@ function Settings({ snapshot, onClose, refresh }) {
         <div className='settings-actions'>
           <Button type='primary' loading={busy} onClick={saveAutoLock}>保存锁定设置</Button>
         </div>
+        {renderSectionFeedback('lock')}
+      </section>
+      <section className='settings-section'><h3><SkinOutlined /> 外观与主题风格</h3>
+        <div className='setting-row'>
+          <div>
+            <b>界面风格</b>
+            <p>设置应用界面的排印字体、色彩氛围与排版质感。</p>
+          </div>
+          <Select
+            style={{ width: 230 }}
+            value={preferences.themeStyle || 'windows'}
+            disabled={busy}
+            onChange={value => updateThemeStyle(value)}
+            options={[
+              { value: 'windows', label: '纸本文册（Windows 经典 · 古典账册）' },
+              { value: 'extension', label: '题名检阅（扩展风格 · 现代卡片双栏）' },
+              { value: 'classic', label: '极简灰白（uTools 原生风格）' }
+            ]}
+          />
+        </div>
+        {renderSectionFeedback('theme')}
       </section>
       <section className='settings-section'><h3><SafetyCertificateOutlined /> Windows 快捷设置</h3>
         <div className='setting-row'><div><b>开机启动</b><p>登录 Windows 时自动运行墨匣密码管理器。</p></div><Switch checked={preferences.startAtLogin} loading={busy} onChange={updateStartup} /></div>
+        {renderSectionFeedback('startup')}
         <div className='shortcut-row'><div><b>全局快速选择快捷键</b><p>一键唤起账号快速选择浮窗，仅复制你选择的字段。</p></div><Input value={shortcut} placeholder='例如 Ctrl+Alt+P' onChange={event => setShortcut(event.target.value)} /><Button loading={busy} onClick={updateShortcut}>保存</Button></div>
+        {renderSectionFeedback('shortcut')}
       </section>
-      {error && <Alert type='error' showIcon message={error} />}{notice && <Alert type='success' showIcon message={notice} />}
     </div>
     <Modal open={conflictDialog} title='处理同步冲突' footer={null} width={620} onCancel={() => setConflictDialog(false)}>
       <p>每条冲突选择一个要保留的版本；其他版本将不再作为当前记录。</p>
+      {renderSectionFeedback('webdav')}
       <div className='conflict-list'>{conflicts.map(conflict => <section key={conflict.id}><b>{conflict.id.startsWith('group/') ? '分组' : '账号'}冲突</b>{conflict.versions.map((version, index) => <div className='conflict-version' key={index}><span>{version.deleted ? '此版本删除了记录' : version.title || version.name || '未命名账号'}<small>{version.username || ''} {version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : ''}</small></span><Button loading={busy} onClick={() => keepConflict(conflict, index)}>保留此版本</Button></div>)}</section>)}</div>
       {!conflicts.length && <Empty description='没有待处理冲突' />}
     </Modal>
@@ -1265,6 +1311,20 @@ function App() {
   const [snapshot, setSnapshot] = useState({ initialized: false, unlocked: false, connection: 'loading', groups: [], accounts: [] })
   const [syncStatus, setSyncStatus] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [themeStyle, setThemeStyle] = useState('windows')
+
+  useEffect(() => {
+    desk.getPreferences().then(prefs => {
+      if (prefs && prefs.themeStyle) setThemeStyle(prefs.themeStyle)
+    }).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.themeStyle = themeStyle
+      document.body.dataset.themeStyle = themeStyle
+    }
+  }, [themeStyle])
   const [query, setQuery] = useState('')
   const [groupId, setGroupId] = useState('')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
@@ -1668,14 +1728,14 @@ function App() {
 
   if (loading) {
     return (
-      <GateShell>
+      <GateShell themeStyle={themeStyle}>
         <div className='loading-screen'><Spin size='large' /><span>正在开启墨匣 · 密码管理器</span></div>
       </GateShell>
     )
   }
   if (snapshot.connection === 'storage-error') {
     return (
-      <GateShell>
+      <GateShell themeStyle={themeStyle}>
         <section className='gate-panel'>
           <div className='gate-mark'><SafetyCertificateOutlined /></div>
           <h1>无法读取本机密码库</h1>
@@ -1706,8 +1766,8 @@ function App() {
       </GateShell>
     )
   }
-  if (!snapshot.initialized) return <Gate refresh={refresh} />
-  if (!snapshot.unlocked) return <Unlock refresh={refresh} />
+  if (!snapshot.initialized) return <Gate refresh={refresh} themeStyle={themeStyle} />
+  if (!snapshot.unlocked) return <Unlock refresh={refresh} themeStyle={themeStyle} />
 
   const newAccount = () => setEditor(blankAccount(groupId || snapshot.groups[0]?.id || ''))
 
@@ -1829,7 +1889,7 @@ function App() {
 
   if (loading) {
     return (
-      <div className='desktop-shell loading-shell'>
+      <div className={'desktop-shell loading-shell theme-' + themeStyle} data-theme-style={themeStyle}>
         <main className='gate-wrap'>
           <div className='gate-panel' style={{ textAlign: 'center', padding: '60px 40px' }}>
             <Spin size='large' tip='正在加载密码库...' />
@@ -1841,7 +1901,7 @@ function App() {
 
   if (snapshot.connection === 'storage-error') {
     return (
-      <div className='desktop-shell gate-error-shell'>
+      <div className={'desktop-shell gate-error-shell theme-' + themeStyle} data-theme-style={themeStyle}>
         <main className='gate-wrap'>
           <div className='gate-panel'>
             <div className='gate-mark'><SafetyCertificateOutlined /></div>
@@ -1867,44 +1927,8 @@ function App() {
     )
   }
 
-  if (!snapshot.initialized) {
-    return (
-      <div className='desktop-shell gate-shell'>
-        <header className='app-titlebar gate-titlebar'>
-          <div className='titlebar-brand'>
-            <div className='brand-seal' title='墨匣 密码管理器'>
-              <span>墨</span>
-            </div>
-            <b className='brand-name'>墨匣</b>
-            <span className='brand-sub-title'>密码管理器</span>
-          </div>
-          <WindowControls />
-        </header>
-        <Gate refresh={refresh} />
-      </div>
-    )
-  }
-
-  if (!snapshot.unlocked) {
-    return (
-      <div className='desktop-shell unlock-shell'>
-        <header className='app-titlebar gate-titlebar'>
-          <div className='titlebar-brand'>
-            <div className='brand-seal' title='墨匣 密码管理器'>
-              <span>墨</span>
-            </div>
-            <b className='brand-name'>墨匣</b>
-            <span className='brand-sub-title'>密码管理器</span>
-          </div>
-          <WindowControls />
-        </header>
-        <Unlock refresh={refresh} />
-      </div>
-    )
-  }
-
   return (
-    <div className={'desktop-shell' + (sidebarCollapsed ? ' ledger-mode' : '') + (detailOpen ? ' detail-open' : '')}>
+    <div className={'desktop-shell' + (sidebarCollapsed ? ' ledger-mode' : '') + (detailOpen ? ' detail-open' : '') + ' theme-' + themeStyle} data-theme-style={themeStyle}>
       {/* 顶部标题栏 */}
       <header className={'app-titlebar' + (sidebarCollapsed ? ' rail-titlebar' : '')}>
         <div className='titlebar-brand'>
@@ -2880,7 +2904,7 @@ function App() {
 
       {/* 弹窗与抽屉 */}
       {editor && <AccountEditor value={editor} groups={flatGroupOptions} allVaultTags={allTags} onClose={() => setEditor(null)} onSaved={refresh} />}
-      {settings && <Settings snapshot={snapshot} onClose={() => setSettings(false)} refresh={refresh} />}
+      {settings && <Settings snapshot={snapshot} onClose={() => setSettings(false)} refresh={refresh} onThemeChange={setThemeStyle} />}
       {aiDialogOpen && aiDialogSettings && <AIVaultDialog
         desktopAi
         aiSettings={aiDialogSettings}

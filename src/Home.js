@@ -12,6 +12,7 @@ import Reset from './Reset'
 import HealthCheckDialog from './HealthCheckDialog'
 import { Input } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
+import { readThemeStyle } from './themeStyle'
 
 const getSavedWebdavSyncStatus = () => {
   const status = window.localStorage.getItem('webdavBackup.lastStatus') || 'idle'
@@ -44,7 +45,8 @@ class Home extends React.Component {
     settingTab: 'security',
     healthCheckOpen: false,
     focusAccountId: '',
-    webdavSyncStatus: getSavedWebdavSyncStatus()
+    webdavSyncStatus: getSavedWebdavSyncStatus(),
+    themeStyle: readThemeStyle()
   }
 
   handleDetectLive = () => {
@@ -69,6 +71,11 @@ class Home extends React.Component {
   }
 
   componentDidMount () {
+    const themeStyle = readThemeStyle()
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.themeStyle = themeStyle
+      document.body.dataset.themeStyle = themeStyle
+    }
     try { window.services.aiVault.recover() } catch (error) {
       this.showMessage(error.message, 'error')
       this.props.onOut()
@@ -849,12 +856,14 @@ class Home extends React.Component {
         </div>
       )
     }
+    const themeStyle = this.state.themeStyle || 'classic'
     if (settingOpen) {
       return (
-        <>
+        <div className={'home theme-' + themeStyle} data-theme-style={themeStyle}>
           <Reset
             keyIV={this.props.keyIV}
             initialTab={this.state.settingTab || 'security'}
+            onThemeChange={nextTheme => this.setState({ themeStyle: nextTheme })}
             onCancel={this.handleCloseSettings}
             onOut={this.handleCloseSettings}
             onPasswordChanged={this.props.onOut}
@@ -871,11 +880,11 @@ class Home extends React.Component {
             onClose={this.handleCloseHealthCheck}
             onLocate={this.handleLocateAccount}
           />
-        </>
+        </div>
       )
     }
     return (
-      <div className='home'>
+      <div className={'home theme-' + themeStyle} data-theme-style={themeStyle}>
         <header className='home-toolbar'>
           <span className='home-toolbar-title'>{searchKey.trim() ? '搜索结果' : '密码库'}</span>
           <div className='home-toolbar-search'>

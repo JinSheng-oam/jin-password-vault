@@ -4,6 +4,7 @@ html, body {
   height: 100%;
   font-size: 14px;
   overflow: hidden;
+  color-scheme: light;
   font-family: system-ui,"PingFang SC","Helvetica Neue","Microsoft Yahei",sans-serif;
   word-break: break-all;
 }
@@ -180,7 +181,7 @@ html, body {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   height: 52px;
   margin: 0 auto @setting-gap-lg;
@@ -191,13 +192,14 @@ html, body {
     align-items: center;
     gap: @setting-gap-xs;
     height: 34px;
-    padding: 0 12px 0 10px;
+    padding: 0 10px 0 8px;
     border-color: @setting-border;
     border-radius: @setting-gap-sm;
     background-color: @setting-surface;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     color: @setting-body-text;
     font-size: 13px;
+    flex-shrink: 0;
     &:hover {
       border-color: @setting-accent-border;
       background-color: @setting-accent-soft;
@@ -212,6 +214,7 @@ html, body {
     width: 1px;
     height: @setting-gap-xl;
     background-color: @setting-border-strong;
+    flex-shrink: 0;
   }
   .setting-page-title {
     margin: 0;
@@ -220,23 +223,38 @@ html, body {
     font-weight: 700;
     letter-spacing: 0.2px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
   .setting-header-nav {
     display: flex;
     align-items: center;
-    margin-left: 6px;
-    flex: 1 1 auto;
-    min-width: 0;
+    margin-left: 2px;
+    flex: 0 0 auto;
+    max-width: 100%;
   }
   .setting-segmented-tabs {
     font-size: 13px;
     font-weight: 500;
     background: rgba(15, 23, 42, 0.06);
-    padding: 3px;
+    padding: 2px;
     border-radius: 8px;
+    flex-shrink: 0;
     .ant-segmented-item {
       border-radius: 6px;
       transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ant-segmented-item-label {
+      padding: 0 7px;
+      min-height: 28px;
+      line-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      & > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
     }
     .ant-segmented-item-selected {
       background: #ffffff;
@@ -251,13 +269,14 @@ html, body {
     gap: @setting-gap-xs;
     height: 24px;
     margin-left: auto;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 1px solid @setting-accent-border;
     border-radius: 999px;
     background-color: @setting-accent-soft;
     color: @setting-accent-dark;
     font-size: 12px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 }
 
@@ -1051,7 +1070,7 @@ html, body {
     padding-top: 8px;
   }
 
-@media (max-width: 760px) {
+@media (max-width: 740px) {
   .setting-page-header {
     height: auto;
     flex-wrap: wrap;
@@ -1159,6 +1178,7 @@ html, body {
 
 // 暗黑模式
 @media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
   @darkDoorBgColor: #303133;
   body {
     background-color: @darkDoorBgColor;
@@ -1426,6 +1446,7 @@ html, body {
       color: #f3f4f6;
     }
   }
+  }
 }
 
 // 界面兜底页：不依赖 antd 主题，保证任何情况下都能正常显示
@@ -1659,6 +1680,7 @@ html, body {
 }
 
 @media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
   .health-check {
     .health-check-stats {
       border-color: #4b5563;
@@ -1689,6 +1711,7 @@ html, body {
     .health-check-loading {
       color: #b6bcc6;
     }
+  }
   }
 }
 
@@ -1781,6 +1804,7 @@ html, body {
 }
 
 @media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
   .setting-history {
     border-top-color: #4b5563;
   }
@@ -1811,6 +1835,7 @@ html, body {
   .setting-restore-source {
     color: #b6bcc6;
   }
+  }
 }
 
 // 设置页只做一次入场：整页淡入并轻微上移，列表和卡片不再逐个动画
@@ -1832,5 +1857,121 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .setting-container-wide {
     animation: none;
+  }
+}
+
+// uTools 的锁定页和首次初始化页也使用已保存的主题，不只在主页应用。
+html[data-theme-style="windows"] {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  body {
+    color-scheme: light;
+    font-family: inherit;
+  }
+
+  .door-body,
+  .setting-body {
+    background-color: #f3ede1;
+    color: #23201a;
+    font-family: inherit;
+  }
+
+  .door-input {
+    background-color: #faf7ef;
+    border-color: #cfc3af;
+
+    input,
+    .ant-input-password,
+    .ant-input {
+      color: #23201a;
+      font-family: inherit;
+
+      &::-webkit-input-placeholder {
+        color: #8b8173;
+      }
+    }
+  }
+
+  .door-input-enter button {
+    color: #9e3a34;
+  }
+
+  .setting-page-header {
+    background-color: #f3ede1;
+
+    .setting-page-lock {
+      border-color: #ded1bf;
+      background-color: #f7f2e8;
+      color: #797163;
+    }
+  }
+}
+
+html[data-theme-style="extension"] {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+
+  body {
+    color-scheme: light;
+    font-family: inherit;
+  }
+
+  .door-body,
+  .setting-body {
+    background-color: #f4f7fb;
+    color: #172033;
+    font-family: inherit;
+  }
+
+  .door-input {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+    input,
+    .ant-input-password,
+    .ant-input {
+      color: #172033;
+      font-family: inherit;
+    }
+  }
+
+  .door-input-enter button {
+    color: #2563eb;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"] {
+    color-scheme: dark;
+
+    body {
+      color-scheme: dark;
+    }
+
+    .door-body,
+    .setting-body,
+    .setting-page-header {
+      background-color: #0f172a;
+      color: #e5e7eb;
+    }
+
+    .door-input {
+      background-color: #111827;
+      border-color: #334155;
+
+      input,
+      .ant-input-password,
+      .ant-input {
+        color: #e5e7eb;
+
+        &::-webkit-input-placeholder {
+          color: #94a3b8;
+        }
+      }
+    }
   }
 }

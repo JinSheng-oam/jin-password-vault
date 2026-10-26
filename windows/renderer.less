@@ -19,12 +19,14 @@
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; min-width: 0; margin: 0; padding: 0; }
 body {
+  color-scheme: light;
   overflow: hidden;
   color: @ink;
   background: @paper;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Serif CJK SC", sans-serif;
-  font-size: 13.5px;
-  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: auto;
 }
 
 button, input, textarea, .ant-btn, .ant-input, .ant-select { font: inherit; }
@@ -175,6 +177,20 @@ textarea.ant-input:focus {
 
 // 页面主骨架
 .desktop-shell {
+  --gate-background: @paper;
+  --gate-surface: @paper-card;
+  --gate-text: @ink;
+  --gate-muted: @muted;
+  --gate-secondary: #514b40;
+  --gate-border: @border-rule;
+  --gate-primary: @vermilion;
+  --gate-primary-hover: @vermilion-hover;
+  --gate-soft: #ede6d7;
+  --gate-input-background: rgba(255, 255, 255, 0.72);
+  --gate-placeholder: #766e60;
+  --gate-disabled-background: #e3dccc;
+  --gate-disabled-text: #8b8170;
+  --gate-shadow: 0 16px 36px rgba(44, 37, 24, 0.08), 0 2px 8px rgba(44, 37, 24, 0.04);
   display: flex;
   width: 100%;
   height: 100%;
@@ -302,8 +318,8 @@ textarea.ant-input:focus {
   box-shadow: 0 1px 3px rgba(158, 58, 52, 0.25);
   span {
     color: #fff;
-    font-family: "Songti SC", "SimSun", "STSong", serif;
-    font-size: 13.5px;
+    font-family: "Noto Serif SC", "SimSun", "STSong", "Noto Serif CJK SC", serif;
+    font-size: 14px;
     font-weight: 700;
     line-height: 1;
   }
@@ -318,7 +334,7 @@ textarea.ant-input:focus {
 
 .brand-sub-title {
   color: @muted;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -792,7 +808,7 @@ textarea.ant-input:focus {
     background: rgba(255, 255, 255, 0.55);
     border-color: #d6ccb9;
     border-radius: 6px;
-    font-size: 13.5px;
+    font-size: 14px;
     &:hover { color: @vermilion !important; border-color: @vermilion !important; background: rgba(255, 255, 255, 0.85) !important; }
   }
 
@@ -866,7 +882,7 @@ textarea.ant-input:focus {
     color: @ink-secondary;
     background: transparent;
     border: 0;
-    font-size: 13.5px;
+    font-size: 14px;
     cursor: pointer;
     transition: color 0.15s ease;
 
@@ -904,7 +920,7 @@ textarea.ant-input:focus {
     flex: 0 0 auto;
     align-items: stretch;
     color: @ink-secondary;
-    font-size: 13.5px;
+    font-size: 14px;
     transition: color 0.15s ease;
 
     &::after {
@@ -1195,7 +1211,8 @@ textarea.ant-input:focus {
   color: #776e5e;
   background: @paper;
   border-bottom: 1px solid #c9bea7;
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 600;
 
   > * + * {
@@ -1339,7 +1356,8 @@ textarea.ant-input:focus {
   min-width: 0;
   overflow: hidden;
   color: @ink;
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1379,7 +1397,7 @@ textarea.ant-input:focus {
 }
 
 .row-tag-more {
-  font-size: 10.5px;
+  font-size: 11px;
   color: #9c9180;
 }
 
@@ -1388,6 +1406,7 @@ textarea.ant-input:focus {
   overflow: hidden;
   color: @ink-secondary;
   font-size: 13px;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1414,7 +1433,7 @@ textarea.ant-input:focus {
   color: #554d3e;
   background: #e8dec7;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   vertical-align: middle;
 }
@@ -1425,7 +1444,7 @@ textarea.ant-input:focus {
 
 .account-updated, .account-created {
   color: #797163;
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .account-remark {
@@ -1558,7 +1577,7 @@ textarea.ant-input:focus {
     display: block;
     margin-bottom: 6px;
     color: #6a6253;
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 600;
   }
 }
@@ -1584,7 +1603,7 @@ textarea.ant-input:focus {
     flex: 1;
     overflow: hidden;
     color: @ink;
-    font-size: 13.5px;
+    font-size: 14px;
     text-overflow: ellipsis;
     white-space: nowrap;
 
@@ -1604,7 +1623,7 @@ textarea.ant-input:focus {
     flex: 1;
     overflow: hidden;
     color: #1a68a4;
-    font-size: 13.5px;
+    font-size: 14px;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-decoration: underline;
@@ -1740,7 +1759,7 @@ textarea.ant-input:focus {
   padding: 0 8px;
   color: #776e5e;
   border-top: 1px solid @border-rule;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .footer-status {
@@ -1794,7 +1813,7 @@ textarea.ant-input:focus {
   place-items: center;
   overflow: auto;
   padding: 28px;
-  background: @paper;
+  background: var(--gate-background) !important;
 }
 
 .gate-wrap {
@@ -1807,20 +1826,21 @@ textarea.ant-input:focus {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 32px 24px;
-  background: @paper;
+  background: var(--gate-background) !important;
 }
 
 .gate-panel {
   width: min(480px, 100%);
   padding: 32px 36px 36px;
-  background: @paper-card;
-  border: 1px solid @border-rule;
+  color: var(--gate-text);
+  background: var(--gate-surface) !important;
+  border: 1px solid var(--gate-border) !important;
   border-radius: 12px;
-  box-shadow: 0 16px 36px rgba(44, 37, 24, 0.08), 0 2px 8px rgba(44, 37, 24, 0.04);
+  box-shadow: var(--gate-shadow);
 
   h1 {
     margin: 18px 0 6px;
-    color: @ink;
+    color: var(--gate-text);
     font-size: 24px;
     font-weight: 700;
     letter-spacing: -0.01em;
@@ -1835,7 +1855,7 @@ textarea.ant-input:focus {
 
     > input.ant-input {
       height: 100% !important;
-      font-size: 14.5px !important;
+      font-size: 15px !important;
       line-height: normal !important;
       padding: 0 !important;
     }
@@ -1845,7 +1865,7 @@ textarea.ant-input:focus {
     height: 44px !important;
     line-height: 42px !important;
     padding: 0 14px !important;
-    font-size: 14.5px !important;
+    font-size: 15px !important;
     border-radius: 8px !important;
   }
 
@@ -1861,6 +1881,64 @@ textarea.ant-input:focus {
     margin-top: 12px;
     border-radius: 8px;
   }
+
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+  .ant-input-number,
+  textarea.ant-input {
+    color: var(--gate-text) !important;
+    background: var(--gate-input-background) !important;
+    border-color: var(--gate-border) !important;
+  }
+
+  .ant-input::placeholder,
+  .ant-select-selection-placeholder {
+    color: var(--gate-placeholder) !important;
+  }
+
+  .ant-input:hover,
+  .ant-input-affix-wrapper:hover,
+  .ant-select:not(.ant-select-disabled):not(.ant-select-customize-input):hover .ant-select-selector,
+  .ant-input-number:hover,
+  textarea.ant-input:hover {
+    border-color: var(--gate-primary) !important;
+  }
+
+  .ant-input:focus,
+  .ant-input-affix-wrapper:focus,
+  .ant-input-affix-wrapper:focus-within,
+  .ant-select-focused:not(.ant-select-disabled):not(.ant-select-customize-input) .ant-select-selector,
+  .ant-input-number-focused,
+  textarea.ant-input:focus {
+    border-color: var(--gate-primary) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gate-primary) 18%, transparent) !important;
+  }
+
+  .ant-btn:not(.ant-btn-primary) {
+    color: var(--gate-secondary);
+    border-color: var(--gate-border);
+    &:hover {
+      color: var(--gate-primary) !important;
+      border-color: var(--gate-primary) !important;
+    }
+  }
+
+  .ant-btn-primary:not(:disabled) {
+    background: var(--gate-primary) !important;
+    border-color: var(--gate-primary) !important;
+    &:hover {
+      background: var(--gate-primary-hover) !important;
+      border-color: var(--gate-primary-hover) !important;
+    }
+  }
+
+  .ant-btn-primary:disabled,
+  .ant-btn-primary[disabled] {
+    color: var(--gate-disabled-text) !important;
+    background: var(--gate-disabled-background) !important;
+    border-color: var(--gate-border) !important;
+  }
 }
 
 .gate-mark {
@@ -1869,16 +1947,16 @@ textarea.ant-input:focus {
   height: 44px;
   place-items: center;
   color: #fff;
-  background: @vermilion;
+  background: var(--gate-primary);
   border-radius: 8px;
   font-size: 20px;
-  box-shadow: 0 2px 6px rgba(158, 58, 52, 0.25);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--gate-primary) 25%, transparent);
 }
 
 .gate-lead {
   margin: 0 0 20px;
-  color: @muted;
-  font-size: 13.5px;
+  color: var(--gate-muted);
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -1889,8 +1967,8 @@ textarea.ant-input:focus {
 .field-label {
   display: block;
   margin: 14px 0 6px;
-  color: #514b40;
-  font-size: 12.5px;
+  color: var(--gate-secondary);
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -1900,8 +1978,8 @@ textarea.ant-input:focus {
   width: 100% !important;
   padding: 3px !important;
   margin: 0 0 18px !important;
-  background: #ede6d7 !important;
-  border: 1px solid #dfd6c4 !important;
+  background: var(--gate-soft) !important;
+  border: 1px solid var(--gate-border) !important;
   border-radius: 8px !important;
 
   .ant-radio-button-wrapper {
@@ -1909,12 +1987,12 @@ textarea.ant-input:focus {
     height: 38px !important;
     line-height: 38px !important;
     padding: 0 12px !important;
-    color: #6d6455 !important;
+    color: var(--gate-secondary) !important;
     background: transparent !important;
     border: 0 !important;
     border-radius: 6px !important;
     box-shadow: none !important;
-    font-size: 13.5px !important;
+    font-size: 14px !important;
     font-weight: 500 !important;
     text-align: center !important;
     transition: all 0.16s ease !important;
@@ -1924,14 +2002,14 @@ textarea.ant-input:focus {
     }
 
     &:hover {
-      color: @ink !important;
+      color: var(--gate-text) !important;
     }
 
     &.ant-radio-button-wrapper-checked {
       color: #fff !important;
-      background: @vermilion !important;
+      background: var(--gate-primary) !important;
       font-weight: 600 !important;
-      box-shadow: 0 2px 6px rgba(158, 58, 52, 0.25) !important;
+      box-shadow: 0 2px 6px color-mix(in srgb, var(--gate-primary) 25%, transparent) !important;
     }
   }
 }
@@ -1949,8 +2027,8 @@ textarea.ant-input:focus {
   display: inline-flex !important;
   align-items: center !important;
   margin-right: 16px !important;
-  color: #4b4437 !important;
-  font-size: 13.5px !important;
+  color: var(--gate-secondary) !important;
+  font-size: 14px !important;
   cursor: pointer;
 
   .ant-radio {
@@ -1964,14 +2042,14 @@ textarea.ant-input:focus {
       transition: all 0.15s ease;
     }
     &:hover .ant-radio-inner {
-      border-color: @vermilion !important;
+      border-color: var(--gate-primary) !important;
     }
   }
 
   .ant-radio-checked {
     .ant-radio-inner {
-      border-color: @vermilion !important;
-      background-color: @vermilion !important;
+      border-color: var(--gate-primary) !important;
+      background-color: var(--gate-primary) !important;
       &::after {
         background-color: #fff !important;
         transform: scale(0.45) !important;
@@ -2054,7 +2132,7 @@ textarea.ant-input:focus {
   display: inline-flex !important;
   align-items: center !important;
   gap: 8px !important;
-  color: #4b4437 !important;
+  color: var(--gate-secondary) !important;
   font-size: 13px !important;
   cursor: pointer;
 
@@ -2068,14 +2146,14 @@ textarea.ant-input:focus {
       transition: all 0.15s ease;
     }
     &:hover .ant-checkbox-inner {
-      border-color: @vermilion !important;
+      border-color: var(--gate-primary) !important;
     }
   }
 
   .ant-checkbox-checked {
     .ant-checkbox-inner {
-      border-color: @vermilion !important;
-      background-color: @vermilion !important;
+      border-color: var(--gate-primary) !important;
+      background-color: var(--gate-primary) !important;
     }
   }
 }
@@ -2091,8 +2169,8 @@ textarea.ant-input:focus {
   align-items: center;
   gap: 7px;
   margin-top: 16px;
-  color: #625b50;
-  font-size: 11.5px;
+  color: var(--gate-muted);
+  font-size: 12px;
   .anticon { color: #587750; }
 }
 
@@ -2105,8 +2183,47 @@ textarea.ant-input:focus {
 }
 
 .gate-titlebar {
-  border-bottom: 1px solid @border-rule;
-  background: #f6efe3;
+  border-bottom: 1px solid var(--gate-border);
+  background: var(--gate-background);
+}
+
+// -------------------------------------------------------------
+// 门禁卡片随当前主题切换，不再固定使用纸色
+// -------------------------------------------------------------
+[data-theme-style="classic"],
+.theme-classic {
+  --gate-background: #f6f7f9;
+  --gate-surface: #ffffff;
+  --gate-text: #262626;
+  --gate-muted: #595959;
+  --gate-secondary: #434343;
+  --gate-border: #d9d9d9;
+  --gate-primary: #1890ff;
+  --gate-primary-hover: #40a9ff;
+  --gate-soft: #f0f2f5;
+  --gate-input-background: #ffffff;
+  --gate-placeholder: #737373;
+  --gate-disabled-background: #f0f0f0;
+  --gate-disabled-text: #737373;
+  --gate-shadow: 0 12px 28px rgba(38, 38, 38, 0.08);
+}
+
+[data-theme-style="extension"],
+.theme-extension {
+  --gate-background: #f8fafc;
+  --gate-surface: #ffffff;
+  --gate-text: #0f172a;
+  --gate-muted: #475569;
+  --gate-secondary: #334155;
+  --gate-border: #cbd5e1;
+  --gate-primary: #2563eb;
+  --gate-primary-hover: #1d4ed8;
+  --gate-soft: #eff6ff;
+  --gate-input-background: #ffffff;
+  --gate-placeholder: #64748b;
+  --gate-disabled-background: #e2e8f0;
+  --gate-disabled-text: #475569;
+  --gate-shadow: 0 16px 36px rgba(15, 23, 42, 0.1), 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 .loading-screen {
@@ -2116,7 +2233,7 @@ textarea.ant-input:focus {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  color: #625c50;
+  color: var(--gate-muted);
   background: @paper;
   .ant-spin-dot-item { background: @vermilion; }
 }
@@ -2127,7 +2244,7 @@ textarea.ant-input:focus {
   align-items: center;
   gap: 12px;
   padding: 7px 0;
-  > label { color: #655d50; font-size: 12.5px; }
+  > label { color: #655d50; font-size: 13px; }
   .ant-input-textarea { grid-column: 2; }
 }
 
@@ -2154,7 +2271,8 @@ textarea.ant-input:focus {
 .settings-help { margin: 0 0 12px; color: @muted; font-size: 12px; }
 .settings-section > .ant-select { width: 100%; }
 .desktop-ai-model-row { display: flex; gap: 8px; .ant-input, > .ant-select { min-width: 0; flex: 1; } }
-.settings-alert { margin-top: 12px; }
+.settings-alert, .settings-feedback { margin-top: 12px; }
+.settings-feedback .ant-alert-message { font-size: 12px; }
 .sync-facts { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; margin-bottom: 12px; color: @muted; font-size: 12px; b { color: @ink; font-weight: 500; } }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
 .setting-row, .shortcut-row {
@@ -2235,11 +2353,11 @@ textarea.ant-input:focus {
     .tag-name {
       font-weight: 600;
       color: @ink;
-      font-size: 13.5px;
+      font-size: 14px;
     }
 
     .tag-count {
-      font-size: 11.5px;
+      font-size: 12px;
       color: #8c8273;
       background: #ece5d8;
       padding: 1px 7px;
@@ -2293,7 +2411,7 @@ textarea.ant-input:focus {
   transition: all 0.15s ease;
 
   .auto-text {
-    font-size: 9.5px;
+    font-size: 10px;
     line-height: 1;
     margin-top: 2px;
     color: #8c8273;
@@ -2318,4 +2436,1541 @@ textarea.ant-input:focus {
   }
 }
 
+// -------------------------------------------------------------
+// 主题风格定制：uTools 经典原生风格（极简灰白 · 经典蓝色）
+// -------------------------------------------------------------
+[data-theme-style="windows"],
+.theme-windows {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif !important;
+  -webkit-font-smoothing: antialiased;
 
+  .ant-btn,
+  .ant-input,
+  .ant-select,
+  .ant-input-number,
+  .ant-input-affix-wrapper {
+    font-family: inherit;
+  }
+}
+
+[data-theme-style="classic"],
+.theme-classic {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+  background: #f6f7f9 !important;
+  color: #262626 !important;
+  --gate-background: #f6f7f9;
+  --gate-surface: #ffffff;
+  --gate-text: #262626;
+  --gate-muted: #595959;
+  --gate-secondary: #434343;
+  --gate-border: #d9d9d9;
+  --gate-primary: #1890ff;
+  --gate-primary-hover: #40a9ff;
+  --gate-soft: #f0f2f5;
+  --gate-input-background: #ffffff;
+  --gate-placeholder: #737373;
+  --gate-disabled-background: #f0f0f0;
+  --gate-disabled-text: #737373;
+  --gate-shadow: 0 12px 28px rgba(38, 38, 38, 0.08);
+
+  ::selection {
+    color: #ffffff !important;
+    background: #1890ff !important;
+  }
+
+  // 1. 顶部标题栏
+  .app-titlebar {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e8e8e8 !important;
+
+    .brand-name {
+      color: #262626 !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif !important;
+      font-weight: 700;
+    }
+    .brand-seal {
+      background: #1890ff !important;
+      border-radius: 6px !important;
+      box-shadow: 0 1px 3px rgba(24, 144, 255, 0.25) !important;
+    }
+    .brand-motto,
+    .brand-sub-title {
+      color: #8c8c8c !important;
+    }
+    .sidebar-toggle.ant-btn {
+      color: #595959 !important;
+      &:hover {
+        color: #1890ff !important;
+        background: #f5f5f5 !important;
+      }
+    }
+    .win-btn {
+      color: #595959 !important;
+      &:hover {
+        background: rgba(0, 0, 0, 0.05) !important;
+        color: #262626 !important;
+      }
+    }
+  }
+
+  // 2. 主体容器与侧边栏
+  .app-body {
+    background: #f6f7f9 !important;
+  }
+
+  .sidebar {
+    background: #ffffff !important;
+    border-right: 1px solid #e8e8e8 !important;
+
+    .sidebar-heading h2 {
+      color: #262626 !important;
+    }
+    .sidebar-heading .add-group-btn {
+      color: #595959 !important;
+      &:hover {
+        color: #1890ff !important;
+        background: #f5f5f5 !important;
+      }
+    }
+
+    .nav-group {
+      border-radius: 6px !important;
+      color: #595959 !important;
+      font-family: inherit;
+
+      > .anticon, > svg {
+        color: #8c8c8c !important;
+      }
+      em {
+        color: #8c8c8c !important;
+      }
+      .group-expand-icon {
+        color: #8c8c8c !important;
+        &:hover {
+          color: #1890ff !important;
+        }
+      }
+
+      &:hover {
+        background: #f5f5f5 !important;
+        color: #1890ff !important;
+        > .anticon, > svg {
+          color: #1890ff !important;
+        }
+      }
+
+      &.selected {
+        background: #e6f7ff !important;
+        color: #1890ff !important;
+        font-weight: 600;
+        box-shadow: none !important;
+
+        > .anticon, > svg, em, .group-name-text, .group-expand-icon {
+          color: #1890ff !important;
+        }
+        .group-action-trigger {
+          color: #1890ff !important;
+          &:hover {
+            background: rgba(24, 144, 255, 0.15) !important;
+          }
+        }
+      }
+
+      &.drag-over {
+        background: #e6f7ff !important;
+        outline-color: #1890ff !important;
+      }
+    }
+
+    .drop-to-root-zone {
+      border-color: #d9d9d9 !important;
+      color: #8c8c8c !important;
+      background: #fafafa !important;
+      &.drag-over {
+        border-color: #1890ff !important;
+        color: #1890ff !important;
+        background: #e6f7ff !important;
+      }
+    }
+
+    .sidebar-bottom-nav {
+      border-top: 1px solid #e8e8e8 !important;
+      .trash-badge {
+        background: #ff4d4f !important;
+      }
+      .tag-filter-indicator {
+        color: #1890ff !important;
+      }
+    }
+
+    .sidebar-footer-lock {
+      border-top: 1px solid #e8e8e8 !important;
+      color: #8c8c8c !important;
+      .vault-status-text {
+        color: #595959 !important;
+      }
+      .ant-btn {
+        color: #8c8c8c !important;
+        &:hover {
+          color: #1890ff !important;
+        }
+      }
+    }
+  }
+
+  // 3. 主工作区
+  .workspace {
+    background: #f6f7f9 !important;
+  }
+
+  // 4. 顶部 Toolbar
+  .toolbar {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e8e8e8 !important;
+
+    .search-field {
+      background: #f5f5f5 !important;
+      border-color: #d9d9d9 !important;
+      border-radius: 6px !important;
+
+      .search-icon {
+        color: #8c8c8c !important;
+      }
+      .search-kbd {
+        background: #e8e8e8 !important;
+        border-color: #d9d9d9 !important;
+        color: #595959 !important;
+      }
+      &:hover {
+        border-color: #40a9ff !important;
+        background: #ffffff !important;
+      }
+      &:focus, &-focused {
+        border-color: #1890ff !important;
+        background: #ffffff !important;
+        box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2) !important;
+      }
+    }
+
+    .toolbar-actions {
+      .btn-add-account {
+        background: #1890ff !important;
+        border-color: #1890ff !important;
+        color: #ffffff !important;
+        border-radius: 6px !important;
+        box-shadow: 0 2px 0 rgba(0, 0, 0, 0.045) !important;
+        &:hover {
+          background: #40a9ff !important;
+          border-color: #40a9ff !important;
+        }
+      }
+      .btn-ai-manager {
+        color: #1890ff !important;
+        border-color: #91d5ff !important;
+        background: #e6f7ff !important;
+        border-radius: 6px !important;
+        &:hover {
+          color: #40a9ff !important;
+          border-color: #40a9ff !important;
+          background: #bae7ff !important;
+        }
+      }
+      .btn-import,
+      .btn-export {
+        background: #ffffff !important;
+        border-color: #d9d9d9 !important;
+        color: #595959 !important;
+        border-radius: 6px !important;
+        &:hover {
+          color: #1890ff !important;
+          border-color: #1890ff !important;
+          background: #f5f5f5 !important;
+        }
+      }
+      .more-button.ant-btn {
+        background: #ffffff !important;
+        border-color: #d9d9d9 !important;
+        color: #595959 !important;
+        border-radius: 6px !important;
+        &:hover {
+          color: #1890ff !important;
+          border-color: #1890ff !important;
+        }
+      }
+    }
+  }
+
+  // 5. 分组横向 Tab 栏
+  .group-tabs-shell {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e8e8e8 !important;
+
+    &.has-left::before {
+      background: linear-gradient(90deg, #ffffff 70%, rgba(255, 255, 255, 0)) !important;
+    }
+    &.has-right::after {
+      background: linear-gradient(270deg, #ffffff 70%, rgba(255, 255, 255, 0)) !important;
+    }
+  }
+
+  .group-tabs {
+    > button {
+      color: #595959 !important;
+      font-family: inherit;
+
+      em {
+        color: #8c8c8c !important;
+      }
+      &:hover {
+        color: #1890ff !important;
+      }
+      &.active {
+        color: #1890ff !important;
+        font-weight: 600 !important;
+        &::after {
+          background: #1890ff !important;
+        }
+        em {
+          color: #1890ff !important;
+        }
+      }
+    }
+
+    .group-tab-compound {
+      color: #595959 !important;
+      font-family: inherit;
+
+      .compound-main {
+        em {
+          color: #8c8c8c !important;
+        }
+      }
+      .compound-arrow {
+        color: #8c8c8c !important;
+        &:hover {
+          color: #1890ff !important;
+          background: #e6f7ff !important;
+        }
+        &.child-selected {
+          color: #1890ff !important;
+        }
+      }
+
+      &:hover {
+        color: #1890ff !important;
+        .compound-arrow {
+          color: #1890ff !important;
+        }
+      }
+
+      &.active {
+        color: #1890ff !important;
+        font-weight: 600 !important;
+        &::after {
+          background: #1890ff !important;
+        }
+        .compound-main em {
+          color: #1890ff !important;
+        }
+        .compound-arrow {
+          color: #1890ff !important;
+        }
+      }
+    }
+  }
+
+  .group-tabs-arrow.ant-btn {
+    background: rgba(255, 255, 255, 0.95) !important;
+    border-color: #d9d9d9 !important;
+    color: #595959 !important;
+    &:hover {
+      color: #1890ff !important;
+      border-color: #1890ff !important;
+    }
+  }
+
+  // 6. 数据展示区域
+  .content-area {
+    background: #f6f7f9 !important;
+  }
+
+  .bulk-strip {
+    background: #e6f7ff !important;
+    border-bottom: 1px solid #91d5ff !important;
+    color: #262626 !important;
+    b {
+      color: #1890ff !important;
+    }
+  }
+
+  .trash-strip {
+    background: #fff1f0 !important;
+    border-color: #ffccc7 !important;
+    color: #262626 !important;
+    b {
+      color: #ff4d4f !important;
+    }
+  }
+
+  .tag-filter-strip {
+    background: #f0f5ff !important;
+    border-bottom: 1px solid #adc6ff !important;
+    color: #262626 !important;
+
+    .tag-filter-label {
+      color: #595959 !important;
+    }
+    .tag-chip {
+      background: #ffffff !important;
+      border-color: #adc6ff !important;
+      color: #1890ff !important;
+      .anticon-close:hover {
+        color: #ff4d4f !important;
+      }
+    }
+    .tag-clear-btn {
+      color: #1890ff !important;
+    }
+  }
+
+  // 7. 表头与行
+  .account-table-head {
+    background: #fafafa !important;
+    border-bottom: 1px solid #e8e8e8 !important;
+    color: #595959 !important;
+
+    > * + * {
+      box-shadow: inset 1px 0 0 #f0f0f0 !important;
+    }
+
+    .sort-heading {
+      color: #595959 !important;
+      &:hover, &.active {
+        color: #1890ff !important;
+      }
+    }
+  }
+
+  .account-list {
+    background: #ffffff !important;
+  }
+
+  .account-row {
+    background: #ffffff !important;
+    border-bottom: 1px solid #f0f0f0 !important;
+
+    > * + * {
+      box-shadow: inset 1px 0 0 #f0f0f0 !important;
+    }
+
+    &:hover {
+      background: #fafafa !important;
+    }
+
+    &.selected {
+      background: #e6f7ff !important;
+    }
+
+    .account-title-text {
+      color: #262626 !important;
+    }
+    .account-user,
+    .account-remark {
+      color: #595959 !important;
+    }
+    .account-link {
+      color: #1890ff !important;
+      &:hover {
+        color: #40a9ff !important;
+      }
+    }
+    .account-mark-seal {
+      background: #1890ff !important;
+      border-radius: 4px !important;
+    }
+    .row-tag-badge {
+      background: #f0f5ff !important;
+      color: #1890ff !important;
+      border-color: #adc6ff !important;
+      &:hover {
+        background: #1890ff !important;
+        color: #ffffff !important;
+      }
+      &.active {
+        background: #1890ff !important;
+        color: #ffffff !important;
+      }
+    }
+    .account-group-tag {
+      background: #f0f2f5 !important;
+      color: #595959 !important;
+    }
+    .account-updated,
+    .account-created {
+      color: #8c8c8c !important;
+    }
+
+    .row-actions .action-icon-btn.ant-btn {
+      color: #8c8c8c !important;
+      &:hover {
+        color: #1890ff !important;
+        background: #e6f7ff !important;
+      }
+    }
+  }
+
+  .account-pagination {
+    background: #ffffff !important;
+    border-top: 1px solid #e8e8e8 !important;
+    color: #595959 !important;
+  }
+
+  // 8. 右侧详情检查器 (Inspector)
+  .account-inspector {
+    background: #ffffff !important;
+    border-left: 1px solid #e8e8e8 !important;
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.04) !important;
+
+    .inspector-heading {
+      border-bottom: 1px solid #f0f0f0 !important;
+    }
+    .inspector-title-row h2 {
+      color: #262626 !important;
+    }
+    .inspector-group {
+      background: #f0f2f5 !important;
+      color: #595959 !important;
+    }
+    .inspector-field label {
+      color: #595959 !important;
+    }
+    .inspector-value {
+      background: #f5f5f5 !important;
+      border-color: #d9d9d9 !important;
+      &:hover {
+        border-color: #1890ff !important;
+      }
+      .inspector-text {
+        color: #262626 !important;
+        &.plain-password {
+          color: #1890ff !important;
+        }
+      }
+      .inspector-url {
+        color: #1890ff !important;
+      }
+      .ant-btn {
+        color: #8c8c8c !important;
+        border-left: 1px solid #e8e8e8 !important;
+        &:hover {
+          color: #1890ff !important;
+        }
+      }
+    }
+    .inspector-note {
+      background: #f5f5f5 !important;
+      border-color: #d9d9d9 !important;
+      color: #262626 !important;
+    }
+    .inspector-meta {
+      border-top: 1px solid #f0f0f0 !important;
+      color: #8c8c8c !important;
+      b {
+        color: #262626 !important;
+      }
+    }
+    .inspector-edit-btn {
+      background: #1890ff !important;
+      border-color: #1890ff !important;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.045) !important;
+      &:hover {
+        background: #40a9ff !important;
+        border-color: #40a9ff !important;
+      }
+    }
+    .inspector-del-btn {
+      background: #ffffff !important;
+      border-color: #d9d9d9 !important;
+      color: #595959 !important;
+      &:hover {
+        color: #ff4d4f !important;
+        border-color: #ff4d4f !important;
+        background: #fff1f0 !important;
+      }
+    }
+  }
+
+  // 9. 底部状态栏
+  .workspace-foot {
+    background: #ffffff !important;
+    border-top: 1px solid #e8e8e8 !important;
+    color: #8c8c8c !important;
+
+    .security-status {
+      color: #52c41a !important;
+    }
+    .sync-status-indicator {
+      color: #8c8c8c !important;
+      &:hover {
+        color: #1890ff !important;
+      }
+    }
+  }
+
+  // 10. 全局 Antd 控件与表单
+  .ant-btn {
+    font-family: inherit;
+    border-radius: 6px !important;
+    &:hover {
+      color: #1890ff !important;
+      border-color: #1890ff !important;
+    }
+  }
+  .ant-btn-primary:not(:disabled) {
+    background: #1890ff !important;
+    border-color: #1890ff !important;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.045) !important;
+    border-radius: 6px !important;
+    &:hover {
+      background: #40a9ff !important;
+      border-color: #40a9ff !important;
+    }
+  }
+
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+  .ant-input-number,
+  textarea.ant-input {
+    border-radius: 6px !important;
+    &:hover {
+      border-color: #40a9ff !important;
+    }
+    &:focus,
+    &-focused {
+      border-color: #1890ff !important;
+      box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.2) !important;
+    }
+  }
+
+  .ant-checkbox-checked .ant-checkbox-inner {
+    background-color: #1890ff !important;
+    border-color: #1890ff !important;
+  }
+  .ant-checkbox-wrapper:hover .ant-checkbox-inner {
+    border-color: #1890ff !important;
+  }
+
+  // 11. 弹窗与设置面板
+  .settings-section h3 .anticon {
+    color: #1890ff !important;
+  }
+  .tag-item-card {
+    background: #ffffff !important;
+    border-color: #e8e8e8 !important;
+    &:hover {
+      border-color: #1890ff !important;
+    }
+    .tag-name {
+      color: #262626 !important;
+    }
+    .tag-count {
+      background: #e6f7ff !important;
+      color: #1890ff !important;
+    }
+  }
+  .group-icon-option {
+    border-radius: 6px !important;
+    &:hover {
+      border-color: #1890ff !important;
+      color: #1890ff !important;
+    }
+    &.active {
+      background: #1890ff !important;
+      border-color: #1890ff !important;
+      color: #ffffff !important;
+    }
+  }
+  .group-tab-dropdown-overlay .ant-dropdown-menu {
+    background: #ffffff !important;
+    border-color: #e8e8e8 !important;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08) !important;
+    .ant-dropdown-menu-item {
+      color: #262626 !important;
+      &:hover {
+        background: #e6f7ff !important;
+        color: #1890ff !important;
+      }
+      &.ant-dropdown-menu-item-selected {
+        background: #bae7ff !important;
+        color: #1890ff !important;
+      }
+    }
+    .ant-dropdown-menu-item-divider {
+      background: #f0f0f0 !important;
+    }
+  }
+}
+
+// 题名检阅在 Windows 客户端同样跟随系统暗色；另外两种纸面主题保持浅色。
+@media (prefers-color-scheme: dark) {
+  body[data-theme-style="extension"] {
+    color-scheme: dark;
+    --gate-background: #0f172a;
+    --gate-surface: #111827;
+    --gate-text: #e2e8f0;
+    --gate-muted: #94a3b8;
+    --gate-secondary: #cbd5e1;
+    --gate-border: #334155;
+    --gate-primary: #60a5fa;
+    --gate-primary-hover: #3b82f6;
+    --gate-soft: #1e293b;
+    --gate-input-background: #111827;
+    --gate-placeholder: #94a3b8;
+    --gate-disabled-background: #1e293b;
+    --gate-disabled-text: #94a3b8;
+    --gate-shadow: none;
+    background: #0f172a !important;
+    color: #e2e8f0 !important;
+
+    .desktop-shell {
+      color-scheme: dark;
+      --gate-background: #0f172a;
+      --gate-surface: #111827;
+      --gate-text: #e2e8f0;
+      --gate-muted: #94a3b8;
+      --gate-secondary: #cbd5e1;
+      --gate-border: #334155;
+      --gate-primary: #60a5fa;
+      --gate-primary-hover: #3b82f6;
+      --gate-soft: #1e293b;
+      --gate-input-background: #111827;
+      --gate-placeholder: #94a3b8;
+      --gate-disabled-background: #1e293b;
+      --gate-disabled-text: #94a3b8;
+      --gate-shadow: none;
+      background: #0f172a !important;
+      color: #e2e8f0 !important;
+    }
+
+    .app-titlebar,
+    .toolbar,
+    .account-table-head,
+    .workspace-foot {
+      background: #111827 !important;
+      border-color: #334155 !important;
+      color: #cbd5e1 !important;
+    }
+
+    .brand-name,
+    .sidebar-heading h2,
+    .account-title-text,
+    .inspector-title-row h2 { color: #e2e8f0 !important; }
+    .brand-sub-title,
+    .brand-motto,
+    .sidebar-heading em,
+    .nav-group,
+    .account-updated { color: #94a3b8 !important; }
+    .brand-seal { background: #2563eb !important; }
+
+    .toolbar .search-field {
+      background: #111827 !important;
+      border-color: #334155 !important;
+      input { color: #e2e8f0 !important; }
+      input::placeholder { color: #94a3b8 !important; }
+      .search-icon { color: #94a3b8 !important; }
+      .search-kbd { background: #1e293b !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+    }
+    .toolbar-actions .btn-add-account { background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important; }
+    .toolbar-actions .btn-ai-manager { background: #1e3a5f !important; border-color: #334155 !important; color: #93c5fd !important; }
+    .toolbar-actions .btn-import,
+    .toolbar-actions .btn-export,
+    .toolbar-actions .more-button.ant-btn { background: #111827 !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+
+    .app-body,
+    .workspace,
+    .content-area { background: #0f172a !important; color: #e2e8f0 !important; }
+
+    .sidebar,
+    .account-list,
+    .account-inspector { background: #111827 !important; border-color: #334155 !important; }
+    .sidebar { border-right-color: #334155 !important; }
+    .nav-group { color: #cbd5e1 !important; &:hover { background: #1e293b !important; color: #93c5fd !important; } }
+    .nav-group.selected { background: #1e3a5f !important; color: #ffffff !important; }
+    .sidebar .nav-group { color: #cbd5e1 !important; &:hover { background: #1e293b !important; color: #93c5fd !important; } }
+    .sidebar .nav-group.selected { background: #1e3a5f !important; color: #ffffff !important; }
+
+    .group-tabs-shell { background: #0f172a !important; border-color: #334155 !important; }
+    .group-tabs button { color: #94a3b8 !important; &:hover { color: #93c5fd !important; } }
+    .group-tabs button.active,
+    .group-tabs button.is-active { color: #93c5fd !important; border-color: #60a5fa !important; }
+
+    .search-field,
+    .inspector-value,
+    .inspector-note { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .search-field input,
+    .inspector-text { color: #e2e8f0 !important; }
+    .search-field input::placeholder { color: #94a3b8 !important; }
+
+    .account-row { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .account-row:hover { background: #1e293b !important; }
+    .account-row.selected { background: #1e3a5f !important; border-left-color: #60a5fa !important; }
+    .account-table-head .sort-heading { color: #94a3b8 !important; &:hover, &.active { color: #60a5fa !important; } }
+    .account-row .account-title-text { color: #e2e8f0 !important; }
+    .account-row .account-user,
+    .account-row .account-remark,
+    .account-row .account-updated,
+    .account-row .account-created { color: #94a3b8 !important; }
+    .account-row .account-link { color: #93c5fd !important; &:hover { color: #bfdbfe !important; } }
+    .account-row .account-mark-seal { background: #2563eb !important; }
+    .account-row .account-group-tag { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-row .row-tag-badge { background: #1e3a5f !important; border-color: #334155 !important; color: #bfdbfe !important; }
+    .account-row .row-actions .action-icon-btn.ant-btn { color: #94a3b8 !important; &:hover { color: #93c5fd !important; background: #1e3a5f !important; } }
+    .account-user,
+    .account-remark,
+    .inspector-field label,
+    .inspector-meta { color: #94a3b8 !important; }
+    .account-link,
+    .inspector-url,
+    .inspector-value .plain-password { color: #93c5fd !important; }
+    .account-group-tag,
+    .inspector-group { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-inspector .inspector-title-row h2,
+    .account-inspector .inspector-value .inspector-text { color: #e2e8f0 !important; }
+    .account-inspector .inspector-group { background: #1e293b !important; color: #cbd5e1 !important; }
+    .account-inspector .inspector-field label,
+    .account-inspector .inspector-meta { color: #94a3b8 !important; }
+    .account-inspector .inspector-value { background: #0f172a !important; border-color: #334155 !important; }
+    .account-inspector .inspector-note { background: #0f172a !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+
+    .gate-panel { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; box-shadow: none !important; }
+    .gate-panel h1 { color: #e2e8f0 !important; }
+    .gate-panel .gate-lead,
+    .gate-panel .field-label,
+    .gate-panel .gate-note { color: #94a3b8 !important; }
+
+    .ant-btn:not(.ant-btn-primary) { background: #111827 !important; border-color: #334155 !important; color: #cbd5e1 !important; }
+    .ant-btn-primary:not(:disabled) { background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important; &:hover { background: #1d4ed8 !important; border-color: #1d4ed8 !important; } }
+    .ant-input,
+    .ant-input-affix-wrapper,
+    .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+    .ant-input-number,
+    textarea.ant-input { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .ant-input::placeholder,
+    .ant-select-selection-placeholder { color: #94a3b8 !important; }
+    .ant-checkbox-inner { background: #111827 !important; border-color: #64748b !important; }
+    .ant-checkbox-checked .ant-checkbox-inner { background: #2563eb !important; border-color: #2563eb !important; }
+
+    .ant-modal {
+      .ant-modal-content,
+      .ant-modal-body,
+      .ant-modal-footer { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+      .ant-modal-header { background: #0f172a !important; border-color: #334155 !important; }
+      .ant-modal-title,
+      .ant-modal-confirm-body .ant-modal-confirm-title { color: #e2e8f0 !important; }
+      .ant-modal-confirm-body .ant-modal-confirm-content { color: #94a3b8 !important; }
+      .ant-modal-close { color: #94a3b8 !important; }
+    }
+
+    .ant-select-dropdown,
+    .ant-dropdown-menu { background: #111827 !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .ant-select-item-option,
+    .ant-dropdown-menu-item { color: #cbd5e1 !important; }
+    .ant-select-item-option-selected:not(.ant-select-item-option-disabled),
+    .ant-dropdown-menu-item-selected { background: #1e3a5f !important; color: #bfdbfe !important; }
+  }
+}
+
+// -------------------------------------------------------------
+// 主题风格定制：扩展风格（现代卡片双栏 · 圆角清透 · 群青深蓝）
+// -------------------------------------------------------------
+[data-theme-style="extension"],
+.theme-extension {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  --gate-background: #f8fafc;
+  --gate-surface: #ffffff;
+  --gate-text: #0f172a;
+  --gate-muted: #475569;
+  --gate-secondary: #334155;
+  --gate-border: #cbd5e1;
+  --gate-primary: #2563eb;
+  --gate-primary-hover: #1d4ed8;
+  --gate-soft: #eff6ff;
+  --gate-input-background: #ffffff;
+  --gate-placeholder: #64748b;
+  --gate-disabled-background: #e2e8f0;
+  --gate-disabled-text: #475569;
+  --gate-shadow: 0 16px 36px rgba(15, 23, 42, 0.1), 0 2px 8px rgba(15, 23, 42, 0.05);
+
+  ::selection {
+    color: #ffffff !important;
+    background: #2563eb !important;
+  }
+
+  // 1. 顶部标题栏
+  .app-titlebar {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+
+    .brand-name {
+      color: #0f172a !important;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif !important;
+      font-weight: 700;
+    }
+    .brand-seal {
+      background: #2563eb !important;
+      border-radius: 8px !important;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28) !important;
+    }
+    .brand-motto,
+    .brand-sub-title {
+      color: #64748b !important;
+    }
+    .sidebar-toggle.ant-btn {
+      color: #475569 !important;
+      border-radius: 8px !important;
+      &:hover {
+        color: #2563eb !important;
+        background: #f1f5f9 !important;
+      }
+    }
+    .win-btn {
+      color: #475569 !important;
+      &:hover {
+        background: rgba(0, 0, 0, 0.05) !important;
+        color: #0f172a !important;
+      }
+    }
+  }
+
+  // 2. 主体容器与侧边栏
+  .app-body {
+    background: #f8fafc !important;
+  }
+
+  .sidebar {
+    background: #f8fafc !important;
+    border-right: 1px solid #e2e8f0 !important;
+
+    .sidebar-heading h2 {
+      color: #0f172a !important;
+    }
+    .sidebar-heading .add-group-btn {
+      color: #64748b !important;
+      border-radius: 8px !important;
+      &:hover {
+        color: #2563eb !important;
+        background: #e2e8f0 !important;
+      }
+    }
+
+    .nav-group {
+      border-radius: 8px !important;
+      color: #334155 !important;
+      font-family: inherit;
+
+      > .anticon, > svg {
+        color: #64748b !important;
+      }
+      em {
+        color: #94a3b8 !important;
+      }
+      .group-expand-icon {
+        color: #94a3b8 !important;
+        &:hover {
+          color: #2563eb !important;
+        }
+      }
+
+      &:hover {
+        background: #f1f5f9 !important;
+        color: #2563eb !important;
+        > .anticon, > svg {
+          color: #2563eb !important;
+        }
+      }
+
+      &.selected {
+        background: #2563eb !important;
+        color: #ffffff !important;
+        font-weight: 600;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22) !important;
+
+        > .anticon, > svg, em, .group-name-text, .group-expand-icon {
+          color: #ffffff !important;
+        }
+        .group-action-trigger {
+          color: rgba(255, 255, 255, 0.9) !important;
+          &:hover {
+            background: rgba(255, 255, 255, 0.2) !important;
+          }
+        }
+      }
+
+      &.drag-over {
+        background: #eff6ff !important;
+        outline-color: #2563eb !important;
+      }
+    }
+
+    .drop-to-root-zone {
+      border-color: #cbd5e1 !important;
+      color: #64748b !important;
+      background: #ffffff !important;
+      border-radius: 8px !important;
+      &.drag-over {
+        border-color: #2563eb !important;
+        color: #2563eb !important;
+        background: #eff6ff !important;
+      }
+    }
+
+    .sidebar-bottom-nav {
+      border-top: 1px solid #e2e8f0 !important;
+      .trash-badge {
+        background: #ef4444 !important;
+      }
+      .tag-filter-indicator {
+        color: #2563eb !important;
+      }
+    }
+
+    .sidebar-footer-lock {
+      border-top: 1px solid #e2e8f0 !important;
+      color: #64748b !important;
+      .vault-status-text {
+        color: #334155 !important;
+      }
+      .ant-btn {
+        color: #64748b !important;
+        border-radius: 6px !important;
+        &:hover {
+          color: #2563eb !important;
+        }
+      }
+    }
+  }
+
+  // 3. 主工作区
+  .workspace {
+    background: #f8fafc !important;
+  }
+
+  // 4. 顶部 Toolbar
+  .toolbar {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+
+    .search-field {
+      background: #f1f5f9 !important;
+      border: 1px solid #e2e8f0 !important;
+      border-radius: 8px !important;
+
+      .search-icon {
+        color: #64748b !important;
+      }
+      .search-kbd {
+        background: #e2e8f0 !important;
+        border-color: #cbd5e1 !important;
+        color: #475569 !important;
+        border-radius: 4px !important;
+      }
+      &:hover {
+        border-color: #93c5fd !important;
+        background: #ffffff !important;
+      }
+      &:focus, &-focused {
+        border-color: #2563eb !important;
+        background: #ffffff !important;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
+      }
+    }
+
+    .toolbar-actions {
+      .btn-add-account {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+        border-radius: 8px !important;
+        box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2) !important;
+        &:hover {
+          background: #1d4ed8 !important;
+          border-color: #1d4ed8 !important;
+        }
+      }
+      .btn-ai-manager {
+        color: #2563eb !important;
+        border-color: #bfdbfe !important;
+        background: #eff6ff !important;
+        border-radius: 8px !important;
+        &:hover {
+          color: #1d4ed8 !important;
+          border-color: #93c5fd !important;
+          background: #dbeafe !important;
+        }
+      }
+      .btn-import,
+      .btn-export {
+        background: #ffffff !important;
+        border-color: #e2e8f0 !important;
+        color: #334155 !important;
+        border-radius: 8px !important;
+        &:hover {
+          color: #2563eb !important;
+          border-color: #2563eb !important;
+          background: #f8fafc !important;
+        }
+      }
+      .more-button.ant-btn {
+        background: #ffffff !important;
+        border-color: #e2e8f0 !important;
+        color: #334155 !important;
+        border-radius: 8px !important;
+        &:hover {
+          color: #2563eb !important;
+          border-color: #2563eb !important;
+        }
+      }
+    }
+  }
+
+  // 5. 分组横向 Tab 栏
+  .group-tabs-shell {
+    background: #ffffff !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+
+    &.has-left::before {
+      background: linear-gradient(90deg, #ffffff 70%, rgba(255, 255, 255, 0)) !important;
+    }
+    &.has-right::after {
+      background: linear-gradient(270deg, #ffffff 70%, rgba(255, 255, 255, 0)) !important;
+    }
+  }
+
+  .group-tabs {
+    > button {
+      color: #64748b !important;
+      border-radius: 6px !important;
+      font-family: inherit;
+
+      em {
+        color: #94a3b8 !important;
+      }
+      &:hover {
+        color: #2563eb !important;
+      }
+      &.active {
+        color: #2563eb !important;
+        font-weight: 600 !important;
+        &::after {
+          background: #2563eb !important;
+          border-radius: 3px !important;
+        }
+        em {
+          color: #2563eb !important;
+        }
+      }
+    }
+
+    .group-tab-compound {
+      color: #64748b !important;
+      font-family: inherit;
+
+      .compound-main {
+        em {
+          color: #94a3b8 !important;
+        }
+      }
+      .compound-arrow {
+        color: #94a3b8 !important;
+        border-radius: 6px !important;
+        &:hover {
+          color: #2563eb !important;
+          background: #eff6ff !important;
+        }
+        &.child-selected {
+          color: #2563eb !important;
+        }
+      }
+
+      &:hover {
+        color: #2563eb !important;
+        .compound-arrow {
+          color: #2563eb !important;
+        }
+      }
+
+      &.active {
+        color: #2563eb !important;
+        font-weight: 600 !important;
+        &::after {
+          background: #2563eb !important;
+        }
+        .compound-main em {
+          color: #2563eb !important;
+        }
+        .compound-arrow {
+          color: #2563eb !important;
+        }
+      }
+    }
+  }
+
+  .group-tabs-arrow.ant-btn {
+    background: rgba(255, 255, 255, 0.95) !important;
+    border-color: #e2e8f0 !important;
+    color: #64748b !important;
+    border-radius: 6px !important;
+    &:hover {
+      color: #2563eb !important;
+      border-color: #2563eb !important;
+    }
+  }
+
+  // 6. 数据展示区域
+  .content-area {
+    background: #f8fafc !important;
+  }
+
+  .bulk-strip {
+    background: #eff6ff !important;
+    border-bottom: 1px solid #bfdbfe !important;
+    color: #1e3a8a !important;
+    border-radius: 8px !important;
+    margin: 8px 0;
+    b {
+      color: #2563eb !important;
+    }
+  }
+
+  .trash-strip {
+    background: #fef2f2 !important;
+    border-color: #fecaca !important;
+    color: #991b1b !important;
+    border-radius: 8px !important;
+    margin: 8px 0;
+    b {
+      color: #ef4444 !important;
+    }
+  }
+
+  .tag-filter-strip {
+    background: #f0fdf4 !important;
+    border-bottom: 1px solid #bbf7d0 !important;
+    color: #14532d !important;
+    border-radius: 8px !important;
+    margin: 8px 0;
+
+    .tag-filter-label {
+      color: #15803d !important;
+    }
+    .tag-chip {
+      background: #ffffff !important;
+      border-color: #86efac !important;
+      color: #15803d !important;
+      border-radius: 6px !important;
+      .anticon-close:hover {
+        color: #ef4444 !important;
+      }
+    }
+    .tag-clear-btn {
+      color: #16a34a !important;
+    }
+  }
+
+  // 7. 表头与行
+  .account-table-head {
+    background: #f8fafc !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    color: #64748b !important;
+
+    > * + * {
+      box-shadow: inset 1px 0 0 #e2e8f0 !important;
+    }
+
+    .sort-heading {
+      color: #64748b !important;
+      &:hover, &.active {
+        color: #2563eb !important;
+      }
+    }
+  }
+
+  .account-list {
+    background: #ffffff !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+  }
+
+  .account-row {
+    background: #ffffff !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+
+    > * + * {
+      box-shadow: inset 1px 0 0 #f1f5f9 !important;
+    }
+
+    &:hover {
+      background: #f8fafc !important;
+    }
+
+    &.selected {
+      background: #eff6ff !important;
+      border-left: 3px solid #2563eb !important;
+    }
+
+    .account-title-text {
+      color: #0f172a !important;
+    }
+    .account-user,
+    .account-remark {
+      color: #475569 !important;
+    }
+    .account-link {
+      color: #2563eb !important;
+      &:hover {
+        color: #1d4ed8 !important;
+      }
+    }
+    .account-mark-seal {
+      background: #2563eb !important;
+      border-radius: 8px !important;
+    }
+    .row-tag-badge {
+      background: #eff6ff !important;
+      color: #2563eb !important;
+      border-color: #bfdbfe !important;
+      border-radius: 6px !important;
+      &:hover {
+        background: #2563eb !important;
+        color: #ffffff !important;
+      }
+      &.active {
+        background: #2563eb !important;
+        color: #ffffff !important;
+      }
+    }
+    .account-group-tag {
+      background: #f1f5f9 !important;
+      color: #475569 !important;
+      border-radius: 6px !important;
+    }
+    .account-updated,
+    .account-created {
+      color: #94a3b8 !important;
+    }
+
+    .row-actions .action-icon-btn.ant-btn {
+      color: #64748b !important;
+      border-radius: 6px !important;
+      &:hover {
+        color: #2563eb !important;
+        background: #eff6ff !important;
+      }
+    }
+  }
+
+  .account-pagination {
+    background: #ffffff !important;
+    border-top: 1px solid #e2e8f0 !important;
+    color: #64748b !important;
+  }
+
+  // 8. 右侧详情检查器 (Inspector)
+  .account-inspector {
+    background: #ffffff !important;
+    border-left: 1px solid #e2e8f0 !important;
+    box-shadow: -4px 0 20px rgba(0, 0, 0, 0.05) !important;
+
+    .inspector-heading {
+      border-bottom: 1px solid #f1f5f9 !important;
+    }
+    .inspector-title-row h2 {
+      color: #0f172a !important;
+    }
+    .inspector-group {
+      background: #f1f5f9 !important;
+      color: #475569 !important;
+      border-radius: 6px !important;
+    }
+    .inspector-field label {
+      color: #475569 !important;
+    }
+    .inspector-value {
+      background: #f8fafc !important;
+      border-color: #e2e8f0 !important;
+      border-radius: 8px !important;
+      &:hover {
+        border-color: #2563eb !important;
+      }
+      .inspector-text {
+        color: #0f172a !important;
+        &.plain-password {
+          color: #2563eb !important;
+        }
+      }
+      .inspector-url {
+        color: #2563eb !important;
+      }
+      .ant-btn {
+        color: #64748b !important;
+        border-left: 1px solid #e2e8f0 !important;
+        &:hover {
+          color: #2563eb !important;
+        }
+      }
+    }
+    .inspector-note {
+      background: #f8fafc !important;
+      border-color: #e2e8f0 !important;
+      color: #0f172a !important;
+      border-radius: 8px !important;
+    }
+    .inspector-meta {
+      border-top: 1px solid #f1f5f9 !important;
+      color: #94a3b8 !important;
+      b {
+        color: #0f172a !important;
+      }
+    }
+    .inspector-edit-btn {
+      background: #2563eb !important;
+      border-color: #2563eb !important;
+      border-radius: 8px !important;
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2) !important;
+      &:hover {
+        background: #1d4ed8 !important;
+        border-color: #1d4ed8 !important;
+      }
+    }
+    .inspector-del-btn {
+      background: #ffffff !important;
+      border-color: #e2e8f0 !important;
+      color: #475569 !important;
+      border-radius: 8px !important;
+      &:hover {
+        color: #ef4444 !important;
+        border-color: #ef4444 !important;
+        background: #fef2f2 !important;
+      }
+    }
+  }
+
+  // 9. 底部状态栏
+  .workspace-foot {
+    background: #ffffff !important;
+    border-top: 1px solid #e2e8f0 !important;
+    color: #64748b !important;
+
+    .security-status {
+      color: #10b981 !important;
+    }
+    .sync-status-indicator {
+      color: #64748b !important;
+      &:hover {
+        color: #2563eb !important;
+      }
+    }
+  }
+
+  // 10. 全局 Antd 控件与表单
+  .ant-btn {
+    font-family: inherit;
+    border-radius: 8px !important;
+    &:hover {
+      color: #2563eb !important;
+      border-color: #2563eb !important;
+    }
+  }
+  .ant-btn-primary:not(:disabled) {
+    background: #2563eb !important;
+    border-color: #2563eb !important;
+    border-radius: 8px !important;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2) !important;
+    &:hover {
+      background: #1d4ed8 !important;
+      border-color: #1d4ed8 !important;
+    }
+  }
+
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+  .ant-input-number,
+  textarea.ant-input {
+    border-radius: 8px !important;
+    &:hover {
+      border-color: #93c5fd !important;
+    }
+    &:focus,
+    &-focused {
+      border-color: #2563eb !important;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
+    }
+  }
+
+  .ant-checkbox-checked .ant-checkbox-inner {
+    background-color: #2563eb !important;
+    border-color: #2563eb !important;
+    border-radius: 4px !important;
+  }
+  .ant-checkbox-wrapper:hover .ant-checkbox-inner {
+    border-color: #2563eb !important;
+  }
+
+  // 11. 弹窗与设置面板
+  .settings-section h3 .anticon {
+    color: #2563eb !important;
+  }
+  .tag-item-card {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    border-radius: 8px !important;
+    &:hover {
+      border-color: #2563eb !important;
+    }
+    .tag-name {
+      color: #0f172a !important;
+    }
+    .tag-count {
+      background: #eff6ff !important;
+      color: #2563eb !important;
+      border-radius: 12px !important;
+    }
+  }
+  .group-icon-option {
+    border-radius: 8px !important;
+    &:hover {
+      border-color: #2563eb !important;
+      color: #2563eb !important;
+    }
+    &.active {
+      background: #2563eb !important;
+      border-color: #2563eb !important;
+      color: #ffffff !important;
+    }
+  }
+  .group-tab-dropdown-overlay .ant-dropdown-menu {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    border-radius: 10px !important;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1) !important;
+    .ant-dropdown-menu-item {
+      color: #0f172a !important;
+      border-radius: 6px !important;
+      &:hover {
+        background: #eff6ff !important;
+        color: #2563eb !important;
+      }
+      &.ant-dropdown-menu-item-selected {
+        background: #dbeafe !important;
+        color: #2563eb !important;
+      }
+    }
+    .ant-dropdown-menu-item-divider {
+      background: #f1f5f9 !important;
+    }
+  }
+}

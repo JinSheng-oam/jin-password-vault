@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  ConfigProvider,
   Dropdown,
   Empty,
   Input,
@@ -13,6 +14,7 @@ import {
   Spin,
   Tooltip
 } from 'antd'
+import { theme as antdTheme } from 'antd'
 import {
   AppstoreOutlined,
   CopyOutlined,
@@ -41,7 +43,7 @@ import { CloudSyncOutlined } from '@ant-design/icons'
 import WebdavDialog from './WebdavDialog'
 import AutofillSettings from './AutofillSettings'
 import { AccountMark } from './service-icons'
-import { DEFAULT_PREFERENCES } from './preferences'
+import { DEFAULT_PREFERENCES, THEME_STYLES } from './preferences'
 import { callVault, copyAccountField, generatePassword, sendUiMessage } from './ui-api'
 
 const emptyAccount = (groupId = '') => ({
@@ -56,6 +58,19 @@ const emptyAccount = (groupId = '') => ({
 })
 
 const ACCOUNT_SORT_STORAGE_KEY = 'vault.accountSort'
+
+const EDGE_THEME_TOKENS = {
+  extension: {
+    light: { colorPrimary: '#2563eb', colorBgBase: '#f8fafc', colorBgContainer: '#ffffff', colorBgElevated: '#ffffff', colorText: '#0f172a', colorTextSecondary: '#475569', colorBorder: '#cbd5e1', borderRadius: 8 },
+    dark: { colorPrimary: '#60a5fa', colorBgBase: '#0f172a', colorBgContainer: '#111827', colorBgElevated: '#1e293b', colorText: '#e2e8f0', colorTextSecondary: '#94a3b8', colorBorder: '#334155', borderRadius: 8 }
+  },
+  windows: {
+    light: { colorPrimary: '#9e3a34', colorBgBase: '#f3ede1', colorBgContainer: '#faf7ef', colorBgElevated: '#faf7ef', colorText: '#23201a', colorTextSecondary: '#625b50', colorBorder: '#dfd6c4', borderRadius: 3 }
+  },
+  classic: {
+    light: { colorPrimary: '#1890ff', colorBgBase: '#f6f7f9', colorBgContainer: '#ffffff', colorBgElevated: '#ffffff', colorText: '#262626', colorTextSecondary: '#595959', colorBorder: '#d9d9d9', borderRadius: 6 }
+  }
+}
 
 const ACCOUNT_SORT_OPTIONS = [
   { value: 'default', label: '默认顺序' },
@@ -286,9 +301,10 @@ const AccountMatchList = ({ accounts, onFill, onCopy, busyId, copying, canFill, 
   </div>
 )
 
-export default function VaultApp ({ mode }) {
+export default function VaultApp ({ mode, initialThemeStyle = 'extension' }) {
   const compact = mode === 'popup'
-  const [snapshot, setSnapshot] = useState({ connection: 'loading', groups: [], accounts: [], matchedAccounts: [], tab: null, pending: null })
+  const startupThemeStyle = THEME_STYLES.includes(initialThemeStyle) ? initialThemeStyle : 'extension'
+  const [snapshot, setSnapshot] = useState({ connection: 'loading', groups: [], accounts: [], matchedAccounts: [], tab: null, pending: null, preferences: { themeStyle: startupThemeStyle } })
   const [busy, setBusy] = useState(false)
   const [busyFillId, setBusyFillId] = useState('')
   const [error, setError] = useState('')
@@ -322,6 +338,33 @@ export default function VaultApp ({ mode }) {
   const titleInputRef = useRef(null)
   const snapshotRequestRef = useRef(0)
   const generatorDefaults = JSON.stringify(snapshot.preferences?.generator)
+  const themeStyle = snapshot.preferences?.themeStyle || startupThemeStyle
+  const [prefersDark, setPrefersDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches || false)
+  const antThemeConfig = useMemo(() => {
+    const activeStyle = Object.hasOwn(EDGE_THEME_TOKENS, themeStyle) ? themeStyle : 'extension'
+    const dark = activeStyle === 'extension' && prefersDark
+    const palette = EDGE_THEME_TOKENS[activeStyle][dark ? 'dark' : 'light']
+    return { algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm, token: palette }
+  }, [themeStyle, prefersDark])
+  const withTheme = content => <ConfigProvider theme={antThemeConfig}>{content}</ConfigProvider>
+
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!media) return undefined
+    const update = event => setPrefersDark(event.matches)
+    media.addEventListener?.('change', update)
+    if (!media.addEventListener) media.addListener(update)
+    return () => {
+      media.removeEventListener?.('change', update)
+      if (!media.removeEventListener) media.removeListener(update)
+    }
+  }, [])
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.themeStyle = themeStyle
+      document.body.dataset.themeStyle = themeStyle
+    }
+  }, [themeStyle])
   useEffect(() => {
     const lockWhenClosed = () => {
       chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'EXTENSION_UI_CLOSED' }).catch(() => {})
@@ -765,7 +808,7 @@ export default function VaultApp ({ mode }) {
   )
 
   if (snapshot.connection === 'loading') {
-    return <div className={'vault-shell vault-shell-' + mode}><div className='vault-loading'>{refreshError ? <><Alert type='error' showIcon message={refreshError} /><Button onClick={refresh}>重试连接</Button></> : <><Spin size='large' /><span>正在连接本机密码库</span></>}</div></div>
+    return withTheme(<div className={'vault-shell vault-shell-' + mode + ' theme-' + themeStyle} data-theme-style={themeStyle}><div className='vault-loading'>{refreshError ? <><Alert type='error' showIcon message={refreshError} /><Button onClick={refresh}>重试连接</Button></> : <><Spin size='large' /><span>正在连接本机密码库</span></>}</div></div>)
   }
 
   const gate = snapshot.connection === 'unpaired'
@@ -775,8 +818,8 @@ export default function VaultApp ({ mode }) {
         : null
 
   if (gate) {
-    return (
-      <div className={'vault-shell vault-shell-' + mode}>
+    return withTheme(
+      <div className={'vault-shell vault-shell-' + mode + ' theme-' + themeStyle} data-theme-style={themeStyle}>
         <ShellHeader snapshot={snapshot} onRefresh={refresh} onLock={lock} onUnpair={unpair} onWebdav={() => setWebdavOpen(true)} onSettings={() => setSettingsOpen(true)} compact={compact} />
         {gate}
         {sharedDialogs}
@@ -787,8 +830,8 @@ export default function VaultApp ({ mode }) {
   const canFill = Boolean(snapshot.tab && /^https?:\/\//i.test(snapshot.tab.url || ''))
   const site = canFill ? new URL(snapshot.tab.url).host : '请切换到需要登录的网页'
   if (compact) {
-    return (
-      <div className='vault-shell vault-shell-popup'>
+    return withTheme(
+      <div className={'vault-shell vault-shell-popup theme-' + themeStyle} data-theme-style={themeStyle}>
         <ShellHeader snapshot={snapshot} onRefresh={refresh} onLock={lock} onUnpair={unpair} onWebdav={() => setWebdavOpen(true)} onSettings={() => setSettingsOpen(true)} compact />
         <main className='popup-content'>
           {refreshError && <Alert type='error' showIcon message={refreshError} />}
@@ -828,8 +871,8 @@ export default function VaultApp ({ mode }) {
   }
 
   const currentGroup = snapshot.groups.find(group => group.id === groupFilter)
-  return (
-    <div className='vault-shell vault-shell-sidepanel'>
+  return withTheme(
+    <div className={'vault-shell vault-shell-sidepanel theme-' + themeStyle} data-theme-style={themeStyle}>
       <ShellHeader snapshot={snapshot} onRefresh={refresh} onLock={lock} onUnpair={unpair} onWebdav={() => setWebdavOpen(true)} onSettings={() => setSettingsOpen(true)} />
       <main className={'sidepanel-content' + (editorOpen ? ' is-editing' : '') + (selectedAccount ? ' is-inspecting' : '')}>
         {refreshError && <Alert type='error' showIcon message={refreshError} />}

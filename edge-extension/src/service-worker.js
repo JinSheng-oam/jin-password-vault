@@ -455,7 +455,8 @@ const getCapturePrompt = async sender => {
     mode: existing ? 'update' : 'create',
     existingAccountId: existing?.id || '',
     groups,
-    connection
+    connection,
+    themeStyle: preferences.themeStyle || 'extension'
   }
 }
 
@@ -641,7 +642,8 @@ const handleContentMessage = async (message, sender) => {
       }
       await chrome.storage.session.set({ formFrames: maps.formFrames })
     })
-    return discoverPageAccounts(sender, payload)
+    const [result, preferences] = await Promise.all([discoverPageAccounts(sender, payload), getPreferences()])
+    return { ...result, themeStyle: preferences.themeStyle || 'extension' }
   }
   if (message.type === 'INLINE_FILL') {
     return fillContentAccount(sender, message.payload || {})
