@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
-const { chromium } = require('@playwright/test')
+const { chromium, expect } = require('@playwright/test')
 const { createEdgeBridge } = require('../public/edge-bridge.js')
 
 const root = path.resolve(__dirname, '..')
@@ -13,6 +13,49 @@ const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-edge-e2e-'))
 
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const close = server => new Promise(resolve => server.close(resolve))
+
+// CDP can locate controls inside the closed shadow tree without exposing them
+// to page scripts. Dispatch a real mouse click so the trusted-event gate stays tested.
+const clickCaptureButton = async (page, name, disabled = false) => {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    let button
+    await expect.poll(async () => {
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+      button = nodes.find(node => !node.ignored && node.role?.value === 'button' && node.name?.value === name &&
+        Boolean(node.properties?.find(property => property.name === 'disabled')?.value.value) === disabled)
+      return Boolean(button?.backendDOMNodeId)
+    }, { timeout: 5000 }).toBe(true)
+    const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId: button.backendDOMNodeId })
+    await page.mouse.click((model.content[0] + model.content[4]) / 2, (model.content[1] + model.content[5]) / 2)
+  } finally { await cdp.detach() }
+}
+
+const resolveBrowserExecutable = () => {
+  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
+    return process.env.UTPM_TEST_BROWSER_EXECUTABLE
+  }
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium'
+  ]
+  for (const candidate of candidates) {
+    try {
+      if (candidate && fs.existsSync(candidate)) return candidate
+    } catch (_) {}
+  }
+  return undefined
+}
 
 const run = async () => {
   fs.mkdirSync(artifacts, { recursive: true })
@@ -112,15 +155,20 @@ const run = async () => {
     }
   })
   const pairing = await bridge.generatePairing()
-  const context = await chromium.launchPersistentContext(userDataDir, {
-    channel: 'chromium',
-    executablePath: process.env.UTPM_TEST_BROWSER_EXECUTABLE || undefined,
+  const executablePath = resolveBrowserExecutable()
+  const launchOptions = {
     headless: true,
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`
     ]
-  })
+  }
+  if (executablePath) {
+    launchOptions.executablePath = executablePath
+  } else {
+    launchOptions.channel = 'chromium'
+  }
+  const context = await chromium.launchPersistentContext(userDataDir, launchOptions)
   try {
     let workers = context.serviceWorkers()
     if (workers.length === 0) workers = [await context.waitForEvent('serviceworker')]
@@ -418,8 +466,7 @@ const run = async () => {
     await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'LOCK', payload: {} }))
     await fixture.reload()
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
-    const lockedBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
-    await fixture.mouse.click(lockedBox.x + lockedBox.width - 60, lockedBox.y + lockedBox.height - 36)
+    await clickCaptureButton(fixture, '保存密码', true)
     assert.equal(createdAccount, null, '锁定状态下网页保存按钮不得写库')
     await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'UNLOCK', payload: { password: 'test-pass' } }))
     await fixture.waitForTimeout(300)
@@ -428,7 +475,7 @@ const run = async () => {
     const promptBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
     assert.ok(promptBox.x >= 0 && promptBox.x + promptBox.width <= 320, '窄网页提示不得溢出视口')
     await fixture.screenshot({ path: path.join(artifacts, 'save-prompt-new-320-dark.png'), fullPage: true })
-    await fixture.mouse.click(promptBox.x + promptBox.width - 60, promptBox.y + promptBox.height - 36)
+    await clickCaptureButton(fixture, '保存密码')
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'detached' })
     assert.equal(createdAccount.username, 'new-login@example.com')
     assert.equal(createdAccount.password, 'fictional-save-secret')
@@ -442,16 +489,14 @@ const run = async () => {
     await fixture.locator('#password').fill('fictional-updated-secret')
     await fixture.getByRole('button', { name: '登录' }).click()
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
-    const updateBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
-    await fixture.mouse.click(updateBox.x + updateBox.width - 60, updateBox.y + updateBox.height - 36)
+    await clickCaptureButton(fixture, '更新密码')
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'detached' })
     assert.equal(updatedPassword, 'fictional-updated-secret', '网页确认后才更新原账号密码')
 
     await fixture.locator('#password').fill('fictional-dismissed-secret')
     await fixture.getByRole('button', { name: '登录' }).click()
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
-    const dismissBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
-    await fixture.mouse.click(dismissBox.x + dismissBox.width - 154, dismissBox.y + dismissBox.height - 36)
+    await clickCaptureButton(fixture, '暂不保存')
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'detached' })
     assert.equal(updatedPassword, 'fictional-updated-secret', '暂不保存不得改写密码')
 

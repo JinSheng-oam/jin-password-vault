@@ -64,9 +64,8 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
     },
     async remove(key) {
       if (key === 'standaloneVault') {
-        try {
-          fs.unlinkSync(dataPath(VAULT_FILE))
-        } catch (_) {}
+        const file = dataPath(VAULT_FILE)
+        if (fs.existsSync(file)) fs.unlinkSync(file)
       }
     }
   }

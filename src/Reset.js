@@ -4,7 +4,6 @@ import {
   ArrowLeftOutlined,
   CloudSyncOutlined,
   FileSearchOutlined,
-  LockOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
   SkinOutlined
@@ -107,10 +106,6 @@ export default class Reset extends React.Component {
               className="setting-segmented-tabs"
             />
           </div>
-          <span className="setting-page-lock">
-            <LockOutlined aria-hidden="true" />
-            数据只保存在本机
-          </span>
         </header>
         <div className="setting-container setting-container-wide setting-body-wide">
           <SecuritySettings

@@ -15,7 +15,7 @@
 
 // 暗黑模式
 @media (prefers-color-scheme: dark) {
-  html[data-theme-style="extension"] {
+  html:not([data-theme-style="windows"]) {
   @darkDoorBgColor: #303133;
   body {
     background-color: @darkDoorBgColor;
@@ -282,6 +282,83 @@
     strong {
       color: #f3f4f6;
     }
+  }
+  .setting-danger-mode {
+    .setting-danger-mode-warning {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(248, 113, 113, 0.35);
+      color: #fca5a5;
+    }
+    .setting-danger-mode-row {
+      color: #e5e7eb;
+    }
+  }
+  .setting-mobile-sync-zone {
+    .setting-mobile-status-card {
+      background-color: rgba(255, 255, 255, 0.05);
+      border-color: #4b5563;
+    }
+    .setting-mobile-status-item-full {
+      border-top-color: #4b5563;
+    }
+    .setting-mobile-status-label {
+      color: #9ca3af;
+    }
+    .setting-mobile-status-val {
+      color: #f3f4f6;
+      &.is-warning {
+        color: #fbbf24;
+      }
+    }
+    .setting-mobile-status-sub {
+      color: #cbd5e1;
+    }
+  }
+  .setting-conflict-card {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: #4b5563;
+  }
+  .setting-conflict-header {
+    .setting-conflict-title {
+      color: #f3f4f6;
+    }
+    .setting-conflict-id {
+      color: #9ca3af;
+    }
+  }
+  .setting-conflict-version {
+    background: #2b2d31;
+    border-color: #4b5563;
+  }
+  .setting-conflict-version-header {
+    .setting-conflict-badge {
+      background: rgba(59, 130, 246, 0.22);
+      color: #93c5fd;
+    }
+    .setting-conflict-doc-title {
+      color: #f3f4f6;
+    }
+  }
+  .setting-conflict-details {
+    color: #d1d5db;
+    .setting-conflict-label {
+      color: #9ca3af;
+    }
+  }
+  .setting-init-card {
+    background: #3a3b3d;
+    border-color: #4b5563;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  }
+  .setting-init-icon-wrapper {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+  }
+  .setting-init-title {
+    color: #f3f4f6;
+  }
+  .setting-init-subtitle {
+    color: #b6bcc6;
   }
   }
 }

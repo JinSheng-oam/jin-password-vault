@@ -310,7 +310,7 @@ export default class SyncSettings extends React.Component {
               <div className="setting-sync-card">
                 <div>
                   <div className="setting-sync-title">自动同步</div>
-                  <div className="setting-sync-desc">登录后按间隔自动上传加密快照，不会自动覆盖本地数据。</div>
+                  <div className="setting-sync-desc">定时上传加密备份，不自动恢复本地数据。</div>
                 </div>
                 <Switch checked={webdavAutoSync} onChange={this.handleWebdavAutoSyncChange} />
               </div>
@@ -347,13 +347,13 @@ export default class SyncSettings extends React.Component {
                   从云端恢复
                 </Button>
               </div>
-              <div className={'setting-field-help' + (webdavError ? ' setting-field-error' : '')}>
+              {(webdavError || webdavMessage || webdavLastSyncAt) && <div className={'setting-field-help' + (webdavError ? ' setting-field-error' : '')}>
                 {webdavError ||
                   webdavMessage ||
                   (webdavLastSyncAt
                     ? '上次同步：' + webdavLastSyncAt
-                    : '目录地址会自动使用 utools-password-manager-backup.json 作为备份文件。')}
-              </div>
+                    : '')}
+              </div>}
               <div className="setting-history">
                 <div className="setting-history-head">
                   <span>云端历史版本</span>
@@ -401,7 +401,7 @@ export default class SyncSettings extends React.Component {
                       ))}
                     {!historyLoading && historyLoadedAt && (
                       <div className="setting-history-foot">
-                        读取时间：{historyLoadedAt}，仅列出目录中的历史备份文件。
+                        读取时间：{historyLoadedAt}
                       </div>
                     )}
                   </div>
@@ -426,7 +426,7 @@ export default class SyncSettings extends React.Component {
                 </div>
               </div>
               <div className="setting-edge-description">
-                扩展只通过本机加密桥接访问当前密码库。配对信息等同于本机访问凭证，请勿发送给他人。
+                配对信息可访问本机密码库，请勿转发。
               </div>
               {edgePairingCode && (
                 <div className="setting-field setting-edge-code-field">
@@ -465,7 +465,7 @@ export default class SyncSettings extends React.Component {
           onOk={this.handleWebdavRestore}
         >
           <div className="setting-restore-preview">
-            <div>云恢复会用 WebDAV 备份文件覆盖当前本地数据，当前本地数据将被替换。</div>
+            <div>恢复将覆盖本地数据，请先备份未上传的修改。</div>
             {restoreFileUrl && (
               <div className="setting-restore-source">来源文件：{restoreFileUrl.split('/').filter(Boolean).pop()}</div>
             )}

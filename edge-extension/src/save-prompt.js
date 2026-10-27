@@ -25,9 +25,9 @@ export const createSavePrompt = request => {
     const shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all:initial; color-scheme:light; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; --surface:#ffffff; --surface-soft:#f1f5f9; --text:#0f172a; --muted:#64748b; --line:#dbe3ed; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#2563eb; --shadow:0 8px 32px #0f172a30; color:var(--text); }
-      :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Noto Serif SC","SimSun","STSong",serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-hover:#832b26; --focus:#9e3a34; --shadow:0 8px 32px #38261f24; }
-      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1890ff; --primary-hover:#096dd9; --focus:#1890ff; --shadow:0 4px 16px #0002; }
+      :host { all:initial; color-scheme:light; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; --surface:#ffffff; --surface-soft:#f1f5f9; --text:#0f172a; --muted:#475569; --line:#dbe3ed; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#2563eb; --shadow:0 8px 32px #0f172a30; color:var(--text); }
+      :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-hover:#832b26; --focus:#9e3a34; --shadow:0 8px 32px #38261f24; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1677ff; --primary-hover:#0958d9; --focus:#1677ff; --shadow:0 4px 16px #0002; }
       * { box-sizing:border-box; }
       section { font:inherit; color:var(--text); color-scheme:inherit; padding:18px; border-radius:12px; background:var(--surface); box-shadow:var(--shadow); max-height:calc(100dvh - 32px); overflow:auto; }
       h2 { margin:0 0 12px; font-size:17px; line-height:1.5; font-weight:650; }
@@ -116,6 +116,9 @@ export const createSavePrompt = request => {
     }
     dismiss.addEventListener('click', event => act(event, 'DISMISS_CAPTURE_PROMPT'))
     save.addEventListener('click', event => act(event, 'SAVE_CAPTURE_PROMPT'))
+    shadow.addEventListener('keydown', event => {
+      if (event.key === 'Escape') act(event, 'DISMISS_CAPTURE_PROMPT')
+    })
     actions.append(dismiss, save)
     card.append(status, actions)
     shadow.append(style, card)

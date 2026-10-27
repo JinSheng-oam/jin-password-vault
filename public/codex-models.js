@@ -1,16 +1,14 @@
 const { spawn } = require('child_process')
-const path = require('path')
+const { spawnCli, launchError } = require('./preload/cli-runtime')
 
 function spawnCodex (args, options = {}, spawnProcess = spawn) {
-  if (process.platform !== 'win32') return spawnProcess('codex', args, { ...options, shell: false })
-  const shell = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
-  const command = '& codex ' + args.map(arg => "'" + String(arg).replace(/'/g, "''") + "'").join(' ') + '; exit $LASTEXITCODE'
-  return spawnProcess(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { ...options, shell: false, windowsHide: true })
+  return spawnCli('codex', args, options, spawnProcess)
 }
 
 function listCodexModels ({ start = spawnCodex, timeoutMs = 20000 } = {}) {
   return new Promise((resolve, reject) => {
-    const proc = start(['app-server'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let proc
+    try { proc = start(['app-server'], { stdio: ['pipe', 'pipe', 'pipe'] }) } catch (error) { reject(launchError('codex', error)); return }
     let done = false
     let buffer = ''
     let received = 0
@@ -38,7 +36,7 @@ function listCodexModels ({ start = spawnCodex, timeoutMs = 20000 } = {}) {
     }
     proc.stdin.on('error', () => finish(new Error('Codex CLI 模型读取通道已关闭')))
     proc.stderr.on('data', () => {})
-    proc.on('error', () => finish(new Error('启动 Codex CLI 失败，请确认已安装 codex 和 PowerShell 7，并加入 PATH')))
+    proc.on('error', error => finish(launchError('codex', error)))
     proc.on('close', () => { if (!done) finish(new Error('Codex CLI 未返回模型列表，请检查 CLI 版本和登录状态')) })
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', chunk => {

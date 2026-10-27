@@ -1,7 +1,7 @@
 import React from 'react'
 import { useMemo, useState } from 'react'
 import { Modal, Select, message } from 'antd'
-import { extractTags, getPureRemark, combineRemarkAndTags } from '../vault/tags'
+import { extractTags, getPureRemark } from '../vault/tags'
 import { desk } from './desktop'
 
 export function BatchTagModal({ open, onClose, selectedIds = new Set(), accounts = [], allVaultTags = [], onRefresh }) {
@@ -17,7 +17,7 @@ export function BatchTagModal({ open, onClose, selectedIds = new Set(), accounts
   const existingTagsOnSelected = useMemo(() => {
     const set = new Set()
     selectedAccounts.forEach((a) => {
-      extractTags(a.remark).forEach((t) => set.add(t))
+      extractTags(a).forEach((t) => set.add(t))
     })
     return Array.from(set).map((t) => ({ value: t, label: `#${t}` }))
   }, [selectedAccounts])
@@ -38,7 +38,7 @@ export function BatchTagModal({ open, onClose, selectedIds = new Set(), accounts
     setBusy(true)
     try {
       for (const acc of selectedAccounts) {
-        let curTags = extractTags(acc.remark)
+        let curTags = extractTags(acc)
         if (tagsToAdd.length) {
           curTags = Array.from(new Set([...curTags, ...tagsToAdd.map((t) => t.replace(/^#/, ''))]))
         }
@@ -46,9 +46,9 @@ export function BatchTagModal({ open, onClose, selectedIds = new Set(), accounts
           const removeSet = new Set(tagsToRemove.map((t) => t.replace(/^#/, '')))
           curTags = curTags.filter((t) => !removeSet.has(t))
         }
-        const pure = getPureRemark(acc.remark)
-        const newRemark = combineRemarkAndTags(pure, curTags)
-        await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark })
+        const pure = getPureRemark(acc)
+        const newRemark = pure
+        await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark, tags: curTags })
       }
       message.success(`已为选中的 ${selectedAccounts.length} 个账号批量更新标签`)
       if (onRefresh) await onRefresh()

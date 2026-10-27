@@ -14,6 +14,15 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
 
+  @media (max-width: 1020px) {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    box-shadow: -8px 0 24px rgba(41, 39, 32, 0.14);
+  }
+
   &::-webkit-scrollbar {
     width: 6px;
   }
@@ -134,7 +143,7 @@
     }
     &.plain-password {
       color: @vermilion;
-      font-family: -apple-system, "Segoe UI", monospace;
+      font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
       font-weight: 600;
     }
   }
@@ -211,7 +220,7 @@
   }
 
   .empty-tags-hint {
-    color: #a49a88;
+    color: #6e6658;
     font-size: 12px;
     font-style: italic;
   }

@@ -21,6 +21,7 @@ export function GroupEditor({
   report: Report;
 }) {
   const [draft, setDraft] = useState(doc);
+  const [saving, setSaving] = useState(false);
   const original = docs.find(d => d._id === doc._id);
   return (
     <ModalScreen
@@ -43,17 +44,24 @@ export function GroupEditor({
         />
       </View>
       <Button
-        title="保存分组"
+        title={saving ? '正在保存…' : '保存分组'}
+        disabled={saving}
         onPress={() =>
           report(async () => {
-            await vault.saveGroup(draft, original);
-            close();
+            setSaving(true);
+            try {
+              await vault.saveGroup(draft, original);
+              close();
+            } finally {
+              setSaving(false);
+            }
           })
         }
       />
       {original ? (
         <Button
           danger
+          disabled={saving}
           title="删除空分组"
           onPress={() =>
             Alert.alert('删除分组？', '分组必须没有账号和子分组。', [

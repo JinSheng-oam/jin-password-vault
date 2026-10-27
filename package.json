@@ -1,6 +1,6 @@
 {
   "name": "utools-password-manager",
-  "version": "2.0.1",
+  "version": "2.0.3",
   "main": "windows-build/main.cjs",
   "private": true,
   "description": "本地优先的 uTools 密码管理器，支持 AI 智能导入、自动填充与 WebDAV 云备份",
@@ -10,7 +10,7 @@
     "url": "https://github.com/JinSheng-oam/utools-password-manager.git"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "webpack -w",
@@ -23,7 +23,7 @@
     "validate:edge": "node scripts/validate-edge-build.js",
     "check:edge": "npm run lint && npm run test:edge && npm run build:edge && npm run validate:edge && npm run test:edge:e2e",
     "package:edge": "npm run build:edge && node scripts/package-edge.js",
-    "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/mobile-sync.test.js",
+    "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/cli-compatibility.test.js scripts/mobile-sync.test.js",
     "lint": "eslint src edge-extension/src windows public/preload.js public/preload public/edge-bridge.js public/codex-models.js public/mobile-sync*.js public/mobile-pairing.js scripts webpack.config.js webpack.edge.config.js webpack.windows.config.js",
     "validate:plugin": "node scripts/validate-build.js",
     "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",

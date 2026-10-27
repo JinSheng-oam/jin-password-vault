@@ -19,6 +19,12 @@ const CREDENTIAL_FILE = 'webdav-credentials.dat'
 const AI_SETTINGS_FILE = 'ai-settings.dat'
 
 const ALLOWED_RPC = new Set([
+  'trash.list', 'trash.restore', 'trash.purge', 'trash.importLegacy',
+  'accounts.totp', 'accounts.history', 'tools.health',
+  'backup.preview', 'session.clearLocal',
+  'imports.begin', 'imports.commitDraft',
+  'sync.pairing',
+  'maintenance.changePassword',
   'session.status',
   'groups.list',
   'groups.create',
@@ -124,7 +130,8 @@ const {
   setAiVaultSession,
   refreshAiDocuments,
   commitAiDocuments,
-  desktopAiVault
+  desktopAiVault,
+  prepareRekeyHistory
 } = createAiSession({ getVault: () => vault, storage, dataPath, AI_SETTINGS_FILE, emit })
 
 const assertTrustedSender = (event) => {
@@ -239,26 +246,8 @@ handle('desktop:lock', async () => {
   return safeSnapshot()
 })
 
-handle('desktop:reset-vault', async () => {
-  clearAiVaultSession()
-  const file = dataPath(VAULT_FILE)
-  if (fs.existsSync(file)) {
-    const backupName = `${file}.bak-${Date.now()}`
-    try {
-      fs.renameSync(file, backupName)
-    } catch (_) {
-      fs.unlinkSync(file)
-    }
-  }
-  try {
-    fs.unlinkSync(dataPath('session.json'))
-  } catch (_) {}
-  try {
-    fs.unlinkSync(dataPath(CREDENTIAL_FILE))
-  } catch (_) {}
-  vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession)
-  applyAutoLockPolicy()
-  return safeSnapshot()
+handle('desktop:reset-vault', () => {
+  throw new Error('请解锁后在设置中校验最新加密备份，再删除本机库')
 })
 
 handle('desktop:rpc', async (_, method, params = {}) => {
@@ -266,6 +255,7 @@ handle('desktop:rpc', async (_, method, params = {}) => {
   const result = await vault.call(method, params)
   if (
     [
+      'trash.restore', 'session.clearLocal',
       'accounts.create',
       'accounts.update',
       'accounts.delete',
@@ -282,6 +272,7 @@ handle('desktop:rpc', async (_, method, params = {}) => {
 })
 
 handle('desktop:ai-settings', () => publicAiSettings(readAiSettings()))
+handle('desktop:cli-diagnostics', (_, params) => require('../public/preload/cli-diagnostics').diagnoseCli(params))
 
 handle('desktop:ai-save-settings', (_, settings) => saveAiSettings(settings || {}))
 
@@ -293,6 +284,17 @@ handle('desktop:ai-list-models', async (_, params = {}) => {
     apiKey: String(params.apiKey || saved.apiKey || ''),
     refresh: params.refresh === true
   })
+})
+
+handle('desktop:ai-import', async (_, input = {}) => {
+  const before = await vault.call('ai.snapshot')
+  const settings = readAiSettings()
+  if (!publicAiSettings(settings).configured) throw new Error('请先配置 AI 服务或本地 CLI')
+  const { analyzeDesktopImport } = require('./main/import-ai')
+  const result = await analyzeDesktopImport(settings, input)
+  const after = await vault.call('ai.snapshot')
+  if (after.revision !== before.revision) throw new Error('分析期间密码库已变化，请重新分析')
+  return result
 })
 
 handle('desktop:ai-context', async (_, params = {}) => {
@@ -515,7 +517,7 @@ handle('desktop:set-auto-lock', (_, policy = {}) => {
   if (!['lock', 'logout'].includes(nextAction)) throw new Error('超时操作无效')
   preferences.autoLockMode = nextMode
   preferences.autoLockMinutes = nextMinutes
-  preferences.autoLockAction = nextAction
+  preferences.autoLockAction = 'lock'
   applyAutoLockPolicy()
   writeJsonAtomic(dataPath(PREFS_FILE), preferences)
   return {
@@ -536,7 +538,7 @@ handle('desktop:save-preferences', (_, patch = {}) => {
     if (!['lock', 'logout'].includes(nextAction)) throw new Error('超时操作无效')
     preferences.autoLockMode = nextMode
     preferences.autoLockMinutes = nextMinutes
-    preferences.autoLockAction = nextAction
+    preferences.autoLockAction = 'lock'
     applyAutoLockPolicy()
   }
   if (typeof patch.startAtLogin === 'boolean') {
@@ -612,8 +614,12 @@ handle('desktop:window-close', () => {
 })
 
 app.whenReady().then(() => {
-  preferences = { ...preferences, ...readJson(dataPath(PREFS_FILE), {}) }
-  vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession)
+  const savedPreferences = readJson(dataPath(PREFS_FILE), {})
+  preferences = { ...preferences, ...savedPreferences, autoLockAction: 'lock' }
+  if (savedPreferences.autoLockAction === 'logout') {
+    try { writeJsonAtomic(dataPath(PREFS_FILE), preferences) } catch (_) { /* Runtime policy still locks if the preference file is read-only. */ }
+  }
+  vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession, undefined, { prepareRekeyHistory })
   applyAutoLockPolicy()
   createTray()
   try {

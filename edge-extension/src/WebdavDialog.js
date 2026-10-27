@@ -1,3 +1,4 @@
+import { ClientBackupActions } from '../../src/ClientBackupActions'
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Checkbox, Input, Modal, Radio } from 'antd'
 import { SyncOutlined } from '@ant-design/icons'
@@ -65,7 +66,6 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
   </>
   return <Modal open centered className='webdav-modal' title='WebDAV 独立同步' footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={480}>
     <div className='webdav-dialog'>
-      <p>扩展可独立管理密码库，通过 WebDAV 与电脑和手机同步。解锁后自动同步账号变更，锁定时暂停同步。</p>
       {error && <Alert type='error' showIcon message={error} />}
       {notice && <Alert type='success' showIcon message={notice} />}
       {!exists ? <>
@@ -74,7 +74,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         <label className='modal-field-label' htmlFor='dav-master'>密码库主密码</label>
         <Input.Password id='dav-master' value={masterPassword} onChange={event => setMasterPassword(event.target.value)} autoComplete={create ? 'new-password' : 'current-password'} />
         {create && <><label className='modal-field-label' htmlFor='dav-confirm'>再次输入主密码</label><Input.Password id='dav-confirm' value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete='new-password' /></>}
-        <p className='webdav-help'>{create ? '仅在空目录创建新库；已有云端密码库不会被覆盖。' : '使用电脑或手机双向同步的目录和同一主密码，不能使用旧版备份 JSON。'}</p>
+        <p className='webdav-help'>{create ? '请使用空目录创建新库。' : '使用双向同步目录和同一主密码，不支持旧版备份 JSON。'}</p>
         <Button type='primary' loading={busy} block onClick={connect} disabled={!url.trim() || !masterPassword}>{create ? '创建并启用独立同步' : '连接并启用独立同步'}</Button>
       </> : !unlocked ? <>
         <Alert type='info' showIcon message={independent ? '请先关闭此窗口并解锁独立密码库，再管理同步。' : '本机已有独立密码库，可切换后解锁，无需 uTools。'} />
@@ -93,6 +93,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
           <Button disabled={busy || status.busy} onClick={() => { setEditing(!editing); setUrl(status.url) }}>配置连接</Button>
           <Button disabled={busy || status.busy || !status.enabled} onClick={() => Modal.confirm({ title: '暂停 WebDAV 同步？', content: '本地加密密码库保留，可继续离线管理。', okText: '暂停同步', cancelText: '取消', onOk: () => run(async () => setStatus(await callVault('sync.disconnect'))) })}>暂停同步</Button>
         </div>
+        <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
         {editing && <section>{connectionFields}<Button type='primary' loading={busy} disabled={!url.trim()} onClick={configure}>验证并保存连接</Button></section>}
         {conflicts.map(conflict => <section className='webdav-conflict' key={conflict.id}><strong>{conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}</strong>{conflict.versions.map((version, index) => <div key={index}><span>{version.deleted ? '删除此记录' : version.title || version.name || '未命名账号'}</span><span>{version.username || ''}</span><span>{version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : '无修改时间'}</span><Button disabled={busy} onClick={() => resolve(conflict, index)}>保留版本 {index + 1}</Button></div>)}</section>)}
       </>}

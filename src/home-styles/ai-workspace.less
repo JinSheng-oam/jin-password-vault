@@ -200,7 +200,7 @@
     border-color: #e2e8f0;
     flex-shrink: 0;
     overflow: hidden;
-    transition: all 0.2s ease;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
     .ant-collapse-item {
       border-bottom: none !important;
     }
@@ -267,7 +267,7 @@
     font-size: 11.5px;
     cursor: pointer;
     user-select: none;
-    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     flex-shrink: 0;
 
     &:hover {
@@ -331,7 +331,7 @@
       font-size: 12.5px;
       font-weight: 500;
       color: #64748b;
-      transition: all 0.2s ease;
+      transition: color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
     }
     .ant-segmented-item-selected {
       background: #ffffff;
@@ -430,7 +430,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     &:hover {
       border-color: #2563eb;
       color: #2563eb;
@@ -479,7 +479,7 @@
     li > ul, li > ol { margin-bottom: 0; }
     blockquote {
       padding: 4px 10px;
-      border-inline-start: 3px solid var(--md-border);
+      border-inline-start: 1px solid var(--md-border);
       background: var(--md-surface);
       > :last-child { margin-bottom: 0; }
     }
@@ -541,7 +541,7 @@
     border-radius: 10px;
     background: #ffffff;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    transition: all 0.2s ease;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
     flex-shrink: 0;
 
     &:focus-within {

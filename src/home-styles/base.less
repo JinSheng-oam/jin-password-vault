@@ -36,6 +36,12 @@
     }
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-loading .home-loading-spinner > div {
+    animation: none !important;
+  }
+}
 .home {
   display: flex;
   flex-direction: column;

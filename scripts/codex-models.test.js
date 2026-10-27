@@ -4,7 +4,9 @@ const { EventEmitter } = require('node:events')
 const { PassThrough, Writable } = require('node:stream')
 const vm = require('node:vm')
 const fs = require('node:fs')
-const { listCodexModels, spawnCodex } = require('../public/codex-models')
+const { createRequire } = require('node:module')
+const { listCodexModels } = require('../public/codex-models')
+const { spawnCli } = require('../public/preload/cli-runtime')
 const { runCodexCli } = require('../windows/ai-runtime')
 
 function fakeCli (handle) {
@@ -71,7 +73,7 @@ test('Codex model results settle with browser-style numeric timers', async t => 
   const module = { exports: {} }
   let serial = 0
   vm.runInNewContext(fs.readFileSync(require.resolve('../public/codex-models'), 'utf8'), {
-    require, module, process, Buffer,
+    require: createRequire(require.resolve('../public/codex-models')), module, process, Buffer,
     setTimeout: (callback, ms) => { const id = ++serial; timers.set(id, setTimeout(callback, ms)); return id },
     clearTimeout: id => { clearTimeout(timers.get(id)); timers.delete(id) }
   })
@@ -91,9 +93,9 @@ test('Codex AI uses an ephemeral read-only temp workspace and returns structured
   let workingDirectory = ''
   const start = (commandArgs, options) => {
     args = commandArgs
-    workingDirectory = commandArgs[commandArgs.indexOf('--cd') + 1]
+    workingDirectory = options.cwd
     assert.equal(options.cwd, workingDirectory)
-    assert.deepEqual(options.stdio, ['pipe', 'ignore', 'ignore'])
+    assert.deepEqual(options.stdio, ['pipe', 'pipe', 'pipe'])
     const proc = new EventEmitter()
     proc.stdin = new Writable({ write (chunk, encoding, callback) { prompt += chunk.toString(); callback() } })
     proc.stdin.on('finish', () => {
@@ -109,7 +111,8 @@ test('Codex AI uses an ephemeral read-only temp workspace and returns structured
     instructions: 'return structured data',
     schema: { type: 'object' },
     messages: [{ role: 'user', content: 'organize metadata' }],
-    start
+    start,
+    helpText: '--sandbox --cd --ephemeral --output-schema --output-last-message --skip-git-repo-check --model'
   })
   assert.equal(result, '{"ok":true}')
   assert.ok(args.includes('--sandbox') && args[args.indexOf('--sandbox') + 1] === 'read-only')
@@ -121,13 +124,57 @@ test('Codex AI uses an ephemeral read-only temp workspace and returns structured
   assert.equal(fs.existsSync(workingDirectory), false)
 })
 
-test('Windows Codex launcher uses PowerShell 7 and safely quotes arguments', { skip: process.platform !== 'win32' }, () => {
+test('custom CLI scripts use PowerShell 7 and safely quote arguments', () => {
   let call
   const model = "fixture'; Write-Output unexpected; '"
-  spawnCodex(['exec', '-m', model], {}, (...args) => { call = args })
+  spawnCli('codex', ['exec', '-m', model], {}, (...args) => { call = args }, () => ({ kind: 'powershell', command: 'C:\\Custom CLI\\codex.ps1', shell: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' }))
   assert.match(call[0], /PowerShell[\\/]7[\\/]pwsh\.exe$/)
   assert.equal(call[2].shell, false)
   assert.equal(call[2].windowsHide, true)
   const script = Buffer.from(call[1].at(-1), 'base64').toString('utf16le')
-  assert.equal(script, "& codex 'exec' '-m' 'fixture''; Write-Output unexpected; '''; exit $LASTEXITCODE")
+  assert.equal(script, "$ErrorActionPreference='Stop'; & 'C:\\Custom CLI\\codex.ps1' 'exec' '-m' 'fixture''; Write-Output unexpected; '''; exit $LASTEXITCODE")
+})
+
+test('Windows routes both CLI providers without API keys and isolates their model caches', async () => {
+  const filename = require.resolve('../windows/ai-runtime')
+  const originalRequire = createRequire(filename)
+  const calls = []; const counts = { codex: 0, agy: 0 }
+  const fixture = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module: fixture, Buffer, require: name => {
+    if (name === '../public/codex-models') return { spawnCodex: () => {}, listCodexModels: async () => { counts.codex++; return { ok: true, models: ['fixture-codex'], defaultModel: 'fixture-codex' } } }
+    if (name === '../public/preload/local-cli') return { checkLocalCli: async () => { counts.agy++; return { ok: true, models: ['fixture-agy'] } } }
+    if (name === '../public/preload/cli-ai') return { runStructuredCli: async type => { calls.push(type); return '{"ok":true}' } }
+    return originalRequire(name)
+  } })
+  for (const apiMode of ['cli_codex', 'cli_agy']) {
+    assert.equal(await fixture.exports.requestAi({ apiMode, model: 'fixture-model', messages: [{ role: 'user', content: 'fictional input' }] }), '{"ok":true}')
+    const result = await fixture.exports.listAiModels({ apiMode })
+    assert.equal(result.models[0], apiMode === 'cli_agy' ? 'fixture-agy' : 'fixture-codex')
+    await fixture.exports.listAiModels({ apiMode })
+  }
+  assert.deepEqual(calls, ['codex', 'agy'])
+  assert.deepEqual(counts, { codex: 1, agy: 1 })
+  await fixture.exports.listAiModels({ apiMode: 'cli_agy', refresh: true })
+  assert.deepEqual(counts, { codex: 1, agy: 2 })
+})
+
+test('Windows saves agy and Codex settings without requiring an API key or restoring a cleared model', () => {
+  const filename = require.resolve('../windows/main/ai-session')
+  const originalRequire = createRequire(filename)
+  const fixture = { exports: {} }
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module: fixture, Buffer, require: name => {
+    if (name === 'electron') return { safeStorage: {} }
+    if (name === './files') return { secureAvailable: () => false }
+    if (name === '../../public/ai-vault') return { createAiVault: () => ({}) }
+    return originalRequire(name)
+  } })
+  const session = fixture.exports.createAiSession({ getVault: () => null, storage: {}, dataPath: name => name, AI_SETTINGS_FILE: 'fixture.dat', emit: () => {} })
+  for (const apiMode of ['cli_agy', 'cli_codex']) {
+    const result = session.saveAiSettings({ apiMode, model: 'fixture-model' })
+    assert.equal(result.apiMode, apiMode)
+    assert.equal(result.configured, true)
+    assert.equal(result.keyConfigured, false)
+    assert.equal(session.readAiSettings().apiMode, apiMode)
+  }
+  assert.throws(() => session.saveAiSettings({ apiMode: 'cli_agy', model: '' }), /CLI 模型/)
 })

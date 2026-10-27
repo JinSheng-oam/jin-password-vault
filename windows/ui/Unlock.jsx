@@ -32,7 +32,6 @@ export function Unlock({ refresh, themeStyle }) {
           <LockOutlined />
         </div>
         <h1>密码库已锁定</h1>
-        <p className="gate-lead">输入主密码，在本机解锁加密数据。</p>
         <label className="field-label">主密码</label>
         <Input.Password
           size="large"

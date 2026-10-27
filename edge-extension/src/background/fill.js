@@ -1,3 +1,4 @@
+import { isLoginEntry } from '../../../public/entry-policy'
 import { rankAccountForUrl, sortAccountsForUrl } from '../matching'
 import { isExcludedSite } from '../preferences'
 import { assertCurrentFillTab, findTargetFrame, currentContentTab } from './tabs'
@@ -7,6 +8,7 @@ import { withSessionMutation, captureIsFresh, getSessionMaps } from './state'
 export const fillAccount = async (payload, forcedTarget = null) => {
   const tab = await assertCurrentFillTab(payload)
   const account = await callBridge('accounts.get', { id: payload.accountId, includePassword: false })
+  if (!isLoginEntry(account)) throw new Error('仅登录账号可用于登录填充')
   await assertCurrentFillTab(payload)
   const matchRank = rankAccountForUrl(account, tab.url)
   const target = forcedTarget || (await findTargetFrame(tab))
@@ -40,6 +42,7 @@ export const fillAccount = async (payload, forcedTarget = null) => {
   })
   let response = null
   try {
+    if (!isLoginEntry(credential)) throw new Error('仅登录账号可用于登录填充')
     if (credential.rev !== account.rev) throw new Error('账号已更新，请重新核对后填充')
     await assertCurrentFillTab(payload)
     response = await chrome.tabs.sendMessage(
@@ -88,6 +91,7 @@ export const fillContentAccount = async (sender, payload, automatic = false, kno
   })
   let response = null
   try {
+    if (!isLoginEntry(credential)) throw new Error('仅登录账号可用于登录填充')
     if (credential.rev !== account.rev) throw new Error('账号已更新，请重新核对后填充')
     await currentContentTab(sender, payload.pageUrl, automatic)
     response = await chrome.tabs.sendMessage(

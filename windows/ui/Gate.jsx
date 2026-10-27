@@ -99,8 +99,7 @@ export function Gate({ refresh, themeStyle }) {
         <div className="gate-mark">
           <KeyOutlined />
         </div>
-        <h1>你的密码库，从这里开始</h1>
-        <p className="gate-lead">数据只保存在这台电脑，或由你选择的 WebDAV 同步。</p>
+        <h1>创建或连接密码库</h1>
         <Radio.Group
           className="gate-mode"
           value={mode}
@@ -240,7 +239,7 @@ export function Gate({ refresh, themeStyle }) {
               开始同步并初始化
             </Button>
             <div className="gate-note">
-              <SafetyCertificateOutlined /> 源备份文件不会被修改，数据直接在本机转换为全新独立加密存储。
+              <SafetyCertificateOutlined /> 导入不会修改源备份文件。
             </div>
           </>
         )}

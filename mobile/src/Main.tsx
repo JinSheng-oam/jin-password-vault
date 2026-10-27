@@ -35,6 +35,10 @@ export function Main() {
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [backupFileText, setBackupFileText] = useState('');
+  useEffect(() => {
+    if (view.unlocked && backupFileText) setRestoreOpen(true);
+  }, [view.unlocked, backupFileText]);
   const [hasLocal, setHasLocal] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [setup, setSetup] = useState(false);
@@ -187,8 +191,30 @@ export function Main() {
   }, [view.revision, view.unlocked]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!view.unlocked) {
+        if (pairingCode) {
+          setPairingCode('');
+          setPassword('');
+          return true;
+        }
+        if (setup && hasLocal) {
+          vault.cancelConnection().catch(() => {});
+          setSetup(false);
+          setConnecting(false);
+          return true;
+        }
+        return false;
+      }
       if (tab !== 'vault') {
         setTab('vault');
+        return true;
+      }
+      if (query) {
+        setQuery('');
+        return true;
+      }
+      if (favorites) {
+        setFavorites(false);
         return true;
       }
       if (selectedGroup) {
@@ -198,15 +224,44 @@ export function Main() {
       return false;
     });
     return () => back.remove();
-  }, [tab, selectedGroup]);
+  }, [
+    view.unlocked,
+    pairingCode,
+    setup,
+    hasLocal,
+    tab,
+    query,
+    favorites,
+    selectedGroup,
+  ]);
+  const groupMeta = useMemo(() => {
+    const map = new Map<string, { path: string; count: number }>();
+    const counts = new Map<string, number>();
+    for (const doc of view.docs) {
+      if (doc._id.startsWith('account/') && doc.groupId) {
+        counts.set(doc.groupId, (counts.get(doc.groupId) || 0) + 1);
+      }
+    }
+    for (const doc of view.docs) {
+      if (doc._id.startsWith('group/')) {
+        map.set(doc._id, {
+          path: pathOf(doc, view.docs),
+          count: counts.get(doc._id) || 0,
+        });
+      }
+    }
+    return map;
+  }, [view.docs]);
   const groups = useMemo(
     () =>
       view.docs
         .filter(d => d._id.startsWith('group/'))
         .sort((a, b) =>
-          pathOf(a, view.docs).localeCompare(pathOf(b, view.docs)),
+          (groupMeta.get(a._id)?.path || '').localeCompare(
+            groupMeta.get(b._id)?.path || '',
+          ),
         ),
-    [view.docs],
+    [view.docs, groupMeta],
   );
   const q = query.trim().toLocaleLowerCase();
   const accounts = useMemo(
@@ -221,10 +276,7 @@ export function Main() {
                 doc.title,
                 doc.username,
                 doc.link,
-                pathOf(
-                  groups.find(g => g._id === doc.groupId),
-                  view.docs,
-                ),
+                doc.groupId ? groupMeta.get(doc.groupId)?.path : '',
               ].some(value =>
                 String(value || '')
                   .toLocaleLowerCase()
@@ -236,7 +288,7 @@ export function Main() {
             Number(!!b.favorite) - Number(!!a.favorite) ||
             Number(a.sort || 0) - Number(b.sort || 0),
         ),
-    [summaries, selectedGroup, favorites, q, groups, view.docs],
+    [summaries, selectedGroup, favorites, q, groupMeta],
   );
   const openAccount = async (summary: VaultDoc) => {
     const original = view.docs.find(d => d._id === summary._id);
@@ -329,26 +381,15 @@ export function Main() {
                     color="#FFFFFF"
                   />
                 </View>
-                <View style={s.securityBadge}>
-                  <AppIcon name="shield" size={14} color={C.accent} />
-                  <Text style={s.securityBadgeText}>
-                    {isSetup ? 'WebDAV 同步配对' : 'AES-256-GCM 离线加密'}
-                  </Text>
-                </View>
               </View>
               <Text style={s.h1}>{isSetup ? '连接 WebDAV' : '解锁密码库'}</Text>
-              <Text style={s.subtitle}>
-                {isSetup
-                  ? '连接电脑插件初始化的密码库，支持扫码快速配对'
-                  : '验证开门主密码或生物识别后，即可离线查看与管理'}
-              </Text>
             </View>
             {isSetup ? (
               <>
                 <View style={s.card}>
-                  <SectionHeading title="先在电脑启用手机同步" icon="folder" />
+                  <SectionHeading title="扫码配对" icon="folder" />
                   <Text style={s.body}>
-                    在 uTools 设置页配置 WebDAV 并初始化，再扫描电脑配对码或手动填写同一目录。
+                    扫描 uTools 手机同步页的配对码，或在下方填写已有密码库的 WebDAV 目录。
                   </Text>
                   <Button
                     secondary
@@ -381,9 +422,6 @@ export function Main() {
                 {pairingCode ? (
                   <View style={s.card}>
                     <SectionHeading title="验证加密配对码" icon="shield" />
-                    <Text style={s.body}>
-                      已扫描加密配对码，输入电脑密码库主密码后确认连接地址。
-                    </Text>
                     <Field
                       label="配对主密码"
                       value={password}
@@ -459,6 +497,7 @@ export function Main() {
                     placeholder="https://example.com/dav/vault/"
                     value={config.url}
                     onChange={url => setConfig({ ...config, url })}
+                    keyboardType="url"
                   />
                   <Field
                     label="WebDAV 用户名"
@@ -522,7 +561,6 @@ export function Main() {
               </>
             ) : (
               <View style={s.card}>
-                <SectionHeading title="身份验证" icon="key" />
                 <Field
                   label="密码库主密码"
                   placeholder="请输入开门主密码"
@@ -620,12 +658,13 @@ export function Main() {
                 ? `${groups.length} 个分组`
                 : tab === 'conflicts'
                 ? `${view.conflicts.length} 条冲突待处理`
-                : '本地保存，按需同步'
+                : undefined
             }
             onLock={() => report(() => vault.lock())}
           />
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={'查看同步状态，' + syncText}
             style={[
               s.syncBanner,
               (view.error || view.conflicts.length > 0) && s.syncWarning,
@@ -673,7 +712,7 @@ export function Main() {
             setTab(view.conflicts.length ? 'conflicts' : 'settings')
           }
           onRefresh={() => report(() => vault.sync())}
-          groupLabel={group => pathOf(group, view.docs)}
+          groupLabel={group => groupMeta.get(group._id)?.path || pathOf(group, view.docs)}
           onCopyUsername={account =>
             report(async () => {
               if (account.username) {
@@ -732,18 +771,18 @@ export function Main() {
                     </Text>
                     {item.parentId ? (
                       <Text numberOfLines={2} style={s.muted}>
-                        {pathOf(item, view.docs)}
+                        {groupMeta.get(item._id)?.path || pathOf(item, view.docs)}
                       </Text>
                     ) : null}
                     <Text style={s.groupCaption}>
-                      {view.docs.filter(d => d.groupId === item._id).length}{' '}
-                      个账号
+                      {groupMeta.get(item._id)?.count ?? 0} 个账号
                     </Text>
                   </View>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={'编辑分组 ' + (item.name || '未命名分组')}
+                  hitSlop={5}
                   style={({ pressed }) => [s.iconButton, pressed && s.dim]}
                   onPress={() => setGroupEditor(item)}
                 >
@@ -757,26 +796,26 @@ export function Main() {
           </View>
         </>
       ) : tab === 'conflicts' ? (
-        <ScrollView contentContainerStyle={s.content}>
-          {view.conflicts.length ? (
-            view.conflicts.map(conflict => (
-              <ConflictCard
-                key={conflict.id + core.stable(conflict.entries)}
-                conflict={conflict}
-                report={report}
-              />
-            ))
-          ) : (
+        <FlatList
+          data={view.conflicts}
+          keyExtractor={conflict => conflict.id + core.stable(conflict.entries)}
+          contentContainerStyle={s.content}
+          ListEmptyComponent={
             <View style={s.card}>
               <Text style={s.body}>没有待处理冲突。</Text>
             </View>
+          }
+          renderItem={({ item: conflict }) => (
+            <ConflictCard conflict={conflict} report={report} />
           )}
-          <Button
-            secondary
-            title="返回密码库"
-            onPress={() => setTab('vault')}
-          />
-        </ScrollView>
+          ListFooterComponent={
+            <Button
+              secondary
+              title="返回密码库"
+              onPress={() => setTab('vault')}
+            />
+          }
+        />
       ) : (
         <ScrollView contentContainerStyle={s.content}>
           <View style={s.card}>
@@ -833,7 +872,7 @@ export function Main() {
               onPress={() => report(() => native.openAutofillSettings())}
             />
             <Text style={s.muted}>
-              在系统中选择密码库。填充时需认证、选择账号并确认目标应用；目前支持标准用户名和密码框。
+              在系统中选择本应用作为自动填充服务。
             </Text>
             <Button
               secondary
@@ -846,7 +885,7 @@ export function Main() {
               onPress={() => setHealthOpen(true)}
             />
             <Text style={s.body}>
-              进入后台立即锁定，闲置 5 分钟锁定。密码和密钥不会以明文落盘。
+              进入后台或闲置 5 分钟后锁定。
             </Text>
             <Button
               secondary
@@ -874,23 +913,40 @@ export function Main() {
             </Text>
           </View>
           <View style={s.card}>
-            <SectionHeading title="离线灾备与备份" icon="folder" />
+            <SectionHeading title="加密备份" icon="folder" />
             <Text style={s.body}>
-              本地加密灾备备份。所有导出数据均使用当前主密码加密，绝不包含明文密码。
+              备份使用当前主密码加密。
             </Text>
             <Button
               secondary
-              title="导出离线加密备份"
+              title="保存加密备份文件"
+              onPress={() => report(async () => {
+                const content = await vault.exportEncryptedBackup();
+                const saved = await native.exportBackupFile(content);
+                if (saved) Alert.alert('加密备份已保存');
+              })}
+            />
+            <Button
+              secondary
+              title="复制加密备份（备用）"
               onPress={() =>
                 report(async () => {
                   const backupJson = await vault.exportEncryptedBackup();
                   await native.copy(backupJson);
                   Alert.alert(
                     '离线备份已生成',
-                    '加密备份数据已成功复制到剪贴板。数据由主密码多重加密，剪贴板将在 30 秒后自动清空。',
+                    '加密备份已复制，剪贴板将在 30 秒后清理。',
                   );
                 })
               }
+            />
+            <Button
+              secondary
+              title="选择加密备份文件恢复"
+              onPress={() => report(async () => {
+                const content = await native.importBackupFile();
+                if (content !== null) { setBackupFileText(content); Alert.alert('备份文件已选择', '解锁后可输入备份密码并验证恢复。'); }
+              })}
             />
             <Button
               secondary
@@ -924,7 +980,6 @@ export function Main() {
               }
             />
           </View>
-          <Text style={s.footnote}>个人 Android 配套版</Text>
         </ScrollView>
       )}
       <VaultTabs tab={tab} onChange={setTab} />
@@ -966,7 +1021,8 @@ export function Main() {
       {restoreOpen ? (
         <RestoreBackupModal
           visible={restoreOpen}
-          close={() => setRestoreOpen(false)}
+          initialText={backupFileText}
+          close={() => { setRestoreOpen(false); setBackupFileText(''); }}
           report={report}
         />
       ) : null}

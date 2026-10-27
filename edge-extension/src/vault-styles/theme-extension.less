@@ -11,7 +11,8 @@
   --vault-accent: #0f766e;
   --vault-danger: #dc2626;
   --vault-text: #0f172a;
-  --vault-muted: #64748b;
+  --vault-muted: #475569;
+  --vault-link: #2563eb;
   --vault-border: #e2e8f0;
   --vault-border-strong: #cbd5e1;
   --vault-ring: #2563eb;
@@ -81,6 +82,7 @@
   }
 
   .account-row {
+    width: calc(100% - 8px);
     margin: 0 4px 8px;
     border: 1px solid var(--vault-border) !important;
     border-radius: 10px !important;
@@ -93,7 +95,6 @@
     }
 
     &.is-active {
-      padding-left: 9px;
       border-color: #93c5fd !important;
       background: var(--vault-row-selected) !important;
     }

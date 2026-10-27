@@ -102,18 +102,28 @@ export const runBrowserAction = async (action, context = {}) => {
 
 export let menuTail = Promise.resolve()
 
+// 等待创建真正完成并读取 lastError：既保证下一轮 removeAll 不会与未完成的创建交错，
+// 也避免 service worker 重启时重复 id 产生 “Unchecked runtime.lastError”。
+const createMenu = properties =>
+  new Promise(resolve => {
+    chrome.contextMenus.create(properties, () => {
+      void chrome.runtime.lastError
+      resolve()
+    })
+  })
+
 export const configureContextMenus = () => {
   const task = menuTail.then(async () => {
     await chrome.contextMenus.removeAll()
     if (!(await getPreferences()).contextMenu) return
-    chrome.contextMenus.create({ id: 'utpm-root', title: '密码助手', contexts: ['editable', 'action'] })
+    await createMenu({ id: 'utpm-root', title: '密码助手', contexts: ['editable', 'action'] })
     for (const [id, title] of [
       ['fill-login', '填充登录账号（再次使用切换账号）'],
       ['generate-password', '生成并填入新密码'],
       ['open-vault', '打开密码库'],
       ['lock-vault', '锁定密码库']
     ]) {
-      chrome.contextMenus.create({ id, parentId: 'utpm-root', title, contexts: ['editable', 'action'] })
+      await createMenu({ id, parentId: 'utpm-root', title, contexts: ['editable', 'action'] })
     }
   })
   menuTail = task.catch(() => {})

@@ -2,6 +2,8 @@
 
 核对日期：2026-10-16。参考 Bitwarden `clients/apps/browser`，最近涉及该目录的提交：`d4e43318cbdebb51f444cbc0ff2d39752233ebcd`。本表按用户能力对照，当前实现沿用本项目的 Edge MV3、uTools 桥接和独立 WebDAV 架构。
 
+本表是上述日期的研究快照，不是最新版 Bitwarden 调研或当前发布验收凭证。当前项目的使用与安全约束见 [Edge 指南](EDGE_EXTENSION.md)，源码职责见 [Module 导航](MODULE_LAYOUT.md)。
+
 ## 已核对的官方资料
 
 - [浏览器扩展 README](https://github.com/bitwarden/clients/blob/main/apps/browser/README.md)：确认该目录是浏览器扩展，使用 Web Extension API 和 Angular。

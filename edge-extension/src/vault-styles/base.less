@@ -4,7 +4,7 @@
 
 @ink: #23201a;
 @ink-secondary: #585145;
-@muted: #797163;
+@muted: #625b50;
 @border-rule: #dfd6c4;
 @border-light: #ece4d4;
 @paper: #f4eee2;
@@ -35,7 +35,7 @@
   --vault-ring-glow: @vermilion-glow;
   --vault-disabled-bg: #e3dccc;
   --vault-disabled-border: #d6ccb9;
-  --vault-disabled-text: #a49a88;
+  --vault-disabled-text: #6e6658;
   --vault-shadow: 0 4px 18px rgba(35, 32, 26, 0.08);
   --vault-link: @link;
 }
@@ -92,8 +92,12 @@ button,
 :focus {
   outline: none;
 }
-:focus-visible {
-  outline: none;
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible,
+.ant-btn:focus-visible {
+  outline: 2px solid var(--vault-ring) !important;
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -113,9 +117,9 @@ button,
 
 kbd {
   padding: 2px 6px;
-  color: @muted;
-  background: #eae2d1;
-  border: 1px solid #dcd1be;
+  color: var(--vault-muted);
+  background: var(--vault-surface-soft);
+  border: 1px solid var(--vault-border);
   border-radius: 4px;
   font-family: -apple-system, "Segoe UI", sans-serif;
   font-size: 11px;
@@ -126,22 +130,22 @@ kbd {
   height: 32px;
   min-height: 32px;
   padding-inline: 10px;
-  color: @ink-secondary;
+  color: var(--vault-text);
   background: transparent;
-  border-color: #d6ccb9;
+  border-color: var(--vault-border);
   border-radius: 5px;
   box-shadow: none;
   font-size: 12.5px;
-  transition: all 0.16s ease;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
 
   &:hover {
     color: var(--vault-primary) !important;
     border-color: var(--vault-primary) !important;
-    background: rgba(255, 255, 255, 0.6) !important;
+    background: var(--vault-surface-soft) !important;
   }
 
   &:focus-visible {
-    outline: 2px solid var(--vault-ring-glow) !important;
+    outline: 2px solid var(--vault-ring) !important;
     outline-offset: 1px;
   }
 }
@@ -336,7 +340,7 @@ textarea.ant-input {
   color: #fff;
   background: var(--vault-primary);
   border-radius: 4px;
-  font-family: "Noto Serif SC", "SimSun", "STSong", "Noto Serif CJK SC", serif;
+  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
@@ -358,5 +362,13 @@ textarea.ant-input {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 

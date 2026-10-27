@@ -1,6 +1,10 @@
 'use strict'
 
 const crypto = require('crypto')
+const { entryTags } = require('../entry-tags')
+const { entryType } = require('../entry-policy')
+const { isLoginEntry } = require('../entry-policy')
+const { generateTotpCode } = require('./totp')
 const { EdgeBridgeError } = require('../edge-bridge.js')
 const { ENCRYPTED_ACCOUNT_FIELDS } = require('./constants')
 const { createDocumentId } = require('./document-id')
@@ -61,6 +65,7 @@ function createEdgeRpc({
     const read = (field) => (account[field] ? decryptValue(keyIV, account[field]) : '')
     const result = {
       id: account._id,
+      templateType: entryType(account),
       rev: account._rev,
       groupId: account.groupId,
       sort: Number(account.sort || 0),
@@ -68,7 +73,8 @@ function createEdgeRpc({
       title: read('title'),
       username: read('username'),
       link: read('link'),
-      remark: read('remark')
+      remark: read('remark'),
+      tags: entryTags({ ...account, remark: read('remark') })
     }
     if (account.favorite) result.favorite = true
     const lastUsedAt = Number(account.lastUsedAt || 0)
@@ -87,6 +93,7 @@ function createEdgeRpc({
   }
 
   const encryptEdgeAccountFields = (target, values, keyIV) => {
+    if (!Array.isArray(target.tags)) { target.tags = entryTags({ ...target, remark: target.remark ? decryptValue(keyIV, target.remark) : '' }); target.tagsVersion = 1 }
     ENCRYPTED_ACCOUNT_FIELDS.forEach((field) => {
       if (!Object.prototype.hasOwnProperty.call(values, field)) return
       const maxLength = field === 'remark' ? 20000 : 4096
@@ -218,12 +225,20 @@ function createEdgeRpc({
     if (method === 'accounts.get') {
       return serializeEdgeAccount(getEdgeAccount(params.id), keyIV, params.includePassword !== false)
     }
+    if (method === 'accounts.totp') {
+      const account = getEdgeAccount(params.id)
+      if (!isLoginEntry(account)) throw new EdgeBridgeError('TYPE_INVALID', '仅登录账号支持 TOTP')
+      if (!account.totp) return { configured: false }
+      const result = generateTotpCode({ secret: decryptValue(keyIV, account.totp) })
+      return { configured: true, code: result.code, remaining: result.remainingSeconds }
+    }
     if (method === 'accounts.create') {
       const group = getEdgeGroup(params.groupId)
       const title = edgeString(params.title, '标题', 4096)
       if (!title) throw new EdgeBridgeError('INPUT_INVALID', '请输入账号标题')
       const account = {
         _id: createDocumentId('account'),
+        templateType: 'login',
         groupId: group._id,
         createAt: Date.now(),
         sort: window.utools.db.allDocs('account/').filter((item) => item.groupId === group._id).length

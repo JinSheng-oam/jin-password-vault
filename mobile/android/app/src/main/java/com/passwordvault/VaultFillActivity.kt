@@ -174,7 +174,7 @@ class VaultFillActivity : FragmentActivity() {
         // Unresolved versions must be handled in the main App before filling.
         if (entries.length() == 1) {
           entries.getJSONObject(0).optJSONObject("doc")?.let { doc ->
-            if (doc.optString("password").isNotEmpty()) {
+            if (VaultFillMatching.isLoginType(doc.has("templateType"), doc.optString("templateType")) && doc.optString("password").isNotEmpty()) {
               val title = VaultCrypto.decryptField(doc.optString("title"), derived).ifBlank { "未命名账号" }
               val username = VaultCrypto.decryptField(doc.optString("username"), derived)
               val link = VaultCrypto.decryptField(doc.optString("link"), derived)

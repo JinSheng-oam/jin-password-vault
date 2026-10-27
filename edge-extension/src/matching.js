@@ -1,3 +1,4 @@
+import { isLoginEntry } from '../../public/entry-policy'
 import { getDomain } from 'tldts'
 
 export const parseHttpUrl = (value) => {
@@ -12,6 +13,7 @@ export const parseHttpUrl = (value) => {
 const registrableDomain = (hostname) => getDomain(hostname, { allowPrivateDomains: true }) || hostname
 
 export const rankAccountForUrl = (account, pageUrl) => {
+  if (!isLoginEntry(account)) return 0
   const page = parseHttpUrl(pageUrl)
   const target = parseHttpUrl(account && account.link)
   if (!page || !target) return 0
@@ -24,6 +26,7 @@ export const rankAccountForUrl = (account, pageUrl) => {
 
 export const matchesDetection = (account, pageUrl, mode = 'domain') => {
   const rank = rankAccountForUrl(account, pageUrl)
+  if (!isLoginEntry(account)) return false
   if (mode === 'exact') {
     const page = parseHttpUrl(pageUrl)
     const target = parseHttpUrl(account && account.link)

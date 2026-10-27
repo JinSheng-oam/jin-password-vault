@@ -130,7 +130,7 @@ internal class VaultFillView(
       setTypeface(typeface, Typeface.BOLD)
     })
     headerSubtitle = TextView(activity).apply {
-      text = "步骤 1/2 · 验证身份后填入目标应用"
+      text = "验证身份"
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
       setTextColor(cMuted)
       setPadding(0, dp(2), 0, 0)
@@ -231,7 +231,7 @@ internal class VaultFillView(
       })
     }
     targetCard.addView(TextView(activity).apply {
-      text = "请确认目标应用可信后再选择账号。仅填入用户名和密码，不会自动登录。"
+      text = "请核对目标应用；填充不会自动登录。"
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       setTextColor(cMuted)
       setPadding(0, dp(8), 0, 0)
@@ -261,12 +261,6 @@ internal class VaultFillView(
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       setTextColor(cInk)
       setTypeface(typeface, Typeface.BOLD)
-    })
-    authCard.addView(TextView(activity).apply {
-      text = "本次填充采用独立短时会话，不会在后台保持主应用解锁状态。"
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-      setTextColor(cMuted)
-      setPadding(0, dp(4), 0, dp(12))
     })
 
     passwordInput = EditText(activity).apply {
@@ -390,7 +384,7 @@ internal class VaultFillView(
 
 
   fun showAccounts(rawAccounts: List<VaultFillAccount>, appLabel: String, targetPackage: String, reportedDomain: String) {
-      headerSubtitle.text = "步骤 2/2 · 选择要填入目标应用的账号"
+      headerSubtitle.text = "选择填充账号"
       authCard.visibility = View.GONE
       pickerContainer.removeAllViews()
       pickerContainer.visibility = View.VISIBLE

@@ -67,6 +67,30 @@ test('AI only sees scoped metadata, including usernames but no password fields',
   assert.throws(() => s.api.validate({ contextToken: ctx.contextToken, operations: [op('delete_account', 'account/b')] }), /范围/)
 })
 
+test('AI excludes card, note and explicit unknown types before decrypting metadata or authorizing changes', async () => {
+  const s = setup()
+  for (const templateType of ['card', 'note', 'future', '', null]) {
+    s.db.put({ _id: 'account/type-' + String(templateType), groupId: 'group/a', templateType, username: s.encrypt('fixture-sensitive-number'), remark: s.encrypt('fixture-sensitive-note') })
+  }
+  s.db.put({ _id: 'account/login', groupId: 'group/a', templateType: 'login', title: s.encrypt('explicit login') })
+  const ctx = s.context()
+  assert.deepEqual(ctx.accounts.map(a => a.id).sort(), ['account/a', 'account/b', 'account/login'])
+  await s.api.analyze({ contextToken: ctx.contextToken, messages: [{ role: 'user', content: '整理登录条目' }] })
+  assert.ok(!JSON.stringify(s.sent()).includes('fixture-sensitive'))
+  assert.throws(() => s.api.validate({ contextToken: ctx.contextToken, operations: [op('delete_account', 'account/type-card')] }), /范围/)
+})
+
+test('AI remark updates migrate legacy tags before replacement and undo retains the original representation', () => {
+  const s = setup(); const account = s.db.get('account/a')
+  account.remark = s.encrypt('legacy #工作'); s.db.put(account)
+  const preview = s.preview([op('update_account', 'account/a', { field: 'remark', value: 'new note' })])
+  s.api.apply({ previewToken: preview.previewToken })
+  assert.deepEqual(s.db.get('account/a').tags, ['工作'])
+  assert.equal(s.decrypt(s.db.get('account/a').remark), 'new note')
+  s.api.undoLast()
+  assert.equal(s.decrypt(s.db.get('account/a').remark), 'legacy #工作')
+})
+
 test('partial drafts must migrate both accounts and child groups before deleting a group', () => {
   const s = setup()
   const operations = [op('move_account', 'account/a', { targetId: 'group/b' }), op('move_group', 'group/child', { targetId: 'group/b' }), op('delete_group', 'group/a')]

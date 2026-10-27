@@ -89,7 +89,7 @@ export default class ExportDialog extends React.Component {
         ]}
       >
         <div className='export-dialog-content'>
-          <div className='export-dialog-text'>导出「{data.group.name}」帐号数据</div>
+          <div className='export-dialog-text'>导出「{data.group.name}」明文帐号数据。文件中包含密码，请妥善保管；日常备份请使用设置中的加密备份。</div>
           <Input.Password
             autoFocus
             value={password}

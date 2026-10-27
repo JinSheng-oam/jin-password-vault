@@ -45,7 +45,7 @@ export function GroupDeleteModal({ open, targetGroup, eligibleTargets = [], onCl
           type="warning"
           showIcon
           message="分组内包含账号或子分组"
-          description="为了保障数据安全，系统要求先将当前直属账号迁移到其他分组，该分组下的所有子分组将自动提升为顶级分组。"
+          description="请选择账号迁移分组；子分组将提升为顶级分组。"
         />
         <div>
           <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>

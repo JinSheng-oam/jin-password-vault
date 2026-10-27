@@ -21,10 +21,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -46,5 +46,12 @@ jobs:
         with:
           node-version: 16
 
-      - name: Check preload syntax
-        run: node --check public/preload.js
+      - name: Check preload and runtime module syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem -LiteralPath public -Recurse -Filter '*.js' |
+            Where-Object { $_.FullName -notmatch '[\\/]bcrypt[\\/]' } |
+            ForEach-Object {
+              node --check $_.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }

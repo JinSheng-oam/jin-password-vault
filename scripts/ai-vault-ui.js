@@ -50,6 +50,9 @@ async function main () {
         const operations = [{ type: 'update_account', id: 'account/work', field: 'remark', value: '工作邮箱，用于登录内部服务。'.repeat(8), targetId: '', reason: '根据用途补充说明' }, { type: 'replace_password', id: 'account/work', field: '', value: '', targetId: '', reason: '本机设置新密码' }]
         const rows = [{ index: 0, before: '原说明', after: '新说明' }, { index: 1, before: '密码隐藏', after: '本机设置' }]
         window.services = {
+          getSecureSetting: key => key === 'aiApiKey' ? 'test-key' : '',
+          setSecureSetting: () => true,
+          removeSecureSetting: () => true,
           listOpenAIModels: async () => ['test-model'],
           aiVault: {
             context: () => ({ contextToken: 'context', groups: [], destinations: [{ id: 'group/work', name: '工作' }], accounts: [{ id: 'account/work', title: '工作邮箱', username: 'test@example.com', remark: '原说明', groupId: 'group/work' }] }),
@@ -66,6 +69,23 @@ async function main () {
         }
       })
       await page.addScriptTag({ path: path.join(out, 'ui.js') })
+      if (viewport.width === 800) {
+        const importPolicy = await page.evaluate(() => {
+          const importer = new window.AiImport({ existingAccounts: [{ id: 'account/card', title: 'Card', username: 'fictional-number', templateType: 'card' }] })
+          const decision = importer.buildDraft({ accounts: [{ title: 'Card', username: 'fictional-number' }] }).accountDecisions[0].action
+          importer.state.sourceType = 'browser_password'
+          importer.state.browserCredentials = [{ source_id: 'browser-1', username: ' user ', password: ' secret ', link: 'https://fixture.invalid/' }]
+          const merged = importer.mergeBrowserCredentials({ accounts: [{ source_id: 'browser-1', username: 'AI-modified', password: 'AI-value', link: 'https://wrong.invalid/' }] }).accounts[0]
+          let rejectsUnknown = false
+          try { importer.mergeBrowserCredentials({ accounts: [{ source_id: 'unknown' }] }) } catch (_) { rejectsUnknown = true }
+          return { decision, merged, rejectsUnknown }
+        })
+        assert.equal(importPolicy.decision, 'create')
+        assert.equal(importPolicy.merged.username, ' user ')
+        assert.equal(importPolicy.merged.password, ' secret ')
+        assert.equal(importPolicy.merged.link, 'https://fixture.invalid/')
+        assert.equal(importPolicy.rejectsUnknown, true)
+      }
       await page.evaluate(() => window.mountAiVault())
       await page.getByText('AI 管理密码库').waitFor()
       await page.screenshot({ path: path.join(out, 'default-' + viewport.width + 'x' + viewport.height + '.png') })
@@ -207,6 +227,23 @@ async function main () {
         await page.waitForTimeout(50)
         assert.equal(await page.evaluate(() => window.homeRef.state.selectedGroupId), 'group/target')
         console.log('PASS home reload preserves moved account and restores group by ID')
+        const importedToEmptyGroup = await page.evaluate(() => {
+          const home = window.homeRef
+          const previous = { ensure: home.ensureAiGroupPath, encrypt: window.services.encryptValue, create: window.services.createDocumentId, db: window.services.vaultDb }
+          try {
+            home.ensureAiGroupPath = () => ({ node: { _id: 'group/empty' }, createdCount: 0 })
+            window.services.encryptValue = (key, value) => 'cipher:' + value
+            window.services.createDocumentId = () => 'account/fictional-import'
+            window.services.vaultDb = { put: doc => ({ ok: true, id: doc._id, rev: 'fictional-rev' }) }
+            return home.importAccountFromAi({ title: 'Fixture', username: ' user ', password: ' secret ', group_path: ['空分组'] }, { group2Accounts: { 'group/empty': [] }, decryptAccountDic: {}, createdDocs: [] }).account
+          } finally {
+            home.ensureAiGroupPath = previous.ensure
+            window.services.encryptValue = previous.encrypt; window.services.createDocumentId = previous.create; window.services.vaultDb = previous.db
+          }
+        })
+        assert.equal(importedToEmptyGroup.sort, 0)
+        assert.equal(importedToEmptyGroup.username, 'cipher: user ')
+        assert.equal(importedToEmptyGroup.password, 'cipher: secret ')
         const cliModels = await page.evaluate(async () => {
           const storage = window.localStorage
           storage.setItem('aiImport.apiMode', 'cli_codex')
@@ -269,6 +306,39 @@ async function main () {
         assert.equal(cliModels.retryModel, 'fixture-retry')
         assert.equal(cliModels.staleIgnored, true)
         assert.equal(cliModels.loading, false)
+        const agyCompatibility = await page.evaluate(async () => {
+          const storage = window.localStorage
+          storage.setItem('aiImport.apiMode', 'cli_agy'); storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['API-only-model'], source: 'responses' }))
+          const sync = instance => { instance.setState = (update, callback) => { Object.assign(instance.state, update); if (callback) callback() }; return instance }
+          const settings = sync(new window.AiSettings({}))
+          const isolated = settings.state.aiModels.length === 0
+          window.services.checkLocalCli = async () => ({ ok: true, models: [], warning: '手动填写模型' })
+          await settings.handleFetchModelsOnly()
+          settings.state.aiModel = 'manual-agy-model'
+          const save = window.services.setSecureSetting
+          window.services.setSecureSetting = () => { throw new Error('fictional old host has no secure storage') }
+          settings.handleSaveAiSettings()
+          window.services.setSecureSetting = save
+          const savedWithoutKeyStorage = storage.getItem('aiImport.model') === 'manual-agy-model' && Boolean(settings.state.aiSaveMessage)
+          let release
+          window.services.checkLocalCli = () => new Promise(resolve => { release = resolve })
+          const old = settings.handleFetchModelsOnly()
+          settings.handleAiDraftChange('aiBaseUrl', 'cli://changed')
+          release({ ok: true, models: ['late-agy-model'] }); await old
+          const importer = sync(new window.AiImport({ open: true }))
+          storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['codex-only'], source: 'cli_codex' }))
+          const remove = window.services.removeSecureSetting
+          window.services.removeSecureSetting = () => { throw new Error('fictional storage unavailable') }
+          settings.state.aiTesting = true; settings.handleClearAiApiKey()
+          window.services.removeSecureSetting = remove
+          return { isolated, savedWithoutKeyStorage, manual: settings.state.aiModel, models: settings.state.aiModels, importerIsolated: importer.readCachedModels('cli_agy').models.length === 0, busy: settings.state.aiModelLoading || settings.state.aiTesting }
+        })
+        assert.equal(agyCompatibility.isolated, true)
+        assert.equal(agyCompatibility.savedWithoutKeyStorage, true)
+        assert.equal(agyCompatibility.manual, 'manual-agy-model')
+        assert.deepEqual(agyCompatibility.models, [])
+        assert.equal(agyCompatibility.importerIsolated, true)
+        assert.equal(agyCompatibility.busy, false)
         console.log('PASS CLI settings/import use discovered models, replace legacy cache and never fall back to API')
         await page.evaluate(() => {
           localStorage.setItem('aiImport.apiMode', 'responses')

@@ -97,6 +97,21 @@ test('password manager critical data paths', async (t) => {
   }
   require('../public/preload.js')
   const services = global.window.services
+  await t.test('AI key migration verifies secure storage before retiring plaintext and preserves failed migrations', () => {
+    window.localStorage.setItem('aiImport.apiKey', 'fictional-migration-key')
+    assert.equal(services.getSecureSetting('aiApiKey'), 'fictional-migration-key')
+    assert.equal(window.localStorage.getItem('aiImport.apiKey'), null)
+    assert.equal(window.utools.dbCryptoStorage.getItem('password-manager.ai-api-key'), 'fictional-migration-key')
+    services.removeSecureSetting('aiApiKey')
+    const original = window.utools.dbCryptoStorage.setItem
+    window.utools.dbCryptoStorage.setItem = () => {}
+    window.localStorage.setItem('aiImport.apiKey', 'fictional-failed-migration')
+    assert.throws(() => services.getSecureSetting('aiApiKey'), /校验失败/)
+    assert.equal(window.localStorage.getItem('aiImport.apiKey'), 'fictional-failed-migration')
+    window.utools.dbCryptoStorage.setItem = original
+    assert.equal(services.getSecureSetting('aiApiKey'), 'fictional-failed-migration')
+    services.removeSecureSetting('aiApiKey')
+  })
   t.after(() => {
     services.lockVaultSession()
     assert.equal(path.dirname(historyDir), path.resolve(os.tmpdir()))
@@ -160,6 +175,22 @@ test('password manager critical data paths', async (t) => {
     services.lockVaultSession()
     services.removeSecureSetting('dangerousEnabled')
     services.removeSecureSetting('dangerousKeyIV')
+  })
+
+  await t.test('password-free retirement verifies the master password and keeps the old mode on storage failure', () => {
+    const saved = JSON.stringify(services.verifyPassword('old-passphrase'))
+    services.setSecureSetting('dangerousEnabled', '1'); services.setSecureSetting('dangerousKeyIV', saved)
+    assert.throws(() => services.retirePasswordFree('wrong-passphrase'), /密码错误/)
+    assert.equal(services.getSecureSetting('dangerousKeyIV'), saved)
+    const remove = window.utools.dbCryptoStorage.removeItem
+    window.utools.dbCryptoStorage.removeItem = () => {}
+    assert.throws(() => services.retirePasswordFree('old-passphrase'), /已保留/)
+    assert.equal(services.getSecureSetting('dangerousEnabled'), '1')
+    window.utools.dbCryptoStorage.removeItem = remove
+    assert.equal(services.retirePasswordFree('old-passphrase'), true)
+    assert.equal(services.getSecureSetting('dangerousEnabled'), '')
+    assert.equal(services.getSecureSetting('dangerousKeyIV'), '')
+    services.lockVaultSession()
   })
 
   await t.test('password-free AI conversations survive session polling and keep previews usable', async () => {

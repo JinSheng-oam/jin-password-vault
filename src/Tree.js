@@ -3,7 +3,7 @@ import TreeNode from './TreeNode'
 import TreeRoot from './TreeRoot'
 import TreeDropZone from './TreeDropZone'
 import { Button, Dropdown, Tooltip } from 'antd'
-import { DeleteOutlined, DownloadOutlined, EditOutlined, FolderAddOutlined, RobotOutlined, SortAscendingOutlined, SortDescendingOutlined, UnorderedListOutlined } from '@ant-design/icons'
+import { DeleteOutlined, MoreOutlined, EditOutlined, FolderAddOutlined, RobotOutlined, SortAscendingOutlined, SortDescendingOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { getGroupSortLabel, getGroupSortValue, GROUP_SORT_MODE_LABELS, normalizeGroupSortMode, normalizeSortOrder, readGroupSortPreference, saveGroupSortPreference, sortGroupNodes } from './groupSort'
 import { listGroups } from './vaultSearch'
 
@@ -716,11 +716,7 @@ export default class Tree extends React.Component {
               <Button type='text' aria-label='修改分组' disabled={!isEdit} icon={<EditOutlined />} onClick={this.handleEdit} />
             </div>
           </Tooltip>
-          <Tooltip title='导出分组帐号数据'>
-            <div>
-              <Button type='text' aria-label='导出分组帐号数据' disabled={!isEdit} icon={<DownloadOutlined />} onClick={this.handleExport} />
-            </div>
-          </Tooltip>
+          <Dropdown trigger={['click']} menu={{ items: [{ key: 'plaintext', label: '高级：导出明文 TXT', disabled: !isEdit, onClick: this.handleExport }] }}><Button type='text' aria-label='分组高级操作' icon={<MoreOutlined />} /></Dropdown>
           <Tooltip title='AI 管理'>
             <div>
               <Button type='text' aria-label='AI 管理' icon={<RobotOutlined />} onClick={this.props.onAiImport} />

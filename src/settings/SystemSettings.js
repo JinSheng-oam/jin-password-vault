@@ -98,8 +98,7 @@ export default class SystemSettings extends React.Component {
                 <div className="setting-panel-title">诊断日志</div>
               </div>
               <div className="setting-edge-description">
-                日志只记录操作阶段、数量、耗时和错误摘要，不会保存开门密码、帐号密码或 WebDAV
-                凭据。出现白屏、同步失败或自动填充异常时可以复制日志排查。
+                日志不记录开门密码、账号密码或 WebDAV 凭据。
               </div>
               <div className="setting-edge-actions">
                 <Button onClick={this.handleOpenDiagnostics}>查看诊断日志</Button>

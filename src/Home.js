@@ -1,4 +1,6 @@
 import React from 'react'
+import { isLoginEntry } from '../public/entry-policy'
+import { entryTags } from '../public/entry-tags'
 import './home.less'
 import { HTML5Backend } from 'react-dnd-html5-backend'
 import { DndProvider } from 'react-dnd'
@@ -662,10 +664,10 @@ class Home extends React.Component {
     const { group2Accounts, decryptAccountDic, createdDocs } = context
     const ensured = this.ensureAiGroupPath(accountDraft.group_path, context)
     const targetGroupId = ensured.node._id
-    const nextSort = targetGroupId in group2Accounts ? group2Accounts[targetGroupId][group2Accounts[targetGroupId].length - 1].sort + 1 : 0
+    const nextSort = Math.max(-1, ...(group2Accounts[targetGroupId] || []).map(account => Number(account.sort) || 0)) + 1
     const title = (accountDraft.title || '').trim()
-    const username = (accountDraft.username || '').trim()
-    const password = (accountDraft.password || '').trim()
+    const username = accountDraft.username || ''
+    const password = accountDraft.password || ''
     const link = (accountDraft.link || '').trim()
     const remark = (accountDraft.remark || '').trim()
     const keyIV = this.props.keyIV
@@ -702,11 +704,13 @@ class Home extends React.Component {
     const { decryptAccountDic, updatedDocs } = context
     const doc = window.utools.db.get(accountDraft.targetId)
     if (!doc) throw new Error('要更新的帐号已不存在，请重新分析后再导入')
+    if (!isLoginEntry(doc)) throw new Error('AI 导入只能更新登录账号')
     updatedDocs.push({ id: doc._id, snapshot: { ...doc } })
     const keyIV = this.props.keyIV
+    if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: doc.remark ? window.services.decryptValue(keyIV, doc.remark) : '' }); doc.tagsVersion = 1 }
     const title = (accountDraft.title || '').trim()
-    const username = (accountDraft.username || '').trim()
-    const password = (accountDraft.password || '').trim()
+    const username = accountDraft.username || ''
+    const password = accountDraft.password || ''
     const link = (accountDraft.link || '').trim()
     const remark = (accountDraft.remark || '').trim()
 
@@ -762,7 +766,7 @@ class Home extends React.Component {
   getExistingAccountsForImport = () => {
     const { decryptAccountDic } = this.state
     return Object.keys(decryptAccountDic || {})
-      .filter(id => !decryptAccountDic[id].decryptError)
+      .filter(id => !decryptAccountDic[id].decryptError && isLoginEntry(decryptAccountDic[id].account))
       .map(id => ({
         id,
         title: decryptAccountDic[id].title || '',

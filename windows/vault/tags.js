@@ -1,10 +1,13 @@
-export function extractTags(remark = '') {
-  if (!remark) return []
-  const matches = String(remark).match(/#([\w\u4e00-\u9fa5_-]+)/g) || []
-  return Array.from(new Set(matches.map((m) => m.slice(1))))
+import { entryTags } from '../../public/entry-tags'
+export function extractTags(value = '') {
+  return entryTags(typeof value === 'object' ? value : { remark: value })
 }
 
 export function getPureRemark(remark = '') {
+  if (remark && typeof remark === 'object') {
+    if (Array.isArray(remark.tags) && remark.tagsVersion !== 0) return remark.remark || ''
+    remark = remark.remark
+  }
   if (!remark) return ''
   return String(remark)
     .replace(/(?:^|\s)#[\w\u4e00-\u9fa5_-]+/g, '')

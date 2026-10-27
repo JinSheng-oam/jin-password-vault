@@ -35,13 +35,13 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
       <div className='autofill-settings-body'>
         {[
           ['autoFillOnLoad', '页面加载时自动填充', '仅自动填充唯一同源的 HTTPS 账号，始终由你提交登录。'],
-          ['showInlineMenu', '输入框旁显示账号入口', '直接在网页选择账号，也可用方向键和回车操作。'],
+          ['showInlineMenu', '输入框旁显示账号入口'],
           ['promptToSave', '提交登录后提示保存', '新账号与新密码均需确认后保存。'],
-          ['showMatchCount', '工具栏显示匹配数量', '有待保存登录信息时优先显示提醒。'],
-          ['contextMenu', '显示右键菜单', '在登录输入框右键填充账号或生成新密码。']
+          ['showMatchCount', '工具栏显示匹配数量'],
+          ['contextMenu', '显示右键菜单']
         ].map(([field, label, hint]) => (
           <div className='autofill-setting-row' key={field}>
-            <label htmlFor={'setting-' + field}><strong>{label}</strong><span>{hint}</span></label>
+            <label htmlFor={'setting-' + field}><strong>{label}</strong>{hint && <span>{hint}</span>}</label>
             <Switch id={'setting-' + field} aria-label={label} checked={draft[field]} disabled={busy} onChange={value => change(field, value)} />
           </div>
         ))}
@@ -67,20 +67,11 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
                 <InputNumber aria-label='自定义分钟' min={0} max={59} step={1} precision={0} value={lockRemainder} disabled={busy} onChange={value => change('autoLockMinutes', Math.min(1440, lockHours * 60 + Math.max(0, Math.min(59, Number(value) || 0))))} />
                 <span>分钟</span>
               </div>}
-              <p className='autofill-setting-hint'>可设 1 分钟至 24 小时；计时从最后一次密码库操作开始。</p>
+              <p className='autofill-setting-hint'>无操作时长：1 分钟至 24 小时。</p>
             </>}
-            {draft.autoLockMode === 'immediately' && <p className='autofill-setting-hint'>扩展弹窗或侧栏关闭后立即锁定密码库。</p>}
             {draft.autoLockMode === 'system-lock' && <p className='autofill-setting-hint'>检测到系统锁屏或屏幕保护程序启动时执行所选操作。</p>}
-            {draft.autoLockMode === 'browser-restart' && <p className='autofill-setting-hint'>浏览器重启或重新加载扩展时执行所选操作；后台暂时回收不会结束当前浏览器会话。</p>}
-            {draft.autoLockMode === 'never' && <p className='autofill-setting-hint'>本次浏览器会话内不按空闲时间触发；浏览器重启或重新加载扩展仍会结束会话。</p>}
-            <label className='modal-field-label' htmlFor='standalone-auto-lock-action'>超时操作</label>
-            <Select id='standalone-auto-lock-action' aria-label='超时操作' value={draft.autoLockAction} disabled={busy} onChange={value => change('autoLockAction', value)} options={[
-              { value: 'lock', label: '锁定（保留本地密码库）' },
-              { value: 'logout', label: '登出（清除本地密码库）' }
-            ]} />
-            {draft.autoLockAction === 'lock'
-              ? <p className='autofill-setting-hint'>锁定后可离线输入主密码解锁；uTools 配套模式的会话仍由 uTools 管理。</p>
-              : <Alert type='warning' showIcon message='超时，或浏览器重启/重新加载扩展结束会话时，登出会清除本机加密密码库和未同步数据；之后需要重新连接 WebDAV。' />}
+            {draft.autoLockMode === 'browser-restart' && <p className='autofill-setting-hint'>重新加载扩展也会结束会话。</p>}
+            {draft.autoLockMode === 'never' && <p className='autofill-setting-hint'>重启浏览器或重新加载扩展仍会结束会话。</p>}
           </>
           : <Alert type='info' showIcon message='当前使用 uTools 密码库，会话超时由 uTools 设置管理。' />}
         <label className='modal-field-label' htmlFor='autofill-match-mode'>网站匹配方式</label>
@@ -103,12 +94,11 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
           disabled={busy}
           onChange={value => change('themeStyle', value)}
           options={[
-            { value: 'extension', label: '题名检阅（扩展默认 · 现代卡片双栏）' },
-            { value: 'windows', label: '纸本文册（Windows 经典 · 古典账册）' },
-            { value: 'classic', label: '极简灰白（uTools 原生风格）' }
+            { value: 'extension', label: '题名检阅' },
+            { value: 'windows', label: '纸本文册' },
+            { value: 'classic', label: '极简灰白' }
           ]}
         />
-        <p className='autofill-setting-hint'>自定义界面的排印字体、色彩与卡片账册形态。</p>
         <div className='autofill-shortcuts'>
           <h3>键盘快捷键</h3>
           {(snapshot.shortcuts || []).filter(item => item.description).map(item => <div key={item.name}><span>{item.description}</span><kbd>{item.shortcut || '未设置'}</kbd></div>)}

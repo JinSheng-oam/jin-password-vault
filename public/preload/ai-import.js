@@ -293,7 +293,7 @@ const normalizeAiImportResult = (result, meta) => {
           group_path: normalizeStringArray(account && account.group_path),
           title: typeof (account && account.title) === 'string' ? cleanAiImportText(account.title) : '',
           username: typeof (account && account.username) === 'string' ? cleanAiImportText(account.username) : '',
-          password: typeof (account && account.password) === 'string' ? cleanAiImportText(account.password) : '',
+          password: typeof (account && account.password) === 'string' ? account.password : '',
           link: typeof (account && account.link) === 'string' ? cleanAiImportText(account.link) : '',
           remark: typeof (account && account.remark) === 'string' ? cleanAiImportText(account.remark) : ''
         }))

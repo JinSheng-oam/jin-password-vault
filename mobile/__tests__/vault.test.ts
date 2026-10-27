@@ -250,3 +250,26 @@ test('exportEncryptedBackup and importEncryptedBackup correctly backup and resto
   expect(vault.view().docs.some(d => d._id === 'account/fixture')).toBe(true);
 });
 
+test('editing and backup roundtrips preserve tags, type and unknown fields without replacing unsynced data', async () => {
+  await setup();
+  let original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  const changed = {...original, templateType: 'note', tags: ['fixture-tag'], unknownMetadata: {kept: true}};
+  bridge.__test.remote = bridge.__encrypt(JSON.stringify(core.write(fixture.state, 'desktop-test-5678', original._id, changed)));
+  await vault.sync();
+  original = vault.view().docs.find(doc => doc._id === original._id)!;
+  const plain = await vault.decrypt(original);
+  await vault.saveAccount({...plain, remark: 'fictional-note-update', _base: core.stable(original)});
+  const backup = await vault.exportEncryptedBackup();
+  original = vault.view().docs.find(doc => doc._id === original._id)!;
+  await vault.saveAccount({...await vault.decrypt(original), remark: 'fictional-pending-newer', _base: core.stable(original)});
+  await vault.importEncryptedBackup(backup, fixture.password);
+  const restored = vault.view().docs.find(doc => doc._id === original._id)!;
+  expect(restored.templateType).toBe('note'); expect(restored.tags).toEqual(['fixture-tag']); expect(restored.unknownMetadata).toEqual({kept: true});
+  expect((await vault.decrypt(restored)).remark).toBe('fictional-pending-newer');
+  await expect(vault.saveAccount({_id: 'account/new-card', title: 'Blocked', groupId: original.groupId, templateType: 'card'})).rejects.toThrow('暂未开放');
+  const other = JSON.parse(backup); other.envelope.epoch = 'other-epoch-1234';
+  const before = bridge.__test.local;
+  await expect(vault.importEncryptedBackup(JSON.stringify(other), fixture.password)).rejects.toThrow('其他密码库或同步代次');
+  expect(bridge.__test.local).toBe(before);
+});
+

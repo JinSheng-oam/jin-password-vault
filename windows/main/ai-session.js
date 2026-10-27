@@ -46,6 +46,14 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
   }
 
   const aiStorePath = () => (aiVaultId ? dataPath(`ai-management-${aiVaultId}.json`) : null)
+  const writeHistory = (file, value) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const temporary = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp'
+    try {
+      fs.writeFileSync(temporary, value, { encoding: 'utf8', mode: 0o600 })
+      fs.renameSync(temporary, file)
+    } finally { try { fs.unlinkSync(temporary) } catch (_) {} }
+  }
 
   const aiStore = {
     read() {
@@ -55,16 +63,7 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     write(value) {
       const file = aiStorePath()
       if (!file) throw new Error('无法确定当前密码库的 AI 历史位置')
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      const temporary = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp'
-      try {
-        fs.writeFileSync(temporary, value, { encoding: 'utf8', mode: 0o600 })
-        fs.renameSync(temporary, file)
-      } finally {
-        try {
-          fs.unlinkSync(temporary)
-        } catch (_) {}
-      }
+      writeHistory(file, value)
     },
     clear() {
       const file = aiStorePath()
@@ -118,14 +117,14 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     baseUrl: value.baseUrl,
     apiMode: value.apiMode,
     model: value.model,
-    configured: Boolean(value.apiKey) || value.apiMode === 'cli_codex',
+    configured: Boolean(value.model) && (Boolean(value.apiKey) || ['cli_codex', 'cli_agy'].includes(value.apiMode)),
     keyConfigured: Boolean(value.apiKey),
     secureStorage: secureAvailable()
   })
 
   const saveAiSettings = (value) => {
     const previous = readAiSettings()
-    const apiMode = ['responses', 'chat_completions', 'cli_codex'].includes(value?.apiMode)
+    const apiMode = ['responses', 'chat_completions', 'cli_codex', 'cli_agy'].includes(value?.apiMode)
       ? value.apiMode
       : previous.apiMode
     const next = {
@@ -138,12 +137,13 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
         .trim()
         .slice(0, 2000),
       apiMode,
-      model: String(value?.model || previous.model)
+      model: String(typeof value?.model === 'string' ? value.model : previous.model)
         .trim()
         .slice(0, 200)
     }
     if (next.apiKey.length > 16000) throw new Error('API Key 长度超限')
-    if (next.apiMode !== 'cli_codex' && !next.baseUrl) throw new Error('请填写 AI 服务地址')
+    if (!next.apiMode.startsWith('cli_') && !next.baseUrl) throw new Error('请填写 AI 服务地址')
+    if (next.apiMode.startsWith('cli_') && !next.model) throw new Error('请选择或填写 CLI 模型')
     if (secureAvailable()) {
       const encrypted = safeStorage.encryptString(JSON.stringify(next)).toString('base64')
       writeJsonAtomic(dataPath(AI_SETTINGS_FILE), { version: 1, encrypted })
@@ -175,7 +175,14 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     })
     if (aiVaultKey) aiVaultKey.fill(0)
     aiVaultKey = nextKey
-    aiVaultId = saved.vaultId
+    aiVaultId = saved.vaultId + '-' + saved.epoch
+    const legacy = dataPath(`ai-management-${saved.vaultId}.json`)
+    if (!fs.existsSync(aiStorePath()) && fs.existsSync(legacy)) {
+      const raw = fs.readFileSync(legacy, 'utf8')
+      let valid = false
+      try { JSON.parse(decryptAiValue(aiVaultKey, raw)); valid = true } catch (_) { /* A legacy history from another epoch stays untouched. */ }
+      if (valid) writeHistory(aiStorePath(), raw)
+    }
     aiRevision = ''
     aiDocuments.clear()
     aiChanges.clear()
@@ -190,6 +197,14 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     aiChanges.clear()
     aiRevision = snapshot.revision
     return snapshot
+  }
+  const prepareRekeyHistory = ({ vaultId, epoch, salt, newPassword }) => {
+    const raw = aiStore.read()
+    if (!raw) return
+    const state = JSON.parse(decryptAiValue(aiVaultKey, raw))
+    if (state.journal) throw new Error('请先打开 AI 工作区完成上次调整恢复，再维护主密码')
+    const nextKey = crypto.scryptSync(newPassword, Buffer.from(salt, 'hex'), 32)
+    try { writeHistory(dataPath(`ai-management-${vaultId}-${epoch}.json`), encryptAiValue(nextKey, JSON.stringify(state))) } finally { nextKey.fill(0) }
   }
 
   const commitAiDocuments = async () => {
@@ -229,6 +244,7 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     setAiVaultSession,
     refreshAiDocuments,
     commitAiDocuments,
+    prepareRekeyHistory,
     desktopAiVault
   }
 }

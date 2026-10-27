@@ -35,10 +35,21 @@ button { color: inherit; }
 
 // 禁用所有输入元素的浏览器原生/内联粗 outline，统一采用现代桌面高质感聚焦环
 :focus { outline: none; }
-:focus-visible { outline: none; }
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible,
+.account-row:focus-visible,
 .ant-btn:focus-visible {
-  outline: 2px solid rgba(158, 58, 52, 0.45) !important;
-  outline-offset: 1px;
+  outline: 2px solid var(--gate-primary, @vermilion) !important;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }

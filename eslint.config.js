@@ -77,12 +77,17 @@ module.exports = [
   {
     files: [
       'windows/main.js',
+      'windows/ai-runtime.js',
       'windows/main/**/*.js',
       'windows/preload.cjs',
       'public/preload.js',
       'public/preload/**/*.js',
       'public/edge-bridge.js',
       'public/ai-vault.js',
+      'public/entry-policy.js',
+      'public/entry-tags.js',
+      'public/totp-web.js',
+      'public/password-health.js',
       'public/codex-models.js',
       'public/mobile-sync*.js',
       'public/mobile-pairing.js',

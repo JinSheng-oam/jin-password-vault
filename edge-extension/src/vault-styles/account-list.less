@@ -10,14 +10,14 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid @border-rule;
+  border: 1px solid var(--vault-border);
   border-radius: 6px;
-  background: @paper-card;
-  transition: all 0.16s ease;
+  background: var(--vault-surface);
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 
   &:hover {
-    border-color: #bfae93;
-    background: #ffffff;
+    border-color: var(--vault-border-strong);
+    background: var(--vault-row-hover, #ffffff);
     box-shadow: 0 2px 6px rgba(35, 32, 26, 0.05);
   }
 }
@@ -37,7 +37,7 @@
 
   strong {
     overflow: hidden;
-    color: @ink;
+    color: var(--vault-text);
     font-size: 13.5px;
     font-weight: 600;
     text-overflow: ellipsis;
@@ -46,14 +46,14 @@
 
   span {
     overflow: hidden;
-    color: @muted;
+    color: var(--vault-muted);
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .match-item-meta {
-    color: #8c8273;
+    color: var(--vault-muted);
     font-size: 11px;
   }
 }
@@ -81,7 +81,7 @@
 
 // Sidepanel 侧栏模式
 .vault-shell-sidepanel {
-  background: @paper;
+  background: var(--vault-bg);
 
   .sidepanel-content {
     display: flex;
@@ -93,9 +93,9 @@
 
   .site-quick-access {
     padding: 10px 12px;
-    border: 1px solid @border-rule;
+    border: 1px solid var(--vault-border);
     border-radius: 6px;
-    background: @paper-card;
+    background: var(--vault-surface);
   }
 
   .site-quick-heading {
@@ -104,28 +104,32 @@
     gap: 8px;
     margin-bottom: 6px;
     strong {
+      flex-shrink: 0;
       color: var(--vault-primary);
       font-size: 12px;
+      white-space: nowrap;
     }
     span {
       min-width: 0;
       overflow: hidden;
-      color: @ink;
+      color: var(--vault-text);
       font-size: 13px;
       font-weight: 600;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     small {
+      flex-shrink: 0;
       margin-left: auto;
-      color: @muted;
+      color: var(--vault-muted);
       font-size: 11px;
+      white-space: nowrap;
     }
   }
 
   .site-no-match {
     margin: 0;
-    color: @muted;
+    color: var(--vault-muted);
     font-size: 12px;
   }
 }
@@ -158,7 +162,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-bottom: 1px solid @border-rule;
+  border-bottom: 1px solid var(--vault-border);
   padding-bottom: 2px;
 }
 
@@ -174,7 +178,7 @@
     height: 3px;
   }
   &::-webkit-scrollbar-thumb {
-    background: #dcd1be;
+    background: var(--vault-border-strong);
     border-radius: 2px;
   }
 
@@ -188,16 +192,16 @@
     border: 1px solid transparent;
     border-radius: 15px;
     background: transparent;
-    color: @ink-secondary;
+    color: var(--vault-text);
     font-size: 12px;
     white-space: nowrap;
-    transition: all 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 
     span {
       padding: 0 5px;
       border-radius: 9px;
       background: rgba(0, 0, 0, 0.05);
-      color: @muted;
+      color: var(--vault-muted);
       font-size: 10px;
     }
 
@@ -226,7 +230,7 @@
   min-height: 30px;
   padding: 0;
   border: 0;
-  color: @muted;
+  color: var(--vault-muted);
 
   &:hover {
     color: var(--vault-primary) !important;
@@ -239,9 +243,9 @@
   display: grid;
   grid-template-columns: minmax(260px, 0.85fr) minmax(320px, 1.15fr);
   min-height: calc(100vh - 190px);
-  border: 1px solid @border-rule;
+  border: 1px solid var(--vault-border);
   border-radius: 8px;
-  background: @paper-card;
+  background: var(--vault-surface);
   overflow: hidden;
   box-shadow: 0 2px 10px rgba(35, 32, 26, 0.05);
 }
@@ -250,8 +254,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-right: 1px solid @border-rule;
-  background: @paper-card;
+  border-right: 1px solid var(--vault-border);
+  background: var(--vault-surface);
 }
 
 .panel-heading {
@@ -261,9 +265,9 @@
   min-height: 40px;
   height: 40px;
   padding: 0 12px;
-  border-bottom: 1px solid @border-rule;
-  background: #ede6d8;
-  color: @ink;
+  border-bottom: 1px solid var(--vault-border);
+  background: var(--vault-surface-soft);
+  color: var(--vault-text);
 
   strong {
     font-size: 13.5px;
@@ -271,7 +275,7 @@
   }
 
   span {
-    color: @muted;
+    color: var(--vault-muted);
     font-size: 11px;
   }
 }
@@ -305,21 +309,20 @@
   width: 100%;
   padding: 9px 12px;
   border: 0;
-  border-bottom: 1px solid @border-light;
+  border-bottom: 1px solid var(--vault-border);
   background: transparent;
-  color: @ink;
+  color: var(--vault-text);
   text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.6);
+    background: var(--vault-row-hover, rgba(255, 255, 255, 0.6));
   }
 
   &.is-active {
-    background: #fdfaf4;
-    border-left: 3px solid var(--vault-primary);
-    padding-left: 9px;
+    background: var(--vault-row-selected, #fdfaf4);
+    box-shadow: inset 0 0 0 1px var(--vault-ring-glow);
   }
 }
 
@@ -346,7 +349,7 @@
 
   strong {
     overflow: hidden;
-    color: @ink;
+    color: var(--vault-text);
     font-size: 13.5px;
     font-weight: 600;
     text-overflow: ellipsis;
@@ -357,22 +360,22 @@
 .account-row-user,
 .account-row-link {
   overflow: hidden;
-  color: @muted;
+  color: var(--vault-muted);
   font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .account-row-link {
-  color: @link;
+  color: var(--vault-link, #245e8f);
 }
 
 .account-group-tag {
   flex: none;
   padding: 1px 6px;
   border-radius: 4px;
-  background: @tag-bg;
-  color: @ink-secondary;
+  background: var(--vault-surface-soft);
+  color: var(--vault-text);
   font-size: 10.5px;
   font-weight: 500;
   white-space: nowrap;

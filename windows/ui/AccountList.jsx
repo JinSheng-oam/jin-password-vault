@@ -1,6 +1,6 @@
 import React from 'react'
 import { extractTags } from '../vault/tags'
-import { Button, Checkbox, Dropdown, Empty, Tooltip } from 'antd'
+import { Button, Checkbox, Dropdown, Empty, Modal, Tooltip } from 'antd'
 import { AccountMark } from './AccountMark'
 import { groupTone } from './groupIcons'
 import {
@@ -55,11 +55,12 @@ export function AccountList({ model, actions }) {
     <div className="account-list">
       {pageAccounts.map((account) => {
         const isSelected = selectedId === account.id
-        const accountTags = extractTags(account.remark)
+        const accountTags = extractTags(account)
         return (
           <article
             className={'account-row' + (isSelected ? ' selected' : '')}
             key={account.id}
+            tabIndex={0}
             draggable={!viewTrash}
             onDragStart={(e) => {
               e.dataTransfer.setData(
@@ -73,8 +74,23 @@ export function AccountList({ model, actions }) {
               e.dataTransfer.effectAllowed = 'move'
             }}
             onClick={() => {
+              if (viewTrash) { setDetailOpen(false); return }
               setSelectedId(account.id)
               setDetailOpen(true)
+            }}
+            onKeyDown={(e) => {
+              if (viewTrash) return
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                if (isSelected && detailOpen) {
+                  setDetailOpen(false)
+                  setSelectedId('')
+                } else {
+                  setSelectedId(account.id)
+                  setDetailOpen(true)
+                }
+              }
             }}
           >
             {/* 复选框 */}
@@ -89,7 +105,13 @@ export function AccountList({ model, actions }) {
             {/* 名称 + 彩色品牌图标 + 标签 */}
             <div
               className="account-name"
-              onClick={() => {
+              onClick={(e) => {
+                if (isSelected && detailOpen) {
+                  e.stopPropagation()
+                  setDetailOpen(false)
+                  setSelectedId('')
+                  return
+                }
                 setSelectedId(account.id)
                 setDetailOpen(true)
               }}
@@ -164,7 +186,7 @@ export function AccountList({ model, actions }) {
                     danger
                     icon={<DeleteOutlined />}
                     title="彻底删除"
-                    onClick={() => saveTrash(trashList.filter((row) => row.id !== account.id))}
+                    onClick={() => Modal.confirm({ title: '永久删除这条回收记录？', okText: '永久删除', okButtonProps: { danger: true }, onOk: () => saveTrash(trashList.filter(row => row.trashId !== account.trashId)) })}
                   />
                 </>
               ) : (
@@ -226,7 +248,12 @@ export function AccountList({ model, actions }) {
                     }}
                     trigger={['click']}
                   >
-                    <Button type="text" className="action-icon-btn" icon={<MoreOutlined />} />
+                    <Button
+                      type="text"
+                      className="action-icon-btn"
+                      aria-label={`更多操作：${account.title || '未命名账号'}`}
+                      icon={<MoreOutlined />}
+                    />
                   </Dropdown>
                 </>
               )}

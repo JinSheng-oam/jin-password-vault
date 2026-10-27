@@ -25,7 +25,7 @@ export const normalizePreferences = (value = {}) => {
     if (typeof value[field] === 'boolean') next[field] = value[field]
   }
   if (AUTO_LOCK_MODES.includes(value.autoLockMode)) next.autoLockMode = value.autoLockMode
-  if (['lock', 'logout'].includes(value.autoLockAction)) next.autoLockAction = value.autoLockAction
+  next.autoLockAction = 'lock'
   const autoLockMinutes = Number(value.autoLockMinutes ?? DEFAULT_PREFERENCES.autoLockMinutes)
   if (!Number.isInteger(autoLockMinutes) || autoLockMinutes < 1 || autoLockMinutes > 1440) throw new Error('自动锁定时间必须为 1 分钟到 24 小时')
   next.autoLockMinutes = autoLockMinutes

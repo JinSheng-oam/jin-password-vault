@@ -3,6 +3,10 @@ import bcrypt from 'bcryptjs'
 import core from '../../public/mobile-sync-core'
 import { createTransport } from '../../public/mobile-sync-transport'
 import { AUTO_LOCK_MODES } from './preferences'
+import { entryType, isLoginEntry } from '../../public/entry-policy'
+import { normalizeTotp, totpCode } from '../../public/totp-web'
+import { evaluatePasswordStrength } from '../../public/password-health'
+import { entryTags, normalizeTags } from '../../public/entry-tags'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -58,14 +62,13 @@ export const sealSyncEnvelope = (key, state, header) => sealValue(key, core.vali
 export function createStandaloneVault (storage, sessionStorage, requestFetch = fetch, credentialStorage = null, onLock = () => {}, sessionTimerApi = {
   setTimeout: (...args) => globalThis.setTimeout(...args),
   clearTimeout: (...args) => globalThis.clearTimeout(...args)
-}) {
+}, maintenanceHooks = null) {
   let key = null
   let sessionKey = ''
   let local = null
   let header = null
   let expiresAt = 0
   let autoLockMode = 'time'
-  let autoLockAction = 'lock'
   let idleTimeoutMs = 5 * 60 * 1000
   let generation = 0
   let tail = Promise.resolve()
@@ -103,18 +106,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     return { unlocked: false }
   }
   const expireSession = async () => {
-    const loggedOut = Boolean(key && autoLockAction === 'logout')
     await lock()
-    if (loggedOut) {
-      const logoutTask = (async () => {
-        await markSessionActive(true)
-        await Promise.all([storage.remove('standaloneVault'), sessionStorage.remove('standaloneFailures')])
-        await markSessionActive(false)
-      })()
-      pendingLogout = logoutTask.catch(failure => { pendingLogout = Promise.resolve(); throw failure })
-      await pendingLogout
-    }
-    return { unlocked: false, loggedOut }
+    return { unlocked: false, loggedOut: false }
   }
   const scheduleSessionTimer = () => {
     sessionTimerApi.clearTimeout(sessionTimer)
@@ -135,7 +128,6 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (!Number.isInteger(nextMinutes) || nextMinutes < 1 || nextMinutes > 1440) throw new Error('自动锁定时间必须为 1 分钟到 24 小时')
     if (!['lock', 'logout'].includes(action)) throw new Error('超时操作无效')
     autoLockMode = mode
-    autoLockAction = action
     idleTimeoutMs = nextMinutes * 60 * 1000
     if (key) armSessionTimer()
     if (key) await persistSessionState()
@@ -380,11 +372,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(parts[1]) }, assertKey(undefined, undefined, false), Uint8Array.from([...bytes(parts[3]), ...bytes(parts[2])])))
     try { return decoder.decode(plain) } finally { plain.fill(0) }
   }
-  const encodeField = async value => {
+  const encodeField = async (value, targetKey = assertKey()) => {
     if (!value) return ''
     const iv = crypto.getRandomValues(new Uint8Array(12)); const plain = encoder.encode(value)
     try {
-      const result = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, assertKey(), plain))
+      const result = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, targetKey, plain))
       return 'v2:' + hex(iv) + ':' + hex(result.slice(-16)) + ':' + hex(result.slice(0, -16))
     } finally { plain.fill(0) }
   }
@@ -398,7 +390,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   const view = async (doc, includePassword = false) => {
     if (doc._id.startsWith('group/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name, parentId: doc.parentId || '', icon: doc.icon || '' }
     const result = { id: doc._id, rev: revisionFor(doc._id), groupId: doc.groupId, favorite: Boolean(doc.favorite), lastUsedAt: doc.lastUsedAt || 0, updateAt: doc.updateAt || 0, createAt: doc.createAt || 0, groupPath: [] }
+    result.templateType = entryType(doc)
     for (const field of ['title', 'username', 'link', 'remark', ...(includePassword ? ['password'] : [])]) result[field] = await decodeField(doc[field])
+    result.tags = entryTags({ ...doc, remark: result.remark })
+    result.tagsVersion = Array.isArray(doc.tags) ? 1 : 0
     let group = documents().find(item => item._id === doc.groupId); const seen = new Set()
     while (group && !seen.has(group._id)) { seen.add(group._id); result.groupPath.unshift(group.name); group = documents().find(item => item._id === group.parentId) }
     return result
@@ -413,10 +408,109 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if ((value || '').length > length) throw new Error('输入内容过长')
     return value || ''
   }
-  const touchesSession = (method, params = {}) => !['groups.list', 'accounts.search', 'sync.status'].includes(method) && !(method === 'sync.run' && params.automatic)
+  const verifyCurrentBackup = async envelope => {
+    if (!envelope || core.stable(headerFor(envelope)) !== core.stable(header)) throw new Error('请选择当前密码库的最新加密备份')
+    const state = await openSyncEnvelope(assertKey(), envelope)
+    if (core.stable(state) !== core.stable(local.state)) throw new Error('备份不是当前完整版本，请重新导出')
+    if ((local.trash || []).length) {
+      const recovery = await openValue(assertKey(), envelope.recovery || {}, { ...header, app: 'utpm-local-recovery', version: 1 })
+      if (core.stable(recovery.trash) !== core.stable(local.trash)) throw new Error('备份缺少当前回收站记录')
+    }
+  }
+  const touchesSession = (method, params = {}) => !['groups.list', 'accounts.search', 'sync.status', 'accounts.totp'].includes(method) && !(method === 'sync.run' && params.automatic)
   const rpc = async (method, params = {}) => {
     assertKey(undefined, undefined, touchesSession(method, params))
+    if (method === 'accounts.totp') {
+      const doc = getDoc(params.id)
+      if (!isLoginEntry(doc)) throw new Error('仅登录账号支持 TOTP')
+      if (!doc.totp) return { configured: false }
+      return { configured: true, ...await totpCode(await decodeField(doc.totp)) }
+    }
+    if (method === 'accounts.history') {
+      const doc = getDoc(params.id)
+      if (!isLoginEntry(doc)) throw new Error('仅登录账号支持密码历史')
+      const history = (doc.passwordHistory || []).slice(-10)
+      if (params.index !== undefined) {
+        if (!Number.isInteger(params.index) || !history[params.index]) throw new Error('历史项已变化')
+        if (params.expectedRev !== revisionFor(doc._id)) throw new Error('账号已变化，请刷新历史')
+        return { value: await decodeField(history[params.index].value) }
+      }
+      return { rev: revisionFor(doc._id), items: history.map((item, index) => ({ index, updateAt: item.updateAt })) }
+    }
+    if (method === 'tools.health') {
+      const accounts = documents().filter(doc => doc._id.startsWith('account/') && isLoginEntry(doc))
+      const passwords = new Map(); const issues = []
+      for (const doc of accounts) {
+        const account = await view(doc)
+        const password = await decodeField(doc.password)
+        if (!password) issues.push({ id: account.id, title: account.title, type: 'empty', detail: '本库未保存密码' })
+        else {
+          if (evaluatePasswordStrength(password).score <= 1) issues.push({ id: account.id, title: account.title, type: 'weak', detail: '密码强度较低' })
+          const owners = passwords.get(password) || []; owners.push(account); passwords.set(password, owners)
+        }
+      }
+      passwords.forEach(owners => { if (owners.length > 1) owners.forEach(account => issues.push({ id: account.id, title: account.title, type: 'reused', detail: '与另外 ' + (owners.length - 1) + ' 个账号使用相同密码' })) })
+      passwords.clear()
+      return { total: accounts.length, issues }
+    }
+    if (method === 'trash.list') {
+      return Promise.all((local.trash || []).map(async item => ({ ...await view(item.doc), id: item.trashId, sourceId: item.doc._id, trashId: item.trashId, deletedAt: item.deletedAt, legacy: Boolean(item.legacy) })))
+    }
+    if (method === 'trash.importLegacy') {
+      if (!params.confirmed || !Array.isArray(params.items) || params.items.length > 10000) throw new Error('请确认把旧回收站摘要归入当前密码库')
+      const source = core.stable(params.items)
+      // The old store had no vault identity. Keep an explicit, incomplete archive.
+      if (local.legacyTrashSource !== source) {
+        const imported = []
+        for (const item of params.items) {
+          const doc = { _id: 'account/' + randomId(), groupId: text(item.groupId, 200), legacySourceId: text(item.id, 200) }
+          for (const field of core.FIELDS) if (typeof item[field] === 'string') doc[field] = await encodeField(text(item[field], field === 'remark' ? 20000 : 4096))
+          doc.templateType = entryType(item)
+          doc.favorite = item.favorite === true
+          imported.push({ trashId: randomId(), doc, deletedAt: Number(item.deletedAt) || Date.now(), legacy: true })
+        }
+        await persist({ ...local, trash: [...(local.trash || []), ...imported], legacyTrashSource: source })
+      }
+      // Verify persisted ciphertext before allowing the renderer to retire plaintext.
+      const saved = (await storage.get('standaloneVault')).standaloneVault
+      const verified = await openValue(assertKey(), saved, { ...header, app: 'utpm-edge-local', version: 1 })
+      if (verified.legacyTrashSource !== source) throw new Error('旧回收站迁移校验失败，原摘要已保留')
+      return { verified: true }
+    }
+    if (method === 'trash.purge') {
+      if (params.confirmed !== true) throw new Error('请确认永久删除回收记录')
+      const ids = params.ids
+      if (!Array.isArray(ids)) throw new Error('回收记录标识无效')
+      await persist({ ...local, trash: (local.trash || []).filter(item => !ids.includes(item.trashId)) })
+      return { removed: true }
+    }
+    if (method === 'trash.restore') {
+      const item = (local.trash || []).find(row => row.trashId === params.trashId)
+      if (!item) throw new Error('回收记录已变化，请刷新')
+      if (item.legacy && params.confirmLegacy !== true) throw new Error('旧摘要不包含完整凭据，请明确确认按现有字段恢复')
+      const doc = core.clone(item.doc)
+      const entries = local.state.records[doc._id] || []
+      if (entries.length > 1 || entries.some(entry => entry.doc)) throw new Error('原账号已存在或有同步冲突，未覆盖任何数据')
+      if (params.groupId) doc.groupId = text(params.groupId, 200)
+      if (!documents().some(group => group._id === doc.groupId && group._id.startsWith('group/'))) throw new Error('原分组已删除，请选择恢复目标分组')
+      const state = core.write(local.state, local.deviceId, doc._id, doc)
+      await persist({ ...local, state, trash: local.trash.filter(row => row.trashId !== item.trashId), pending: local.pending + 1 })
+      schedule()
+      return view(doc)
+    }
     if (method === 'sync.status') return syncStatus()
+    if (method === 'sync.pairing') {
+      if (!local.connection || !local.connection.password) throw new Error('请先配置可用的 WebDAV 同步')
+      await sync()
+      if (local.pending || core.conflicts(local.state).length) throw new Error('请先同步并处理冲突')
+      const connection = local.connection
+      const expiresAt = Date.now() + 180000
+      const envelope = await sealValue(assertKey(), { url: connection.url, username: connection.username, password: connection.password, allowHttp: Boolean(connection.allowHttp) }, { ...header, app: 'utpm-mobile-pairing', nonce: randomId(), expiresAt })
+      const encoded = encoder.encode(JSON.stringify(envelope))
+      const code = 'utpm-pair:' + btoa(String.fromCharCode(...encoded)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      if (code.length > 2800) throw new Error('连接配置过长，请在手机手动填写')
+      return { code, expiresAt, url: connection.url }
+    }
     if (method === 'ai.snapshot') return { revision: core.stable(local.state), docs: documents() }
     if (method === 'ai.commit') {
       const changes = params.changes
@@ -424,14 +518,19 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (!Array.isArray(changes) || changes.length < 1 || changes.length > 300) throw new Error('AI 调整数量无效')
       const seen = new Set()
       let state = local.state
+      const trash = [...(local.trash || [])]
       for (const change of changes) {
         const id = String(change?.id || '')
         if (!core.isRecord(id) || seen.has(id) || (change.doc && change.doc._id !== id)) throw new Error('AI 调整记录格式无效')
         if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
         seen.add(id)
+        if (!change.doc && id.startsWith('account/')) {
+          const previous = documents().find(doc => doc._id === id)
+          if (previous) trash.push({ trashId: randomId(), doc: core.clone(previous), deletedAt: Date.now() })
+        }
         state = core.write(state, local.deviceId, id, change.doc || null)
       }
-      await persist({ ...local, state, pending: local.pending + changes.length })
+      await persist({ ...local, state, trash, pending: local.pending + changes.length })
       schedule()
       return { revision: core.stable(state), pending: local.pending }
     }
@@ -487,6 +586,51 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return accounts.filter(account => [account.title, account.username, account.link, ...account.groupPath].join('\n').toLocaleLowerCase().includes(query))
     }
     if (method === 'accounts.get') return view(getDoc(params.id), params.includePassword !== false)
+    if (method === 'imports.begin') {
+      const token = randomId()
+      previews.set(token, { kind: 'draft', revision: core.stable(local.state), expiresAt: Date.now() + 600000 })
+      return { token }
+    }
+    if (method === 'imports.commitDraft') {
+      const preview = previews.get(params.token)
+      if (preview?.kind !== 'draft' || preview.expiresAt <= Date.now() || preview.revision !== core.stable(local.state)) throw new Error('导入期间密码库已变化或预览过期，请重新打开导入')
+      const draft = params.draft
+      if (!draft || !Array.isArray(draft.accounts) || draft.accounts.length > 5000 || !Array.isArray(draft.groups) || draft.groups.length > 1000) throw new Error('导入草稿格式无效')
+      let state = local.state; let changed = 0
+      const groups = documents().filter(doc => doc._id.startsWith('group/'))
+      const ensurePath = path => {
+        if (!Array.isArray(path) || path.length > 3) throw new Error('分组路径格式无效')
+        let parentId = ''
+        for (const part of path.length ? path : ['AI 导入']) {
+          const name = text(part, 100).trim()
+          if (!name) throw new Error('分组名称不能为空')
+          let group = groups.find(item => (item.parentId || '') === parentId && item.name === name)
+          if (!group) { group = { _id: 'group/' + randomId(), name, parentId }; groups.push(group); state = core.write(state, local.deviceId, group._id, group); changed++ }
+          parentId = group._id
+        }
+        return parentId
+      }
+      for (const group of draft.groups) ensurePath(group.path)
+      const targets = new Set()
+      for (const input of draft.accounts) {
+        if (!['create', 'update'].includes(input.action)) throw new Error('导入操作格式无效')
+        const id = input.action === 'update' ? text(input.targetId, 200) : 'account/' + randomId()
+        if (targets.has(id)) throw new Error('同一账号不能重复覆盖')
+        targets.add(id)
+        const doc = input.action === 'update' ? getDoc(id) : { _id: id, templateType: 'login', createAt: Date.now() }
+        if (!id.startsWith('account/') || !isLoginEntry(doc) || (local.state.records[id] || []).length > 1) throw new Error('只能更新无冲突的登录账号')
+        if (input.action === 'update' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
+        if (!text(input.title).trim()) throw new Error('账号标题不能为空')
+        doc.groupId = ensurePath(input.group_path)
+        if (doc.password && await decodeField(doc.password) !== input.password) doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
+        for (const field of ['title', 'username', 'password', 'remark', 'link']) doc[field] = await encodeField(text(input[field], field === 'remark' ? 20000 : 4096))
+        doc.updateAt = Date.now()
+        state = core.write(state, local.deviceId, id, doc); changed++
+      }
+      await persist({ ...local, state, pending: local.pending + changed })
+      previews.delete(params.token); schedule()
+      return { imported: draft.accounts.length }
+    }
     if (method === 'imports.previewBrowserCsv') {
       const content = text(params.content, 1024 * 1024).replace(/^\uFEFF/, '')
       const rows = []; let row = []; let field = ''; let quoted = false
@@ -529,14 +673,72 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       await persist({ ...local, state, pending: local.pending + preview.accounts.length })
       previews.delete(params.token); schedule(); return { imported: preview.accounts.length, groupId }
     }
-    if (method === 'backup.exportEncrypted') return { fileName: 'utpm-edge-sync-backup-' + Date.now() + '.json', content: JSON.stringify(await sealSyncEnvelope(assertKey(), local.state, header)) }
-    if (method === 'backup.importEncrypted') {
+    if (method === 'backup.exportEncrypted') {
+      const envelope = await sealSyncEnvelope(assertKey(), local.state, header)
+      envelope.recovery = await sealValue(assertKey(), { trash: local.trash || [] }, { ...header, app: 'utpm-local-recovery', version: 1 })
+      return { fileName: 'utpm-sync-backup-' + Date.now() + '.json', content: JSON.stringify(envelope) }
+    }
+    if (method === 'backup.importEncrypted' || method === 'backup.preview') {
       const envelope = params.envelope
       if (core.stable(headerFor(envelope)) !== core.stable(header)) throw new Error('备份属于其他密码库或同步代次')
       const state = await openSyncEnvelope(assertKey(), envelope)
-      await persist({ ...local, state, pending: local.connection ? local.pending + 1 : 0 })
+      const recovery = envelope.recovery ? await openValue(assertKey(), envelope.recovery, { ...header, app: 'utpm-local-recovery', version: 1 }) : { trash: [] }
+      if (!Array.isArray(recovery.trash) || recovery.trash.some(item => !item.doc?._id?.startsWith('account/') || typeof item.trashId !== 'string')) throw new Error('备份回收记录格式异常')
+      if (method === 'backup.preview') return { accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, trash: recovery.trash.length }
+      const trash = [...new Map([...(local.trash || []), ...recovery.trash].map(item => [item.trashId, item])).values()]
+      await persist({ ...local, state: core.merge(local.state, state), trash, pending: local.pending + 1 })
       schedule()
       return { imported: Object.keys(state.records).length }
+    }
+    if (method === 'session.clearLocal') {
+      if (params.confirmed !== true) throw new Error('请明确确认删除本机库')
+      if (local.pending || core.conflicts(local.state).length) throw new Error('存在待上传修改或同步冲突，请先同步并处理冲突')
+      await verifyCurrentBackup(params.backup)
+      await lock()
+      await storage.remove('standaloneVault')
+      if ((await storage.get('standaloneVault')).standaloneVault) throw new Error('本机库删除校验失败，请检查存储权限')
+      return { cleared: true }
+    }
+    if (method === 'maintenance.changePassword') {
+      if (params.confirmed !== true || params.confirmedAddress !== (local.connection?.url || '')) throw new Error('请确认当前同步地址及更换代次后的重新连接流程')
+      if ((local.connection && local.pending) || core.conflicts(local.state).length) throw new Error('请先同步并处理冲突')
+      if (typeof params.newPassword !== 'string' || params.newPassword.length < 8 || params.newPassword.length > 4096 || params.newPassword === params.currentPassword) throw new Error('新主密码需为 8 至 4096 个字符且不同于当前密码')
+      await verifyCurrentBackup(params.backup)
+      const expected = assertKey(); const revision = generation
+      const currentEnvelope = (await storage.get('standaloneVault')).standaloneVault
+      const current = await deriveVaultKey(text(params.currentPassword), header.salt)
+      await openValue(current, currentEnvelope, { ...header, app: 'utpm-edge-local', version: 1 })
+      const salt = randomId()
+      const derived = await deriveVaultKeyMaterial(params.newPassword, salt)
+      const nextHeader = { ...header, salt, epoch: randomId(), passwordHash: await bcrypt.hash(params.newPassword, 10) }
+      const rewrite = async input => {
+        const doc = core.clone(input)
+        for (const field of core.FIELDS) if (doc[field]) doc[field] = await encodeField(await decodeField(doc[field]), derived.key)
+        for (const item of doc.passwordHistory || []) if (item.value) item.value = await encodeField(await decodeField(item.value), derived.key)
+        const unknown = Object.fromEntries(Object.entries(doc).filter(([field]) => !core.FIELDS.includes(field) && field !== 'passwordHistory'))
+        if (JSON.stringify(unknown).includes('v2:')) throw new Error('条目含有未知加密字段，请使用支持该字段的版本维护主密码')
+        return doc
+      }
+      const docs = []
+      for (const doc of documents()) docs.push(doc._id.startsWith('account/') ? await rewrite(doc) : doc)
+      const trash = []
+      for (const item of local.trash || []) trash.push({ ...item, doc: await rewrite(item.doc) })
+      const state = core.createState(header.vaultId, nextHeader.epoch, local.deviceId, docs)
+      const next = { ...local, state, trash, connection: null, pending: 0, lastSuccess: 0, previousSyncUrl: local.connection?.url || '' }
+      const envelope = await sealValue(derived.key, next, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: params.newPassword })
+      assertKey(expected, revision, false)
+      try {
+        await storage.set({ standaloneVault: envelope })
+        const saved = (await storage.get('standaloneVault')).standaloneVault
+        const verified = await openValue(derived.key, saved, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+        if (core.stable(verified) !== core.stable(next)) throw new Error('校验失败')
+      } catch (_) {
+        await lock()
+        throw new Error('维护保存未完成，已锁定。请保留旧加密备份，并重新解锁核对当前版本')
+      }
+      await lock()
+      return { changed: true, epoch: nextHeader.epoch, previousSyncUrl: next.previousSyncUrl, reconnectRequired: true }
     }
     if (method === 'migration.importUtools') {
       const inputDocs = params.docs
@@ -549,7 +751,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         if (input._id.startsWith('group/')) {
           docs.push({ _id: input._id, name: text(input.name, 100), parentId: text(input.parentId, 200), sort: Number(input.sort || 0) })
         } else if (input._id.startsWith('account/')) {
-          const doc = { _id: input._id, groupId: text(input.groupId, 200), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
+          const doc = { ...core.cleanDoc(input), groupId: text(input.groupId, 200), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
           for (const field of ['title', 'username', 'password', 'remark', 'link', 'totp']) {
             if (input[field]) doc[field] = await encodeField(text(input[field], field === 'remark' ? 20000 : 4096))
           }
@@ -575,10 +777,16 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const id = creating ? (isGroup ? 'group/' : 'account/') + randomId() : params.id
     if (!String(id).startsWith(isGroup ? 'group/' : 'account/')) throw new Error('记录类型不匹配')
     let doc = creating ? { _id: id, createAt: Date.now() } : getDoc(id)
+    if (!isGroup && creating && Object.prototype.hasOwnProperty.call(params, 'templateType') && params.templateType !== 'login') throw new Error('暂只支持新建登录账号')
+    if (!isGroup && !creating && Object.prototype.hasOwnProperty.call(params, 'templateType') && core.stable(params.templateType) !== core.stable(entryType(doc))) throw new Error('不能转换已有条目的类型')
+    if (!isGroup && creating) doc.templateType = 'login'
     if (!creating && params.expectedRev !== undefined && params.expectedRev !== revisionFor(id)) throw new Error('数据已变化，请刷新后重试')
     if (method.endsWith('.delete')) {
       if (isGroup && documents().some(item => item.groupId === id || item.parentId === id)) throw new Error('请先移走分组中的账号或子分组')
-      await writeDoc(id, null); return { deleted: true, id }
+      if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
+      const trash = isGroup ? local.trash : [...(local.trash || []), { trashId: randomId(), doc: core.clone(doc), deletedAt: Date.now() }]
+      await persist({ ...local, state: core.write(local.state, local.deviceId, id, null), trash, pending: local.pending + 1 })
+      schedule(); return { deleted: true, id }
     }
     if (method === 'accounts.markUsed') doc.lastUsedAt = Date.now()
     else if (isGroup) {
@@ -591,13 +799,19 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         while (parent) { if (seen.has(parent._id)) throw new Error('分组不能循环嵌套'); seen.add(parent._id); parent = parent.parentId ? getDoc(parent.parentId) : null }
       }
     } else {
+      if (!creating && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
       if (params.groupId !== undefined || creating) { doc.groupId = text(params.groupId, 200); if (!doc.groupId.startsWith('group/')) throw new Error('请选择分组'); getDoc(doc.groupId) }
       if ((creating || params.title !== undefined) && !text(params.title).trim()) throw new Error('请输入账号标题')
       for (const field of core.FIELDS) if (params[field] !== undefined) {
+        if (field === 'totp' && params[field]) params[field] = normalizeTotp(params[field])
         if (field === 'password' && doc.password && await decodeField(doc.password) !== params.password) doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
         doc[field] = await encodeField(text(params[field], field === 'remark' ? 20000 : 4096))
       }
       if (params.favorite !== undefined) doc.favorite = params.favorite === true
+      if (params.tags !== undefined) {
+        if (!Array.isArray(params.tags) || params.tags.some(tag => typeof tag !== 'string') || params.tags.length > 100) throw new Error('标签格式无效')
+        doc.tags = normalizeTags(params.tags); doc.tagsVersion = 1
+      } else if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
       doc.updateAt = Date.now()
     }
     await writeDoc(id, doc)
@@ -610,6 +824,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (method === 'session.unlock') return unlock(params.password)
       const expected = key; const revision = generation
       const result = await rpc(method, params)
+      if ((method === 'session.clearLocal' && result?.cleared) || (method === 'maintenance.changePassword' && result?.changed)) return result
       assertKey(expected, revision, false)
       if (touchesSession(method, params)) await persistSessionState()
       return result

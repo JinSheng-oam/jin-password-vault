@@ -19,6 +19,28 @@
   grid-template-columns: 36px minmax(160px, 1.05fr) minmax(140px, 0.9fr) minmax(170px, 1.18fr) minmax(78px, 0.55fr) minmax(120px, 0.82fr) minmax(120px, 0.8fr) minmax(130px, 0.88fr) 140px;
 }
 
+@media (max-width: 1120px) {
+  .account-table-head, .account-row {
+    grid-template-columns: 32px minmax(140px, 1.1fr) minmax(120px, 0.9fr) minmax(120px, 1fr) minmax(70px, 0.6fr) minmax(95px, 0.75fr) 128px;
+  }
+  .ledger-mode:not(.detail-open) .account-table-head, .ledger-mode:not(.detail-open) .account-row {
+    grid-template-columns: 32px minmax(130px, 1fr) minmax(110px, 0.85fr) minmax(120px, 0.95fr) minmax(68px, 0.55fr) minmax(95px, 0.75fr) minmax(95px, 0.75fr) minmax(100px, 0.8fr) 128px;
+  }
+}
+
+@media (max-width: 960px) {
+  .account-table-head, .account-row {
+    grid-template-columns: 30px minmax(120px, 1.15fr) minmax(100px, 0.9fr) minmax(100px, 0.95fr) minmax(64px, 0.55fr) 124px;
+    .column-last-used-heading,
+    .account-updated {
+      display: none;
+    }
+  }
+  .detail-open .account-table-head, .detail-open .account-row {
+    grid-template-columns: 30px minmax(120px, 1.2fr) minmax(100px, 0.95fr) minmax(100px, 1fr) minmax(64px, 0.6fr);
+  }
+}
+
 .account-table-head {
   position: relative;
   z-index: 2;
@@ -214,7 +236,7 @@
 
 .row-tag-more {
   font-size: 11px;
-  color: #9c9180;
+  color: #6e6658;
 }
 
 .account-user, .account-link, .account-group, .account-updated, .account-created, .account-remark {
@@ -228,7 +250,7 @@
 }
 
 .account-user .empty-placeholder {
-  color: #9e9585;
+  color: #6e6658;
   font-style: normal;
 }
 

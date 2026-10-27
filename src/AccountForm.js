@@ -1,3 +1,6 @@
+import { entryTags } from '../public/entry-tags'
+import { typeLabel } from '../public/entry-policy'
+import { isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import { Button, Input, Modal, Popover, Switch, Tooltip } from 'antd'
 import {
@@ -195,6 +198,7 @@ export default class AccountForm extends React.Component {
     if (Object.prototype.hasOwnProperty.call(changes, 'password')) {
       this.appendPasswordHistory(doc, changes.password)
     }
+    if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: doc.remark ? window.services.decryptValue(keyIV, doc.remark) : '' }); doc.tagsVersion = 1 }
     Object.keys(changes).forEach(field => {
       const value = changes[field]
       if (value) {
@@ -276,7 +280,8 @@ export default class AccountForm extends React.Component {
     this.props.onUpdate(doc)
   }
 
-  handleAutofill = async () => {
+  handleAutofill = async (submit = false) => {
+    if (!isLoginEntry(this.props.data)) return this.setState({ dataError: '仅登录账号可用于登录填充' })
     const { usernameValue, passwordValue } = this.state
     if (!usernameValue && !passwordValue) return
     const startedAt = window.performance && window.performance.now ? window.performance.now() : Date.now()
@@ -286,6 +291,8 @@ export default class AccountForm extends React.Component {
     })
     try {
       const result = await window.services.autofillCredential({
+        accountId: this.props.data._id,
+        submit: submit === true && this.state.advancedSubmit === true,
         username: usernameValue,
         password: passwordValue,
         copyPasswordAfter: this.state.autofillCopyPassword
@@ -518,10 +525,10 @@ export default class AccountForm extends React.Component {
               </div>
               <div className='password-history-actions'>
                 <Tooltip title='复制历史密码'>
-                  <Button type='text' icon={<CopyOutlined />} onClick={() => window.utools.copyText(item.value)} />
+                  <Button type='text' aria-label='复制历史密码' icon={<CopyOutlined />} onClick={() => window.utools.copyText(item.value)} />
                 </Tooltip>
                 <Tooltip title='删除这条历史'>
-                  <Button type='text' danger icon={<DeleteOutlined />} onClick={() => this.handleDeletePasswordHistory(item.rawIndex)} />
+                  <Button type='text' danger aria-label='删除这条历史' icon={<DeleteOutlined />} onClick={() => this.handleDeletePasswordHistory(item.rawIndex)} />
                 </Tooltip>
               </div>
             </div>
@@ -546,6 +553,7 @@ export default class AccountForm extends React.Component {
     return (
       <div className='account-form'>
         {autofillError && <div className='account-form-error'>{autofillError}</div>}
+        <div>{typeLabel(this.props.data)} · {entryTags({ ...this.props.data, remark: this.state.remarkValue }).map(tag => '#' + tag).join(' ')}</div>
         {dataError && <div className='account-form-error'>{dataError}</div>}
         {this.renderField('标题', (
           <Input
@@ -574,7 +582,8 @@ export default class AccountForm extends React.Component {
                   trigger='click'
                   content={(
                     <div className='autofill-setting-popover'>
-                      <div className='autofill-setting-title'>自动填充设置</div>
+                      <div className='autofill-setting-title'>自动填充高级设置</div>
+                      <div className='autofill-setting-row'><span>本次会话允许模拟回车提交</span><Switch checked={this.state.advancedSubmit === true} onChange={advancedSubmit => this.setState({ advancedSubmit })} /></div>
                       <div className='autofill-setting-row'>
                         <span>填充后复制密码</span>
                         <Switch size='small' checked={autofillCopyPassword} onChange={this.handleAutofillCopyPasswordChange} />
@@ -683,9 +692,7 @@ export default class AccountForm extends React.Component {
             value={linkValue}
             suffix={(
               <span className='account-form-suffix-actions'>
-                <Tooltip title='直接填充并登录'>
-                  <Button type='text' aria-label='直接填充并登录' icon={<SendOutlined />} onClick={this.handleAutofill} />
-                </Tooltip>
+                {this.state.advancedSubmit === true && <Tooltip title='填充后模拟回车提交'><Button type='text' aria-label='填充后模拟回车提交' icon={<SendOutlined />} onClick={() => this.handleAutofill(true)} /></Tooltip>}
                 <Tooltip title='复制链接'>
                   <Button type='text' aria-label='复制链接' icon={<CopyOutlined />} onClick={this.handleCopy('linkValue')} />
                 </Tooltip>
@@ -726,6 +733,7 @@ export default class AccountForm extends React.Component {
             </div>
             <Input.Password
               autoFocus
+              aria-label='动态验证码密钥'
               value={totpInput}
               onChange={this.handleTotpInputChange}
               placeholder='例如 JBSWY3DPEHPK3PXP 或 otpauth://totp/...'

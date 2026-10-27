@@ -1,20 +1,29 @@
 # Android 手机配套 App
 
-首版面向个人使用，通过 WebDAV 与 uTools 插件、Windows 独立客户端等支持 `utpm-sync-v1` 的客户端双向同步。Android 最低版本为 7.0（API 24），React Native 固定为 0.87.1。手机支持离线增删改、分组、收藏、搜索、密码历史、随机密码、TOTP、可选生物识别和扫码连接；Android 8.0（API 26）以上还支持认证后手动选择账号的系统自动填充。
+面向个人使用，通过 WebDAV 与 uTools 插件、Windows 独立客户端等支持 `utpm-sync-v1` 的客户端双向同步。Android 最低版本为 7.0（API 24），React Native 固定为 0.87.1。手机支持离线增删改、分组、收藏、搜索、密码历史、随机密码、TOTP、可选生物识别和扫码连接；Android 8.0（API 26）以上还支持认证后手动选择账号的系统自动填充。源码定位见 [Module 导航](MODULE_LAYOUT.md)。
 
 ## 安装与首次连接
 
 1. 若使用 uTools 作为桌面端，在 uTools 开发者工具重新加载本仓库的 `dist/plugin.json` 并解锁密码库。旧 CBC 密文会在成功解锁时迁移。
 2. 打开设置 →「手机 App / WebDAV 双向同步」，填写自建 WebDAV 的**目录**、用户名和密码，点击「初始化手机同步」。免密码进入或解锁会话失效时，会弹出主密码验证框，输入开门密码后继续初始化。该目录需要已经存在，且账号可以创建子目录和读写文件。
 
-也可在 Windows 独立客户端创建或连接同一 WebDAV 密码库，再在手机填写相同目录和 WebDAV 凭据、输入同一主密码连接。Android 只连接已初始化的密码库；Windows 客户端的配置见 [WINDOWS_APP.md](WINDOWS_APP.md)，uTools 配置步骤见下文。
 3. 将预览 APK 安装到安卓手机。预览包内置界面资源，不需要运行 Metro；预览与正式版本使用不同应用 ID，可并存，但本地库和生物识别设置相互独立。
 4. 手机填写**同一 WebDAV 目录**和凭据，连接后输入电脑密码库的主密码。成功解锁后本地保存加密密码库。
 5. 在手机和电脑分别修改不同账号，确认另一端收到更改，再测试同一账号并发修改及冲突处理。
 
-使用 uTools 插件作为桌面端且已启用同步时，可点击“扫码连接手机”。此二维码配对流程由 uTools 插件提供，Windows 独立客户端使用手机端手动填写连接配置。配对码使用密码库密钥进行 AES-GCM 加密，绑定密码库、同步代次、随机标识和 3 分钟有效期。手机连接页点击“扫描电脑配对码”，只需输入一次密码库主密码，核对解密后的 WebDAV 地址和用户名，确认后连接并解锁。手机拒绝与配对信息不一致的云端库；相机仅在用户点击扫描后启用，不保存扫描图片。超长连接配置应手动填写。
+Android 只连接已初始化的密码库。已有同步库可跳过上面第 1–2 步；也可在 Windows 独立客户端或 Edge 独立模式创建同步库，再在手机填写相同目录和 WebDAV 凭据、输入同一主密码连接。Windows 配置见 [WINDOWS_APP.md](WINDOWS_APP.md)，Edge 配置见 [EDGE_EXTENSION.md](EDGE_EXTENSION.md)。
+
+使用 uTools 插件作为桌面端且已启用同步时，可点击“扫码连接手机”。uTools 和 Windows 的同步设置均可生成加密配对码，也可在手机手动填写连接配置。配对码使用密码库密钥进行 AES-GCM 加密，绑定密码库、同步代次、随机标识和 3 分钟有效期。手机连接页点击“扫描电脑配对码”，只需输入一次密码库主密码，核对解密后的 WebDAV 地址和用户名，确认后连接并解锁。手机拒绝与配对信息不一致的云端库；相机仅在用户点击扫描后启用，不保存扫描图片。超长连接配置应手动填写。
 
 二维码含加密连接凭据，请勿转发或长期保存。成功连接后，本设备记录该随机标识并拒绝再次消费；此处不是服务器上的全局一次性兑换，同一有效码在另一台已知主密码的设备上仍可使用。手机与 uTools 电脑时间应正确，过期后在 uTools 重新生成。取消或新库连接失败不会删除原本地密码库。
+
+## 文件备份与条目边界
+
+当前预览包为 `artifacts/password-vault-1.0.6-preview-arm64-v8a.apk`（versionCode 7）。保留 1.0.5 旧包用于历史核对；新包的系统文件选择器与 Autofill 仍需真机验收。
+
+设置可用系统文件保存器导出加密 JSON，或选择加密文件恢复；剪贴板保留为备用。选择文件触发后台锁定时，保留的只是加密文件文本，回到应用解锁后继续验证，不放宽后台锁定。单文件限制 64 MB，取消不修改库。恢复只接受当前同一库、同一代次；合并本机最新状态，保留待上传修改。
+
+新建仅开放登录条目；旧银行卡、便签保留类型、内容和可编辑入口，不自动转换。未知类型不能当作登录填充。健康检查只评价登录密码，“本库未保存 TOTP”是信息项，不表示网站未开 2FA，也不扣分。类型、标签、未知字段通过编辑、同步、加密备份保持。
 
 ## 系统自动填充
 
@@ -30,7 +39,7 @@ HTTPS 默认校验证书。自签证书需要通过正常的证书信任配置�
 
 连接检查会在独立同步目录内创建随机测试文件，验证强 ETag、有效/无效 If-Match、If-None-Match，再尝试清理。条件写入不可用时自动验证 WebDAV 独占锁，包括重复加锁、无令牌/错误令牌上传、有效令牌上传和失效令牌拒绝。两种写入保护都不可用的服务仅可继续使用原有备份功能；清理失败可能留有不包含密码的 `probe-*.json`。
 
-`hacdias/webdav` 可使用独占锁兼容模式：uTools 同步面板显示能力提示，手机首次连接也会提示。Windows 客户端当前未显示此提示。该模式不支持多个设备同时上传同一密码库，上传被串行执行；锁占用、网络中断或锁过期时保留待上传修改，稍后重试。三方合并和冲突保留继续工作。所有设备须更新到支持该模式的版本；客户端在获取锁后重新校验 ETag，版本不符就拉取合并，写入携带锁令牌，不使用无条件覆盖。锁申请 60 秒租期，进程退出时未释放的锁由服务器到期清理。
+`hacdias/webdav` 可使用独占锁兼容模式：uTools 同步面板显示能力提示，手机首次连接也会提示。Windows 设置也显示该兼容提示。该模式不支持多个设备同时上传同一密码库，上传被串行执行；锁占用、网络中断或锁过期时保留待上传修改，稍后重试。三方合并和冲突保留继续工作。所有设备须更新到支持该模式的版本；客户端在获取锁后重新校验 ETag，版本不符就拉取合并，写入携带锁令牌，不使用无条件覆盖。锁申请 60 秒租期，进程退出时未释放的锁由服务器到期清理。
 
 ## 同步行为
 
@@ -60,7 +69,7 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 
 ## 构建
 
-需要 Node.js 22.13+ 或 24.3+、JDK、Android Platform 37.0、Build Tools 37.0.0、NDK 27.1.12297006、CMake 3.22.1。依赖安装在 `mobile` 目录执行 `npm ci`。PowerShell 脚本只支持 PowerShell 7。
+手机独立工具链使用 Node.js 22.x 的 22.13+ 或 24.x 的 24.3+、JDK、Android Platform 37.0、Build Tools 37.0.0、NDK 27.1.12297006、CMake 3.22.1。手机工程的 engines 与 React Native / Metro 0.87.1 对齐，也允许 Node.js 26+；根工程完整工具链的最低版本更高，联合开发时需同时满足两份 engines，详见 [根目录说明](README.md)。依赖安装在 `mobile` 目录执行 `npm ci`。PowerShell 脚本只支持 PowerShell 7。
 
 **保存格式：UTF-8 with BOM | CRLF**（`scripts/build-mobile.ps1`）
 
@@ -68,11 +77,11 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview -JdkPath 'D:\app\jdk'
 ```
 
-该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包，模拟器可传 `-Architecture x86_64`。当前产物为 `artifacts/password-vault-1.0.5-preview-arm64-v8a.apk`（`versionCode=6`），测试签名预览包仅供个人验收。每次预览修复都会递增 Android `versionCode`，便于确认手机实际安装了新版。原生测试使用该模板提供的 `testDebugUnitTest` 任务，测试的是与预览版共用的 Kotlin 源码。
+该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包，模拟器可传 `-Architecture x86_64`。当前产物为 `artifacts/password-vault-1.0.5-preview-arm64-v8a.apk`（`versionCode=6`），测试签名预览包仅供个人验收。安装验收需同时核对版本号、APK SHA-256 和本机安装结果；同版本重打包时，版本号不能独立证明手机已安装当前代码。原生测试使用 `testDebugUnitTest` 任务，测试与预览版共用的 Kotlin 源码。
 
-工具链和缓存默认存放在当前工作目录的 `tmp/android-toolchain/`：`sdk` 为 Android SDK/NDK，`gradle` 为 Gradle 及 Maven 依赖，`npm-cache` 为 npm 缓存，`android-user` 和 `temp` 为 Android 配置与临时目录。根工程和手机工程的 `.npmrc` 均使用项目缓存。本次旧下载副本保留在 `tmp/android-download-cache/`，这些目录不提交 Git。
+工具链和缓存默认存放在当前工作目录的 `tmp/android-toolchain/`：`sdk` 为 Android SDK/NDK，`gradle` 为 Gradle 及 Maven 依赖，`npm-cache` 为 npm 缓存，`android-user` 和 `temp` 为 Android 配置与临时目录。根工程和手机工程的 `.npmrc` 均使用项目缓存。这些目录不提交 Git，且属于仍在使用的构建依赖，不应当作普通会话残留清理。
 
-本机 C 盘的 `C:\Users\trave\.codex\android-sdk`、`C:\Users\trave\.gradle`、`C:\Users\trave\.android\cache`、`C:\Users\trave\.codex\utpm-android-temp` 仅作为指向上述工作目录的 Junction 链接，以兼容现有构建缓存和 Java/Android 工具对中文路径的限制；实际文件存放在 D 盘。构建脚本仅在链接目标确实属于当前工程时使用兼容路径，否则使用工程内路径。移动或重命名整个仓库后需重新调整链接。
+用户目录中的 `.codex/android-sdk`、`.gradle` 和 `.codex/utpm-android-temp` 可作为指向上述工具链的 Junction 兼容路径。构建脚本仅在链接目标确实属于当前工程时使用兼容路径，否则使用工程内路径；不会因同名目录存在就使用其他项目的工具链。移动或重命名仓库后需重新核对链接。
 
 正式包使用 `-Variant release`，必须通过环境变量提供仓库外的 `UTPM_KEYSTORE`、`UTPM_STORE_PASSWORD`、`UTPM_KEY_ALIAS`、`UTPM_KEY_PASSWORD`。脚本不会生成、输出或提交签名密钥和密码，也不会将缺少正式签名的构建冒充正式 APK。正式签名应在 Android 16 真机与实际自建 WebDAV 验收完成后进行。
 
@@ -80,7 +89,7 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 
 - uTools / Edge：`npm run check`、`npm run check:edge`。
 - Windows：`npm run test:windows`、`npm run test:ai:ui`、`npm run windows:build`；安装包用 `npm run windows:package`。
-- 手机：在 `mobile` 执行 `npx tsc --noEmit`、`npm test -- --runInBand`；构建脚本同时执行原生 JVM 测试。
+- 手机：在 `mobile` 执行 `npm run typecheck`、`npm run lint`、`npm test -- --runInBand`；构建脚本同时执行原生 JVM 测试。
 - JVM 测试使用提交的**虚构凭据**样例对照 Node.js 密文，验证中文/特殊字符、scrypt、BCrypt、密码历史、TOTP、篡改拒绝。
 - 手机控制层测试模拟原生边界，覆盖离线编辑、重启恢复、失败事务、旧编辑窗口拒绝覆盖、并发冲突、锁定中止网络。
 - 实际 NAS、uTools/Edge、Windows 10/11 安装/升级/卸载与托盘、快捷键、DPAPI、WebDAV、安卓设备的 Keystore、生物识别、后台锁定和剪贴板行为，必须另做实际验收；自动化构建不代表这些项目已通过。

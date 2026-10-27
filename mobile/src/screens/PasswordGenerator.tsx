@@ -34,6 +34,8 @@ export function PasswordGenerator({
                 key={preset}
                 accessibilityRole="button"
                 accessibilityLabel={`预设长度 ${preset} 位`}
+                accessibilityState={{ selected: active }}
+                hitSlop={4}
                 onPress={() => setLength(preset)}
                 style={[s.presetChip, active && s.presetChipActive]}
               >
@@ -46,7 +48,12 @@ export function PasswordGenerator({
             );
           })}
         </View>
-        <Field label="密码长度（12–128）" value={length} onChange={setLength} />
+        <Field
+          label="密码长度（12–128）"
+          value={length}
+          onChange={setLength}
+          keyboardType="number-pad"
+        />
         <Button
           title="生成密码"
           onPress={() =>

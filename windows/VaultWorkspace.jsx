@@ -1,3 +1,5 @@
+import { VaultTools } from './ui/VaultTools'
+import { ImportWorkspace } from './ui/ImportWorkspace'
 import { GroupTabs } from './ui/GroupTabs'
 import { AccountList } from './ui/AccountList'
 import { AccountInspector } from './ui/AccountInspector'
@@ -90,6 +92,8 @@ export function App() {
   const [trashList, setTrashList] = useState([]) // 本地回收站
   const [editor, setEditor] = useState(null)
   const [settings, setSettings] = useState(false)
+  const [tools, setTools] = useState(null)
+  const [importKind, setImportKind] = useState('')
   const [aiDialogOpen, setAiDialogOpen] = useState(false)
   const [aiDialogSettings, setAiDialogSettings] = useState(null)
   const [quick, setQuick] = useState(false)
@@ -112,20 +116,32 @@ export function App() {
   const [tabScroll, setTabScroll] = useState({ left: false, right: false })
   const groupTabsSignature = JSON.stringify((snapshot.groups || []).map((group) => [group.id, group.name]))
 
-  // 从本地 localStorage 加载回收站
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('utpm_desktop_trash')
-      if (stored) setTrashList(JSON.parse(stored))
-    } catch (_) {}
-  }, [])
-
-  const saveTrash = (nextList) => {
-    setTrashList(nextList)
-    try {
-      localStorage.setItem('utpm_desktop_trash', JSON.stringify(nextList))
-    } catch (_) {}
+  const saveTrash = async (nextList) => {
+    const keep = new Set(nextList.map(item => item.trashId))
+    const ids = trashList.filter(item => !keep.has(item.trashId)).map(item => item.trashId)
+    if (!ids.length) return
+    await desk.call('trash.purge', { ids, confirmed: true })
+    setTrashList(await desk.call('trash.list'))
   }
+
+  useEffect(() => {
+    if (!snapshot.unlocked) return
+    const source = localStorage.getItem('utpm_desktop_trash')
+    if (!source || source === '[]') return
+    let items
+    try { items = JSON.parse(source); if (!Array.isArray(items)) return } catch (_) { return }
+    const modal = Modal.confirm({
+      title: '迁移旧回收站摘要',
+      content: '旧记录没有密码库标识，通常也没有完整密码。确认这些记录属于当前密码库后，可将它们加密归档；取消会保留原记录。',
+      okText: '归入当前库并加密',
+      onOk: async () => {
+        const result = await desk.call('trash.importLegacy', { items, confirmed: true })
+        if (result.verified && localStorage.getItem('utpm_desktop_trash') === source) localStorage.removeItem('utpm_desktop_trash')
+        setTrashList(await desk.call('trash.list'))
+      }
+    })
+    return () => modal.destroy()
+  }, [snapshot.unlocked])
 
   const refresh = useCallback(async () => {
     try {
@@ -134,11 +150,13 @@ export function App() {
       if (statusData.unlocked) {
         try {
           setSyncStatus(await desk.call('sync.status'))
+          setTrashList(await desk.call('trash.list'))
         } catch (_) {
           setSyncStatus(null)
         }
       } else {
         setSyncStatus(null)
+        setTrashList([])
       }
     } catch (failure) {
       setSnapshot({
@@ -183,6 +201,8 @@ export function App() {
       if (event === 'locked') {
         setQuick(false)
         setAiDialogOpen(false)
+        setEditor(null); setImportKind(''); setTools(null); setSettings(false)
+        setTrashList([]); setRevealedPassword(''); setDetailOpen(false)
         refresh()
       }
       if (event === 'state-changed') refresh()
@@ -286,7 +306,7 @@ export function App() {
   const allTags = useMemo(() => {
     const counts = new Map()
     ;(snapshot.accounts || []).forEach((account) => {
-      extractTags(account.remark).forEach((name) => {
+      extractTags(account).forEach((name) => {
         counts.set(name, (counts.get(name) || 0) + 1)
       })
     })
@@ -312,7 +332,7 @@ export function App() {
       if (favoritesOnly && !account.favorite) return false
       if (groupId && (!descendantGroupIds || !descendantGroupIds.has(account.groupId))) return false
       if (tagFilters.length > 0) {
-        const accTags = extractTags(account.remark)
+        const accTags = extractTags(account)
         if (!tagFilters.every((t) => accTags.includes(t))) return false
       }
       if (query) {
@@ -494,13 +514,19 @@ export function App() {
         : { field, direction: 'asc' }
     )
 
-  const toggleAccount = (id) =>
+  const toggleAccount = (id) => {
+    if (selectedId === id && detailOpen && !selectedIds.has(id)) {
+      setDetailOpen(false)
+      setSelectedId('')
+      return
+    }
     setSelectedIds((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
+  }
 
   const toggleVisible = (checked) =>
     setSelectedIds((current) => {
@@ -603,35 +629,12 @@ export function App() {
           </div>
           <h1>无法读取本机密码库</h1>
           <Alert type="error" showIcon message={snapshot.error} />
-          <p className="gate-lead">检测到 Windows 会话或存储凭据不匹配。系统支持安全备份后重新初始化密码库。</p>
+          <p className="gate-lead">原密码库文件未修改，请核对当前 Windows 用户和系统安全存储。</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
             <Button type="primary" block onClick={refresh}>
               重新检查
             </Button>
-            <Button
-              danger
-              block
-              onClick={() => {
-                Modal.confirm({
-                  title: '重置并新建密码库？',
-                  content: '系统会自动备份当前文件为 .bak，不会丢失原有数据。重置后您可以创建新密码库或连接 WebDAV。',
-                  okText: '安全备份并重置',
-                  okButtonProps: { danger: true },
-                  cancelText: '取消',
-                  onOk: async () => {
-                    try {
-                      await desk.resetVault()
-                      await refresh()
-                      message.success('已安全重置，请创建新密码库')
-                    } catch (e) {
-                      message.error(e.message || '重置失败')
-                    }
-                  }
-                })
-              }}
-            >
-              备份当前文件并重新初始化
-            </Button>
+            <Alert type="info" message="原密码库文件保持不变。请恢复原 Windows 用户会话或安全存储后重试；解锁后可在设置中校验加密备份并删除本机库。" />
           </div>
         </section>
       </GateShell>
@@ -646,14 +649,11 @@ export function App() {
   const removeAccount = (account) =>
     Modal.confirm({
       title: '删除这个账号？',
-      content: `“${account.title}”将移入回收站。你随时可以在侧边栏回收站中恢复，或在彻底清理前找回。`,
+      content: `“${account.title}”将完整加密存入本机回收站。恢复前若原分组已删除，需要重新选择分组。`,
       okText: '移入回收站',
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
-        // 记录到本地回收站
-        const trashed = { ...account, deletedAt: Date.now() }
-        saveTrash([trashed, ...trashList.filter((item) => item.id !== account.id)])
         await desk.call('accounts.delete', { id: account.id, expectedRev: account.rev })
         setSelectedIds((current) => {
           const next = new Set(current)
@@ -672,15 +672,21 @@ export function App() {
   // 从回收站恢复
   const restoreFromTrash = async (item) => {
     try {
-      await desk.call('accounts.create', {
-        title: item.title,
-        username: item.username,
-        password: item.password || '',
-        link: item.link || '',
-        remark: item.remark || '',
-        groupId: item.groupId || snapshot.groups[0]?.id || ''
-      })
-      saveTrash(trashList.filter((row) => row.id !== item.id))
+      const groupId = snapshot.groups.some(group => group.id === item.groupId) ? item.groupId : undefined
+      const restore = async (targetGroup, confirmLegacy = false) => {
+        await desk.call('trash.restore', { trashId: item.trashId, groupId: targetGroup, confirmLegacy })
+        await refresh()
+      }
+      if (item.legacy || !groupId) {
+        let target = groupId || snapshot.groups[0]?.id
+        Modal.confirm({
+          title: item.legacy ? '恢复旧回收站摘要？' : '选择恢复分组',
+          content: <div>{item.legacy && <Alert type="warning" message="旧摘要通常没有密码、TOTP 和历史，只能恢复实际保留的字段。" />}<Select defaultValue={target} style={{ width: '100%' }} options={snapshot.groups.map(group => ({ value: group.id, label: group.name }))} onChange={value => { target = value }} /></div>,
+          onOk: () => restore(target, Boolean(item.legacy))
+        })
+        return
+      }
+      await restore(groupId)
       message.success(`已恢复“${item.title}”`)
       await refresh()
     } catch (failure) {
@@ -696,8 +702,8 @@ export function App() {
       okText: '彻底清空',
       okButtonProps: { danger: true },
       cancelText: '取消',
-      onOk: () => {
-        saveTrash([])
+      onOk: async () => {
+        await saveTrash([])
         message.success('回收站已清空')
       }
     })
@@ -804,56 +810,6 @@ export function App() {
     desk.openExternal(link).catch((failure) => message.error(failure.message))
   }
 
-  if (loading) {
-    return (
-      <div className={'desktop-shell loading-shell theme-' + themeStyle} data-theme-style={themeStyle}>
-        <main className="gate-wrap">
-          <div className="gate-panel" style={{ textAlign: 'center', padding: '60px 40px' }}>
-            <Spin size="large" tip="正在加载密码库..." />
-          </div>
-        </main>
-      </div>
-    )
-  }
-
-  if (snapshot.connection === 'storage-error') {
-    return (
-      <div className={'desktop-shell gate-error-shell theme-' + themeStyle} data-theme-style={themeStyle}>
-        <main className="gate-wrap">
-          <div className="gate-panel">
-            <div className="gate-mark">
-              <SafetyCertificateOutlined />
-            </div>
-            <h1>密码库存储异常</h1>
-            <p className="gate-lead">无法读取本地加密数据。这可能是因为数据正在被另一个客户端同步更新或会话已重置。</p>
-            <Alert type="error" showIcon message={snapshot.error || '无法读取密码库数据'} />
-            <div style={{ marginTop: 24, display: 'flex', gap: 12 }}>
-              <Button type="primary" block onClick={refresh}>
-                重试读取
-              </Button>
-              <Button
-                block
-                danger
-                onClick={async () => {
-                  if (window.confirm('确定要重置本地密码库数据吗？如果已有 WebDAV 备份，重新连接即可恢复。')) {
-                    try {
-                      await desk.resetVault()
-                      await refresh()
-                    } catch (e) {
-                      message.error(e.message)
-                    }
-                  }
-                }}
-              >
-                重置密码库
-              </Button>
-            </div>
-          </div>
-        </main>
-      </div>
-    )
-  }
-
   return (
     <div
       className={
@@ -884,7 +840,6 @@ export function App() {
           )}
           <b className="brand-name">墨匣</b>
           <span className="brand-sub-title">密码管理器</span>
-          <span className="brand-motto">{sidebarCollapsed ? '安全管理 · 随时可得' : '收纳 · 守护 · 随时可得'}</span>
           {!sidebarCollapsed && (
             <Button
               type="text"
@@ -941,6 +896,7 @@ export function App() {
           <header className="toolbar">
             <Input
               ref={searchRef}
+              aria-label="搜索密码库"
               className="search-field"
               prefix={<SearchOutlined className="search-icon" />}
               suffix={<kbd className="search-kbd">Ctrl + K</kbd>}
@@ -962,9 +918,11 @@ export function App() {
                 menu={{
                   items: [
                     { key: 'migration', icon: <ImportOutlined />, label: '从 uTools 迁移' },
+                    { key: 'csv', label: '浏览器 CSV' },
+                    { key: 'aiImport', label: 'AI 智能导入' },
                     { key: 'restore', icon: <DownloadOutlined />, label: '恢复加密备份' }
                   ],
-                  onClick: ({ key }) => (key === 'migration' ? setMigration(true) : restoreEncrypted())
+                  onClick: ({ key }) => key === 'csv' || key === 'aiImport' ? setImportKind(key === 'csv' ? 'csv' : 'ai') : (key === 'migration' ? setMigration(true) : restoreEncrypted())
                 }}
                 trigger={['click']}
               >
@@ -980,6 +938,8 @@ export function App() {
               <Dropdown
                 menu={{
                   items: [
+                    { key: 'generate', label: '生成密码' },
+                    { key: 'health', label: '密码健康检查' },
                     { key: 'tags', icon: <TagOutlined />, label: '标签管理' },
                     { key: 'sync', icon: <CloudSyncOutlined />, label: '同步设置' },
                     { key: 'settings', icon: <SettingOutlined />, label: '偏好设置' },
@@ -988,6 +948,7 @@ export function App() {
                   ],
                   onClick: ({ key }) => {
                     if (key === 'lock') desk.lock().then(refresh)
+                    else if (key === 'generate' || key === 'health') setTools({ mode: key })
                     else if (key === 'tags') setTagModal(true)
                     else setSettings(true)
                   }
@@ -1143,6 +1104,7 @@ export function App() {
                     saveTrash,
                     handleCopyPassword,
                     handleCopyUsername,
+                    openHistory: account => setTools({ mode: 'history', account }),
                     toggleFavorite,
                     openEditorFor,
                     removeAccount,
@@ -1153,7 +1115,7 @@ export function App() {
               </div>
 
               {/* 右侧抽屉 / 详情面板（高保真还原原型图 2） */}
-              {detailOpen && (
+              {detailOpen && !viewTrash && (
                 <AccountInspector
                   model={{
                     snapshot,
@@ -1163,6 +1125,7 @@ export function App() {
                     selectedAccount
                   }}
                   actions={{
+                    openHistory: account => setTools({ mode: 'history', account }),
                     toggleFavorite,
                     openEditorFor,
                     removeAccount,
@@ -1185,16 +1148,28 @@ export function App() {
               <span>共 {visibleAccounts.length} 个账户</span>
               <div className="footer-status">
                 <span className="security-status">
-                  <SafetyCertificateOutlined /> 已锁定保护
+                  <SafetyCertificateOutlined /> 已解锁
                 </span>
-                <span className="sync-status-indicator" onClick={() => setSettings(true)} style={{ cursor: 'pointer' }}>
+                <span
+                  className="sync-status-indicator"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSettings(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setSettings(true)
+                    }
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <i className={'sync-dot' + (syncStatus?.enabled ? ' online' : '')} />
-                  上次同步：
+                  待上传 {syncStatus?.pending || 0} · 冲突 {syncStatus?.conflicts || 0} · 上次同步：
                   {syncStatus?.lastSuccess
                     ? formatDate(syncStatus.lastSuccess)
                     : syncStatus?.enabled
-                    ? '连接正常'
-                    : '2024-12-01 14:28'}
+                    ? '尚未成功同步'
+                    : '未启用'}
                 </span>
               </div>
             </footer>
@@ -1203,6 +1178,8 @@ export function App() {
       </div>
 
       {/* 弹窗与抽屉 */}
+      {tools && <VaultTools {...tools} onClose={() => setTools(null)} />}
+      {importKind && <ImportWorkspace kind={importKind} snapshot={snapshot} refresh={refresh} onClose={() => setImportKind('')} onSettings={() => { setImportKind(''); setSettings(true) }} />}
       {editor && (
         <AccountEditor
           value={editor}
@@ -1290,7 +1267,7 @@ export function App() {
         onOk={importFromUtools}
       >
         <p>
-          选择现有 uTools 导出的 JSON 加密备份，并输入该密码库的开门密码。数据会在本机解密后重新加密；源文件不会被修改。
+          选择 uTools 加密备份并输入原开门密码；源文件不会被修改。
         </p>
         <label className="field-label">原 uTools 开门密码</label>
         <Input.Password

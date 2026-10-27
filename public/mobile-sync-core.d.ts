@@ -5,6 +5,9 @@ export interface VaultDoc {
   groupId?: string;
   sort?: number;
   favorite?: boolean;
+  templateType?: string;
+  tags?: string[];
+  tagsVersion?: number;
   title?: string;
   username?: string;
   password?: string;

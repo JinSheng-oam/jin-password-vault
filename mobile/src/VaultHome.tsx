@@ -192,6 +192,7 @@ export function VaultHome(props: VaultHomeProps) {
         disabled: props.busyFavorite !== '',
       }}
       disabled={props.busyFavorite !== ''}
+      hitSlop={card ? 8 : 6}
       onPress={() => props.onToggleFavorite(account)}
       style={({ pressed }) => [
         card ? styles.cardStar : styles.quickActionButton,
@@ -256,6 +257,7 @@ export function VaultHome(props: VaultHomeProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={'查看同步状态，' + props.syncText}
+              hitSlop={6}
               onPress={props.onSyncDetails}
               style={({ pressed }) => [
                 styles.sync,
@@ -294,6 +296,7 @@ export function VaultHome(props: VaultHomeProps) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="密码安全与健康检查"
+                hitSlop={5}
                 onPress={props.onOpenHealthCheck}
                 style={({ pressed }) => [
                   styles.iconButton,
@@ -306,6 +309,7 @@ export function VaultHome(props: VaultHomeProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="锁定密码库"
+              hitSlop={5}
               onPress={props.onLock}
               style={({ pressed }) => [
                 styles.iconButton,
@@ -341,6 +345,7 @@ export function VaultHome(props: VaultHomeProps) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="清空搜索"
+              hitSlop={8}
               onPress={() => props.onQueryChange('')}
               style={styles.clearBtn}
             >
@@ -382,7 +387,9 @@ export function VaultHome(props: VaultHomeProps) {
                       key={account._id}
                       style={[
                         styles.shortcut,
-                        { width: Math.max(142, (width - 46) / 2) },
+                        {
+                          width: Math.min(220, Math.max(142, (width - 46) / 2)),
+                        },
                       ]}
                     >
                       <Pressable
@@ -532,6 +539,7 @@ export function VaultHome(props: VaultHomeProps) {
                   accessibilityLabel={
                     '复制账号 ' + (item.title || '') + ' 用户名'
                   }
+                  hitSlop={6}
                   onPress={() => props.onCopyUsername!(item)}
                   style={({ pressed }) => [
                     styles.quickActionButton,
@@ -547,6 +555,7 @@ export function VaultHome(props: VaultHomeProps) {
                   accessibilityLabel={
                     '复制账号 ' + (item.title || '') + ' 密码'
                   }
+                  hitSlop={6}
                   onPress={() => props.onCopyPassword!(item)}
                   style={({ pressed }) => [
                     styles.quickActionButton,
@@ -562,6 +571,7 @@ export function VaultHome(props: VaultHomeProps) {
                   accessibilityLabel={
                     '复制账号 ' + (item.title || '') + ' 动态验证码'
                   }
+                  hitSlop={6}
                   onPress={() => props.onCopyTotp!(item)}
                   style={({ pressed }) => [
                     styles.quickActionButton,
@@ -573,19 +583,6 @@ export function VaultHome(props: VaultHomeProps) {
                 </Pressable>
               ) : null}
               {favoriteButton(item)}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  '打开账号详情 ' + (item.title || '未命名账号')
-                }
-                onPress={() => props.onOpenAccount(item)}
-                style={({ pressed }) => [
-                  styles.chevronButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="right" size={14} color={palette.muted} />
-              </Pressable>
             </View>
           </View>
         )}
@@ -640,7 +637,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: palette.favorite,
     borderWidth: 1,
-    borderColor: '#DCE7F9',
+    borderColor: palette.favoriteBorder,
   },
   countBadgeText: {
     fontSize: 12,
@@ -658,7 +655,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 36,
+    minHeight: 36,
+    paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 10,
     backgroundColor: palette.soft,
@@ -668,11 +666,11 @@ const styles = StyleSheet.create({
   },
   syncSuccess: {
     backgroundColor: palette.accentSurface,
-    borderColor: '#A7F3D0',
+    borderColor: palette.accentBorder,
   },
   syncWarningPill: {
     backgroundColor: palette.dangerSurface,
-    borderColor: '#FECDCA',
+    borderColor: palette.dangerBorder,
   },
   syncText: {
     fontSize: 12,
@@ -695,7 +693,8 @@ const styles = StyleSheet.create({
   },
   search: {
     marginHorizontal: 18,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 4,
     borderRadius: 12,
     paddingHorizontal: 13,
     flexDirection: 'row',
@@ -715,7 +714,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: palette.ink,
-    height: '100%',
+    minHeight: 36,
   },
   clearBtn: {
     paddingHorizontal: 8,
@@ -729,7 +728,13 @@ const styles = StyleSheet.create({
     color: palette.ink,
   },
   scroll: { flex: 1, backgroundColor: palette.bg },
-  listContent: { paddingHorizontal: 18, paddingBottom: 18 },
+  listContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+  },
   favoritesSection: { paddingTop: 16 },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -753,7 +758,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: '#DCE7F9',
+    borderColor: palette.favoriteBorder,
     minHeight: 108,
     overflow: 'hidden',
   },
@@ -828,7 +833,8 @@ const styles = StyleSheet.create({
   filterContent: { gap: 8 },
   chip: {
     minWidth: 52,
-    height: 33,
+    minHeight: 36,
+    paddingVertical: 6,
     paddingHorizontal: 13,
     borderRadius: 10,
     borderWidth: 1,
@@ -847,7 +853,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.muted,
   },
-  selectedChipText: { color: '#FFFFFF', fontWeight: '700' },
+  selectedChipText: { color: palette.onPrimary, fontWeight: '700' },
   resultCaption: {
     fontSize: 12,
     lineHeight: 18,
@@ -863,7 +869,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.line,
     paddingLeft: 12,
-    paddingRight: 8,
+    paddingRight: 10,
     marginBottom: 8,
   },
   accountContent: {
@@ -885,18 +891,12 @@ const styles = StyleSheet.create({
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginLeft: 4,
-  },
-  chevronButton: {
-    width: 24,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+    marginLeft: 6,
   },
   quickActionButton: {
-    width: 33,
-    height: 33,
+    width: 36,
+    height: 36,
     borderRadius: 9,
     backgroundColor: palette.soft,
     alignItems: 'center',
@@ -949,7 +949,8 @@ const styles = StyleSheet.create({
     borderColor: palette.line,
   },
   addButton: {
-    height: 46,
+    minHeight: 48,
+    paddingVertical: 12,
     borderRadius: 12,
     backgroundColor: palette.navy,
     flexDirection: 'row',
@@ -958,7 +959,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   addText: {
-    color: '#FFFFFF',
+    color: palette.onPrimary,
     fontSize: 15,
     lineHeight: 22,
     fontWeight: '700',

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputProps,
   View,
 } from 'react-native';
 import { AppIcon, type IconName } from './icons';
@@ -67,7 +68,7 @@ export function Button({
 }) {
   const loading = disabled && title.startsWith('正在');
   const symbol = icon || actionIcons[title];
-  const color = danger ? colors.danger : secondary ? colors.primary : '#FFFFFF';
+  const color = danger ? colors.danger : secondary ? colors.primary : colors.onPrimary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -100,6 +101,7 @@ export function Field({
   secret = false,
   multiline = false,
   placeholder,
+  keyboardType,
 }: {
   label: string;
   value: string;
@@ -107,6 +109,7 @@ export function Field({
   secret?: boolean;
   multiline?: boolean;
   placeholder?: string;
+  keyboardType?: TextInputProps['keyboardType'];
 }) {
   const [focused, setFocused] = useState(false);
   return (
@@ -127,6 +130,7 @@ export function Field({
         onBlur={() => setFocused(false)}
         secureTextEntry={secret}
         multiline={multiline}
+        keyboardType={keyboardType}
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="off"
@@ -181,7 +185,7 @@ const styles = StyleSheet.create({
   },
   danger: {
     backgroundColor: colors.dangerSurface,
-    borderColor: '#FECDCA',
+    borderColor: colors.dangerBorder,
   },
   selected: {
     backgroundColor: colors.favorite,

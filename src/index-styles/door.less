@@ -5,7 +5,7 @@ html, body {
   font-size: 14px;
   overflow: hidden;
   color-scheme: light;
-  font-family: system-ui,"PingFang SC","Helvetica Neue","Microsoft Yahei",sans-serif;
+  font-family: system-ui,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
   word-break: break-all;
 }
 
@@ -36,7 +36,7 @@ html, body {
       height: 56px;
       width: 100%;
       button {
-        color: #999;
+        color: #666666;
       }
     }
   }
@@ -49,6 +49,11 @@ html, body {
     border: 1px solid #999;
     position: relative;
     overflow: hidden;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    &:focus-within {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+    }
     .ant-input-password {
       flex: 1;
       background: transparent;
@@ -65,8 +70,8 @@ html, body {
       outline: none;
       font-size: 16px;
       &::-webkit-input-placeholder{
-        color: #ababab;
-        font-weight: 200;
+        color: #666666;
+        font-weight: 400;
       }
     }
   }
@@ -76,7 +81,7 @@ html, body {
     padding: 0 6px;
     box-sizing: border-box;
     button {
-      color: #ababab;
+      color: #666666;
     }
   }
   .door-tooltip {

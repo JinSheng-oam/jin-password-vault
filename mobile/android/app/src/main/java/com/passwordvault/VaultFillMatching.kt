@@ -14,6 +14,7 @@ import org.json.JSONObject
 
 
 internal object VaultFillMatching {
+  fun isLoginType(hasType: Boolean, type: String) = !hasType || type == "login"
   fun extractHost(link: String): String {
     if (link.isBlank()) return ""
     return try {

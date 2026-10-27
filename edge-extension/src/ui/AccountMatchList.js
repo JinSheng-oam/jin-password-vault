@@ -54,7 +54,8 @@ export const AccountMatchList = ({
             <Button
               icon={<CopyOutlined />}
               aria-label={`复制用户名：${account.title || '未命名账号'}`}
-              disabled={!account.username || Boolean(busyId) || Boolean(copying)}
+              loading={copying === account.id + ':username'}
+              disabled={!account.username || Boolean(busyId) || Boolean(copying && copying !== account.id + ':username')}
               onClick={() => onCopy(account, 'username')}
             >
               用户名

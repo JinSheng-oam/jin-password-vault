@@ -1,3 +1,4 @@
+import { isLoginEntry } from '../../public/entry-policy';
 import type { VaultDoc } from '../public-types';
 
 export type HealthIssueType = 'weak' | 'reused' | 'empty' | 'noTotp';
@@ -26,85 +27,8 @@ export interface VaultHealthReport {
   issues: HealthIssue[];
 }
 
-const COMMON_EXACT_WEAK = new Set([
-  '123456',
-  '12345678',
-  '123456789',
-  'password',
-  'password123',
-  'admin',
-  'admin123',
-  'root',
-  'qwerty',
-  '111111',
-  '000000',
-  '888888',
-  'abc123',
-  'welcome',
-]);
-
-/**
- * 评估单个密码的安全强度与得分（0-4）
- */
-export function evaluatePasswordStrength(password: string): {
-  score: number;
-  feedback: string;
-} {
-  if (!password || password.trim().length === 0) {
-    return { score: 0, feedback: '该账号未设置密码' };
-  }
-
-  const trimmed = password.trim().toLowerCase();
-  if (COMMON_EXACT_WEAK.has(trimmed)) {
-    return { score: 0, feedback: '使用常见简单口令，极易被破解' };
-  }
-
-  const length = password.length;
-  if (length < 6) {
-    return { score: 0, feedback: '密码长度小于 6 位，极度不安全' };
-  }
-  if (length < 8) {
-    return { score: 1, feedback: '密码长度不足 8 位，容易被暴力破解' };
-  }
-
-  const hasLower = /[a-z]/.test(password);
-  const hasUpper = /[A-Z]/.test(password);
-  const hasDigit = /[0-9]/.test(password);
-  const hasSpecial = /[^a-zA-Z0-9]/.test(password);
-
-  const diversity = [hasLower, hasUpper, hasDigit, hasSpecial].filter(
-    Boolean,
-  ).length;
-
-  if (diversity === 1 && /^\d+$/.test(password)) {
-    return { score: 1, feedback: '纯数字组合，强度较弱' };
-  }
-  if (diversity === 1 && /^[a-zA-Z]+$/.test(password) && length < 10) {
-    return { score: 1, feedback: '仅包含单一英文字母，缺乏字符多样性' };
-  }
-
-  let calculatedScore = 2;
-  if (length >= 10 && diversity >= 3) {
-    calculatedScore = 3;
-  }
-  if (length >= 14 && diversity >= 3) {
-    calculatedScore = 4;
-  }
-  if (length >= 12 && diversity === 4) {
-    calculatedScore = 4;
-  }
-
-  let feedback = '密码强度良好';
-  if (calculatedScore === 4) {
-    feedback = '密码强度极高，安全抗爆破';
-  } else if (calculatedScore === 3) {
-    feedback = '密码长度与复杂度充足';
-  } else if (calculatedScore === 2) {
-    feedback = '密码强度基本合格，建议增加长度或特殊字符';
-  }
-
-  return { score: calculatedScore, feedback };
-}
+export { evaluatePasswordStrength } from '../../public/password-health';
+import { evaluatePasswordStrength } from '../../public/password-health';
 
 /**
  * 对已解密的账号列表进行全面安全健康检查与评分
@@ -112,7 +36,7 @@ export function evaluatePasswordStrength(password: string): {
 export function analyzeVaultHealth(
   decryptedDocs: VaultDoc[],
 ): VaultHealthReport {
-  const accounts = decryptedDocs.filter(d => d._id.startsWith('account/'));
+  const accounts = decryptedDocs.filter(d => d._id.startsWith('account/') && isLoginEntry(d));
   const totalAccounts = accounts.length;
 
   if (totalAccounts === 0) {
@@ -133,7 +57,7 @@ export function analyzeVaultHealth(
   const emptyAccounts: VaultDoc[] = [];
 
   accounts.forEach(acc => {
-    const pwd = (acc.password || '').trim();
+    const pwd = acc.password || '';
     if (!pwd) {
       emptyAccounts.push(acc);
       return;
@@ -229,8 +153,8 @@ export function analyzeVaultHealth(
           username: acc.username || '',
           groupId: acc.groupId,
           type: 'noTotp',
-          titleText: '未开启双重认证 (2FA)',
-          detail: '建议绑定 TOTP 动态验证码以提高账户安全性',
+          titleText: '本库未保存 TOTP',
+          detail: '这不代表网站未开启双重认证，也可能使用其他验证方式',
           severity: 'info',
         });
       }
@@ -238,9 +162,9 @@ export function analyzeVaultHealth(
   });
 
   // 综合安全分计算（0-100）
-  // 扣分机制：空密码 -25/个，弱密码 -20/个，重复密码 -15/个，无 TOTP -2/个
+  // 扣分机制：空密码 -25/个，弱密码 -20/个，重复密码 -15/个
   const penalty =
-    (emptyCount * 25 + weakCount * 20 + reusedCount * 15 + noTotpCount * 2) /
+    (emptyCount * 25 + weakCount * 20 + reusedCount * 15) /
     Math.max(1, totalAccounts);
 
   const rawScore = Math.max(0, Math.min(100, Math.round(100 - penalty * 2)));

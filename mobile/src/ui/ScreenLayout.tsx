@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppIcon } from './icons';
 import { colors, pageInset } from './theme';
 
@@ -30,6 +30,7 @@ export function PageHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="返回"
+          hitSlop={4}
           onPress={onBack}
           style={({ pressed }) => [
             styles.iconButton,
@@ -40,7 +41,10 @@ export function PageHeader({
         </Pressable>
       ) : null}
       <View style={styles.heading}>
-        <Text style={[styles.title, onBack && styles.detailTitle]}>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, onBack && styles.detailTitle]}
+        >
           {title}
         </Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
@@ -49,6 +53,7 @@ export function PageHeader({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="锁定密码库"
+          hitSlop={4}
           onPress={onLock}
           style={({ pressed }) => [
             styles.iconButton,
@@ -75,22 +80,24 @@ export function ModalScreen({
 }) {
   return (
     <Modal visible animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView
-        style={styles.full}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <SafeAreaView style={styles.full} onTouchStart={onInteract}>
-          <PageHeader title={title} onBack={close} />
-          <ScrollView
-            style={styles.grow}
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-          >
-            {children}
-          </ScrollView>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
+      <SafeAreaProvider>
+        <KeyboardAvoidingView
+          style={styles.full}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <SafeAreaView style={styles.full} onTouchStart={onInteract}>
+            <PageHeader title={title} onBack={close} />
+            <ScrollView
+              style={styles.grow}
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
+              {children}
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaProvider>
     </Modal>
   );
 }
@@ -129,6 +136,9 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 36,
     gap: 16,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   pressed: { opacity: 0.6 },
 });

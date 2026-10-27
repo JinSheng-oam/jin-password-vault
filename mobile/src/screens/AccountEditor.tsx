@@ -1,3 +1,5 @@
+import { entryTags } from '../../../public/entry-tags';
+import { typeLabel } from '../../../public/entry-policy';
 import React from 'react'
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, Switch, Text, View } from 'react-native';
@@ -32,16 +34,21 @@ export function AccountEditor({
   const update = (field: string, value: unknown) =>
     setDraft(current => ({ ...current, [field]: value }));
   useEffect(() => {
+    if (!draft.totp || draft.totp.startsWith('otpauth://')) {
+      setOtp({ code: '', remaining: 0 });
+      setOtpError('');
+      return;
+    }
     let cancelled = false;
     const refresh = async () => {
-      if (!draft.totp || draft.totp.startsWith('otpauth://')) {
-        setOtp({ code: '', remaining: 0 });
-        return;
-      }
       try {
-        const next = JSON.parse(await native.totp(draft.totp));
+        const next = JSON.parse(await native.totp(draft.totp || ''));
         if (!cancelled) {
-          setOtp(next);
+          setOtp(prev =>
+            prev.code === next.code && prev.remaining === next.remaining
+              ? prev
+              : next,
+          );
           setOtpError('');
         }
       } catch (_) {
@@ -81,7 +88,7 @@ export function AccountEditor({
         setSaving(false);
       }
     });
-  const templateType = draft.templateType || 'login';
+  const templateType = Object.prototype.hasOwnProperty.call(draft, 'templateType') ? draft.templateType : 'login';
   return (
     <ModalScreen
       title={original ? '账号详情' : '新增账号'}
@@ -89,6 +96,8 @@ export function AccountEditor({
       onInteract={() => native.touch().catch(() => {})}
     >
       <View style={s.card}>
+        <Text style={s.label}>{typeLabel(draft)}</Text>
+        <Text style={s.muted}>{entryTags(draft).map(tag => `#${tag}`).join(' ')}</Text>
         <View style={s.field}>
           <Text style={s.label}>记录模板</Text>
           <View style={s.templateChips}>
@@ -96,13 +105,15 @@ export function AccountEditor({
               { id: 'login', label: '账号密码' },
               { id: 'card', label: '银行卡' },
               { id: 'note', label: '安全便签' },
-            ].map(t => {
+            ].filter(t => original ? t.id === templateType : t.id === 'login').map(t => {
               const isSelected = templateType === t.id;
               return (
                 <Pressable
                   key={t.id}
                   accessibilityRole="button"
                   accessibilityLabel={'切换模板为' + t.label}
+                  accessibilityState={{ selected: isSelected }}
+                  hitSlop={4}
                   onPress={() => update('templateType', t.id)}
                   style={[s.templateChip, isSelected && s.selectedTemplateChip]}
                 >
@@ -142,6 +153,7 @@ export function AccountEditor({
               value={draft.password || ''}
               onChange={v => update('password', v)}
               secret={!shown}
+              keyboardType="number-pad"
             />
             <View style={s.row}>
               <View style={s.grow}>
@@ -165,6 +177,7 @@ export function AccountEditor({
               label="发卡机构 / 网银地址"
               value={draft.link || ''}
               onChange={v => update('link', v)}
+              keyboardType="url"
             />
             <Field
               label="有效期 / 持卡人姓名 / 备注"
@@ -207,6 +220,7 @@ export function AccountEditor({
               label="关联网址 / 来源说明 (可选)"
               value={draft.link || ''}
               onChange={v => update('link', v)}
+              keyboardType="url"
             />
             <Field
               label="关联口令 / 密码 (可选)"
@@ -269,6 +283,7 @@ export function AccountEditor({
               label="网址"
               value={draft.link || ''}
               onChange={v => update('link', v)}
+              keyboardType="url"
             />
             <Field
               label="备注"
@@ -350,9 +365,6 @@ export function AccountEditor({
             : null}
         </View>
       ) : null}
-      <Text style={s.muted}>
-        保存到本机后自动同步。复制内容默认 30 秒后清理。
-      </Text>
       <Button
         title={saving ? '正在保存…' : '保存账号'}
         disabled={saving}

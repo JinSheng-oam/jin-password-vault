@@ -1,3 +1,4 @@
+import { isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import AccountItem from './AccountItem'
 import AccountRoot from './AccountRoot'
@@ -290,6 +291,7 @@ export default class AccountArea extends React.Component {
       const password = this.getPlainAccountValue(account, 'password')
       if (!username && !password) return
       await window.services.autofillCredential({
+        accountId: account._id,
         username,
         password,
         copyPasswordAfter: window.localStorage.getItem('autofill.copyPasswordAfter') !== '0'

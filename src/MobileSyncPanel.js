@@ -92,7 +92,7 @@ export default function MobileSyncPanel ({ keyIV }) {
         </div>
       </div>
       <div className='setting-edge-description'>
-        在电脑初始化密码库，手机连接同一目录即可离线管理。账号并发修改会自动保留冲突版本。
+        手机端使用同一 WebDAV 目录和主密码。
       </div>
 
       {!status.enabled ? (
@@ -235,7 +235,6 @@ export default function MobileSyncPanel ({ keyIV }) {
         onCancel={cancelUnlock}
         destroyOnHidden
       >
-        <p className='setting-modal-hint'>免密码进入或解锁会话已失效时，需要验证密码库的主密码。请输入开门密码。</p>
         <Input.Password
           aria-label='密码库主密码'
           autoComplete='off'
@@ -247,9 +246,9 @@ export default function MobileSyncPanel ({ keyIV }) {
       </Modal>
 
       <Modal title='手机扫码连接' open={!!pairing && status.enabled} onCancel={() => setPairing(null)} footer={null} destroyOnHidden>
-        <p>在手机连接页点击“扫描电脑配对码”，输入主密码后核对服务器地址。二维码 3 分钟后失效，请勿转发。</p>
+        <p>用手机扫描并核对连接地址，请勿转发配对码。</p>
         {pairing && <QRCode value={pairing.code} size={320} errorLevel='L' />}
-        <p>有效至 {pairing && new Date(pairing.expiresAt).toLocaleTimeString('zh-CN')}。连接凭据已加密，关闭后可重新生成。</p>
+        <p>有效至 {pairing && new Date(pairing.expiresAt).toLocaleTimeString('zh-CN')}</p>
       </Modal>
 
       <Modal

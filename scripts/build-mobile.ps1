@@ -58,6 +58,9 @@ $taskBuilt = Join-Path $taskAndroid "app\build\outputs\apk\$Variant\app-$Variant
 if (-not (Test-Path -LiteralPath $taskBuilt)) { throw '没有生成可安装的已签名 APK。' }
 $taskArtifacts = Join-Path $taskProject 'artifacts'
 New-Item -ItemType Directory -Force -Path $taskArtifacts | Out-Null
-$taskOutput = Join-Path $taskArtifacts "password-vault-1.0.5-$Variant-$Architecture.apk"
+$taskVersionMatch = [regex]::Match((Get-Content -LiteralPath (Join-Path $taskAndroid 'app\build.gradle') -Raw), 'versionName\s+"([^"]+)"')
+if (-not $taskVersionMatch.Success) { throw '无法读取 Android 版本，未覆盖已有 APK。' }
+$taskVersion = $taskVersionMatch.Groups[1].Value
+$taskOutput = Join-Path $taskArtifacts "password-vault-$taskVersion-$Variant-$Architecture.apk"
 Copy-Item -LiteralPath $taskBuilt -Destination $taskOutput -Force
 Get-FileHash -LiteralPath $taskOutput -Algorithm SHA256 | Select-Object Path, Hash

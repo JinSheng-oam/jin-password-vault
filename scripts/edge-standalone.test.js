@@ -90,6 +90,15 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   assert.equal((await vault.call('sync.status')).conflicts, 0)
   await vault.call('sync.run')
   assert.ok(remoteDoc.password.startsWith('v2:'))
+  const pairing = await vault.call('sync.pairing')
+  const pairingEnvelope = JSON.parse(Buffer.from(pairing.code.slice('utpm-pair:'.length), 'base64url').toString())
+  const { iv, tag, ciphertext, ...pairingHeader } = pairingEnvelope
+  assert.ok(pairing.expiresAt <= Date.now() + 180000)
+  const cipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(nativeKey.keyV2, 'hex'), Buffer.from(iv, 'hex'))
+  cipher.setAAD(Buffer.from(core.stable(pairingHeader))); cipher.setAuthTag(Buffer.from(tag, 'hex'))
+  const connection = JSON.parse(Buffer.concat([cipher.update(Buffer.from(ciphertext, 'hex')), cipher.final()]).toString())
+  assert.equal(connection.password, params.password); assert.equal(connection.url, params.url)
+  assert.equal(pairingHeader.app, 'utpm-mobile-pairing')
   await vault.lock()
   await assert.rejects(vault.call('accounts.get', { id: created.id }), /已锁定/)
   const restarted = createStandaloneVault(local, session, dav.request)
@@ -182,7 +191,9 @@ test('standalone idle timeout follows the saved duration and directory polling d
   const vault = createStandaloneVault(local, storage(), dav.request, null, () => {}, sessionTimerApi)
   t.after(() => vault.lock())
   await vault.connect({ url: 'https://dav.example.invalid/', username: 'fixture-user', password: 'fixture-dav-secret', masterPassword: 'fixture-master-secret', create: true })
-  vault.setAutoLockPolicy('time', 1, 'lock')
+  const groups = await vault.call('groups.list')
+  const account = await vault.call('accounts.create', { groupId: groups[0].id, title: 'Timer fixture', totp: 'JBSWY3DPEHPK3PXP' })
+  vault.setAutoLockPolicy('time', 1, 'logout')
   const deadline = sessionTimerApi.nextDueAt()
   assert.equal(deadline - now, 60_000)
   for (let i = 0; i < 8; i++) {
@@ -190,6 +201,7 @@ test('standalone idle timeout follows the saved duration and directory polling d
     await vault.call('groups.list')
     await vault.call('accounts.search', { query: '' })
     await vault.call('sync.status')
+    await vault.call('accounts.totp', { id: account.id })
     sessionTimerApi.advance(5_000)
     assert.equal(sessionTimerApi.nextDueAt(), deadline, '只读状态刷新不得重置空闲计时')
   }
@@ -197,6 +209,7 @@ test('standalone idle timeout follows the saved duration and directory polling d
   sessionTimerApi.advance(20_000)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal((await vault.call('session.status')).unlocked, false, '达到设置的 1 分钟后必须锁定')
+  assert.ok(local.inspect().standaloneVault, '旧登出策略也只能锁定，不能删除待上传修改')
 })
 
 test('unlocked session and remaining timeout survive a service worker restart within the browser session', async t => {

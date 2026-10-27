@@ -133,7 +133,7 @@ export default class RandomPassword extends React.Component {
             <Checkbox checked={charTypes.includes('A-Z')} onChange={this.handleCharChange} value='A-Z'>A-Z</Checkbox>
             <div className='random-password-special'>
               <Checkbox checked={charTypes.includes('*')} onChange={this.handleCharChange} value='*'>特殊字符</Checkbox>
-              <Input value={specialCharacters} disabled={!charTypes.includes('*')} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} />
+              <Input aria-label='特殊字符列表' value={specialCharacters} disabled={!charTypes.includes('*')} onKeyDown={this.handleKeyDownSpecialCharacters} onChange={this.handleChangeSpecialCharacters} />
             </div>
           </div>
         </div>
@@ -141,10 +141,10 @@ export default class RandomPassword extends React.Component {
           <div className='random-password-label'><VerticalAlignMiddleOutlined /><span>密码长度</span></div>
           <div className='random-password-length-box'>
             <div>
-              <Slider min={1} max={256} tooltip={{ open: this.props.from === 'accountform' ? false : true }} value={lengthValue} onChange={this.handleLengthChange} />
+              <Slider aria-label='密码长度滑块' min={1} max={256} tooltip={{ open: this.props.from === 'accountform' ? false : true }} value={lengthValue} onChange={this.handleLengthChange} />
             </div>
             <div>
-              <Input type='number' value={lengthValue} onChange={this.handleLengthChange} />
+              <Input aria-label='密码长度' type='number' value={lengthValue} onChange={this.handleLengthChange} />
             </div>
           </div>
         </div>
@@ -152,11 +152,12 @@ export default class RandomPassword extends React.Component {
           <div className='random-password-label'><KeyOutlined /><span>生成的随机密码</span></div>
           <div>
             <Input
+              aria-label='生成的随机密码'
               onChange={this.handlePasswordChange}
               value={passwordValue}
               suffix={(
                 <Tooltip title='重新生成'>
-                  <Button type='text' icon={<ReloadOutlined />} onClick={this.handleReplay} />
+                  <Button type='text' aria-label='重新生成' icon={<ReloadOutlined />} onClick={this.handleReplay} />
                 </Tooltip>
               )}
             />

@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: @paper-light;
+  background: var(--vault-surface);
 }
 
 .account-editor-heading {
@@ -13,8 +13,8 @@
   min-height: 40px;
   height: 40px;
   padding: 0 12px;
-  border-bottom: 1px solid @border-rule;
-  background: #ede6d8;
+  border-bottom: 1px solid var(--vault-border);
+  background: var(--vault-surface-soft);
 
   strong {
     flex: 1;
@@ -43,7 +43,7 @@
     height: 28px;
     padding: 0;
     border: 0;
-    color: @muted;
+    color: var(--vault-muted);
 
     &:hover,
     &.is-active {
@@ -61,7 +61,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 24px;
-  color: @muted;
+  color: var(--vault-muted);
   text-align: center;
 
   .anticon {
@@ -70,7 +70,7 @@
   }
 
   strong {
-    color: @ink;
+    color: var(--vault-text);
     font-size: 14px;
   }
 }
@@ -89,7 +89,7 @@
   align-items: center;
   gap: 14px;
   padding-bottom: 14px;
-  border-bottom: 1px solid @border-light;
+  border-bottom: 1px solid var(--vault-border);
 }
 
 .account-detail-title {
@@ -100,7 +100,7 @@
 
   h1 {
     margin: 0;
-    color: @ink;
+    color: var(--vault-text);
     font-size: 18px;
     font-weight: 700;
     overflow-wrap: anywhere;
@@ -108,7 +108,7 @@
 
   .account-detail-group {
     margin-top: 2px;
-    color: @muted;
+    color: var(--vault-muted);
     font-size: 11.5px;
   }
 }
@@ -118,12 +118,12 @@
   flex-direction: column;
   gap: 4px;
   padding: 8px 12px;
-  border: 1px solid @border-light;
+  border: 1px solid var(--vault-border);
   border-radius: 6px;
-  background: @paper-card;
+  background: var(--vault-surface);
 
   label {
-    color: @muted;
+    color: var(--vault-muted);
     font-size: 11px;
     font-weight: 600;
   }
@@ -142,23 +142,23 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
-    color: @ink;
+    color: var(--vault-text);
     font-size: 13px;
   }
 
   .account-detail-password.masked-password {
     letter-spacing: 0.12em;
-    font-family: monospace;
+    font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
   }
 
   .account-detail-password.plain-password {
     color: var(--vault-primary);
-    font-family: monospace;
+    font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
     font-weight: 600;
   }
 
   .account-detail-url {
-    color: @link;
+    color: var(--vault-link, #245e8f);
   }
 
   .field-tools {
@@ -174,7 +174,7 @@
     min-height: 26px;
     padding: 0;
     border: 0;
-    color: @muted;
+    color: var(--vault-muted);
 
     &:hover {
       color: var(--vault-primary) !important;
@@ -188,7 +188,7 @@
     margin-top: 2px;
     p {
       margin: 0;
-      color: @ink-secondary;
+      color: var(--vault-text);
       font-size: 12.5px;
       line-height: 1.5;
       white-space: pre-wrap;
@@ -202,11 +202,11 @@
   flex-wrap: wrap;
   gap: 12px;
   padding-top: 4px;
-  color: #8c8273;
+  color: var(--vault-muted);
   font-size: 11px;
 
   strong {
-    color: @ink-secondary;
+    color: var(--vault-text);
     font-weight: 500;
   }
 }
@@ -232,7 +232,7 @@
 
   label {
     margin-top: 6px;
-    color: @ink-secondary;
+    color: var(--vault-text);
     font-size: 12px;
     font-weight: 600;
   }
@@ -246,6 +246,6 @@
   gap: 8px;
   margin-top: 12px;
   padding-top: 10px;
-  background: @paper-light;
+  background: var(--vault-surface);
 }
 

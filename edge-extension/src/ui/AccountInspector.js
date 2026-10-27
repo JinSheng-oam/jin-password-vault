@@ -1,3 +1,6 @@
+import { OneTimeCode } from '../../../src/OneTimeCode'
+import { callVault } from '../ui-api'
+import { typeLabel, isLoginEntry } from '../../../public/entry-policy'
 import React from 'react'
 import { Button, Input, Select, Tooltip } from 'antd'
 import {
@@ -21,7 +24,7 @@ export function AccountInspector({ model, actions }) {
     accountDraft,
     revealedPassword,
     revealing,
-    canFill,
+    canFill: requestedFill,
     busyFillId,
     snapshot,
     titleInputRef,
@@ -40,6 +43,7 @@ export function AccountInspector({ model, actions }) {
     updateDraft,
     saveAccount
   } = actions
+  const canFill = requestedFill && isLoginEntry(selectedAccount || accountDraft)
   return (
     <section
       className={'account-editor' + (editorOpen ? ' is-editing' : '')}
@@ -94,7 +98,8 @@ export function AccountInspector({ model, actions }) {
                 <Button
                   aria-label="复制用户名"
                   icon={<CopyOutlined />}
-                  disabled={!selectedAccount.username}
+                  loading={copying === selectedAccount.id + ':username'}
+                  disabled={!selectedAccount.username || Boolean(copying)}
                   onClick={() => copyCredential(selectedAccount, 'username')}
                 />
               </Tooltip>
@@ -110,6 +115,7 @@ export function AccountInspector({ model, actions }) {
                 <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
                   <Button
                     type="text"
+                    aria-label={revealedPassword ? '隐藏明文' : '查看密码明文'}
                     loading={revealing}
                     icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
                     onClick={toggleRevealPassword}
@@ -137,6 +143,7 @@ export function AccountInspector({ model, actions }) {
                 <Tooltip title="在浏览器中打开">
                   <Button
                     type="text"
+                    aria-label="在浏览器中打开"
                     icon={<ExportOutlined />}
                     onClick={() => window.open(selectedAccount.link, '_blank', 'noopener,noreferrer')}
                   />
@@ -152,6 +159,8 @@ export function AccountInspector({ model, actions }) {
               </div>
             </div>
           )}
+          <span>{typeLabel(selectedAccount)} · {(selectedAccount.tags || []).map(tag => `#${tag}`).join(' ')}</span>
+          <OneTimeCode account={selectedAccount} call={callVault} copy={value => navigator.clipboard.writeText(value)} />
           <div className="account-detail-meta">
             {selectedAccount.lastUsedAt > 0 && (
               <span>

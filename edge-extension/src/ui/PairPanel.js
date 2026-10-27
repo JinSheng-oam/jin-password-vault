@@ -14,7 +14,7 @@ export const PairPanel = ({ onPaired, busy, error }) => {
         <SettingOutlined />
       </div>
       <h1>连接 uTools 密码库</h1>
-      <p>在 uTools 密码管理器的设置页生成配对信息，然后粘贴到这里。</p>
+      <p>粘贴 uTools 设置页生成的配对信息。</p>
       <label htmlFor="pair-code">配对信息</label>
       <Input.Password
         id="pair-code"
@@ -28,7 +28,6 @@ export const PairPanel = ({ onPaired, busy, error }) => {
       <Button htmlType="submit" type="primary" loading={busy} disabled={!code.trim()} block>
         完成配对
       </Button>
-      <div className="vault-gate-note">配对密钥只保存在当前 Edge 配置和 uTools 加密存储中。</div>
     </form>
   )
 }

@@ -1,13 +1,14 @@
 import React from 'react'
 import { useState } from 'react'
-import { Alert, Input, Modal, Select } from 'antd'
-import { extractTags, getPureRemark, combineRemarkAndTags } from '../vault/tags'
+import { Alert, Button, Input, Modal, Select } from 'antd'
+import { extractTags, getPureRemark } from '../vault/tags'
 import { desk } from './desktop'
+import { isLoginEntry } from '../../public/entry-policy'
 
 export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSaved }) {
   const [draft, setDraft] = useState(value)
-  const [tags, setTags] = useState(() => extractTags(value?.remark))
-  const [pureRemark, setPureRemark] = useState(() => getPureRemark(value?.remark))
+  const [tags, setTags] = useState(() => extractTags(value))
+  const [pureRemark, setPureRemark] = useState(() => getPureRemark(value))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (key, next) => setDraft((current) => ({ ...current, [key]: next }))
@@ -15,8 +16,7 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
     setBusy(true)
     setError('')
     try {
-      const finalRemark = combineRemarkAndTags(pureRemark, tags)
-      const params = { ...draft, remark: finalRemark }
+      const params = { ...draft, remark: pureRemark, tags, tagsVersion: 1 }
       if (draft.id) await desk.call('accounts.update', { ...params, expectedRev: draft.rev })
       else await desk.call('accounts.create', params)
       await onSaved()
@@ -77,6 +77,7 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
           onChange={(event) => set('password', event.target.value)}
           placeholder="请输入密码"
         />
+        {isLoginEntry(draft) && <><label>TOTP 密钥</label><Input.Password autoComplete="new-password" placeholder="留空保留；输入新密钥或 otpauth URI" value={draft.totp || ''} onChange={event => set('totp', event.target.value)} /><Button onClick={() => set('totp', '')}>移除 TOTP</Button></>}
         <label>网址</label>
         <Input value={draft.link} onChange={(event) => set('link', event.target.value)} placeholder="https://" />
         <label>标签</label>

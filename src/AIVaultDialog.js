@@ -1,3 +1,4 @@
+import { readAiCredential } from './aiCredential'
 import React from 'react'
 import MarkdownMessage from './MarkdownMessage'
 import { Alert, Button, Checkbox, Empty, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd'
@@ -40,7 +41,7 @@ const initial = (props = {}) => {
     scope: defaultScope, selectedGroupId: initialGroupId, tab: 'chat', context: null, messages: [], input: '', operations: [], selected: [], passwords: {}, preview: null,
     conversationId: '', history: [], historyOpen: false, busy: false, error: '', canUndo: false,
     configured: desktopAi ? Boolean(aiSettings.configured) : false,
-    apiKey: desktopAi ? '' : (aiSettings.apiKey ?? (window.localStorage.getItem('aiImport.apiKey') || '')),
+    apiKey: desktopAi ? '' : (aiSettings.apiKey ?? (readAiCredential())),
     baseUrl: aiSettings.baseUrl ?? (desktopAi ? 'https://api.openai.com/v1' : window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1'),
     apiMode: aiSettings.apiMode ?? (desktopAi ? 'responses' : window.localStorage.getItem('aiImport.apiMode') || 'responses'),
     model: aiSettings.model ?? (desktopAi ? 'gpt-5' : window.localStorage.getItem('aiImport.model') || 'gpt-5')
@@ -198,7 +199,7 @@ export default class AIVaultDialog extends React.Component {
   send = async () => {
     const { input, messages, apiKey, baseUrl, apiMode, model, busy } = this.state
     if (busy || !input.trim()) return
-    if (!this.isConfigured()) return this.setState({ error: this.props.desktopAi ? '请先在应用设置中配置 AI API 或选择 Codex CLI' : '请先在系统设置中配置 AI API Key 或本地 CLI' })
+    if (!this.isConfigured()) return this.setState({ error: this.props.desktopAi ? '请先在应用设置中配置 AI API 或选择本地 CLI' : '请先在系统设置中配置 AI API Key 或本地 CLI' })
     if (messages.length > 98) return this.setState({ error: '每个对话最多 100 条消息，请新建对话' })
 
     // Pass the returned token directly instead of waiting for React state updates.
@@ -433,7 +434,7 @@ export default class AIVaultDialog extends React.Component {
               showIcon
               message={
                 <span>
-                  未配置 AI API 或本地 CLI，请前往 {this.props.onOpenSettings ? <Button type='link' size='small' style={{ padding: 0 }} onClick={() => { this.props.onClose?.(); this.props.onOpenSettings('ai') }}>{this.props.desktopAi ? '应用设置' : '系统 AI 设置'}</Button> : '设置'} 配置 API Key{this.props.desktopAi ? ' 或选择 Codex CLI' : ' 或切换为本地 CLI 模式'}
+                  未配置 AI API 或本地 CLI，请前往 {this.props.onOpenSettings ? <Button type='link' size='small' style={{ padding: 0 }} onClick={() => { this.props.onClose?.(); this.props.onOpenSettings('ai') }}>{this.props.desktopAi ? '应用设置' : '系统 AI 设置'}</Button> : '设置'} 配置 API Key 或选择本地 CLI
                 </span>
               }
             />
@@ -479,12 +480,6 @@ export default class AIVaultDialog extends React.Component {
                         <div className='ai-vault-empty-avatar'>
                           <RobotOutlined />
                         </div>
-                        <div className='ai-vault-empty-title'>AI 密码库管理助理</div>
-                        <div className='ai-vault-empty-desc'>用自然语言描述整理需求，AI 仅分析脱敏元数据并本地生成调整草案</div>
-                        <div className='ai-vault-privacy-badge'>
-                          <SafetyCertificateOutlined />
-                          <span>密码与密钥始终在本机加密，绝不出境</span>
-                        </div>
                         <div className='ai-vault-prompt-suggestions'>
                           <span className='ai-vault-prompt-hint'>快捷示例：</span>
                           {PROMPT_SUGGESTIONS.map((item, pIdx) => (
@@ -528,7 +523,7 @@ export default class AIVaultDialog extends React.Component {
                     aria-label='管理指令'
                     bordered={false}
                     className='ai-vault-compose-textarea'
-                    placeholder='描述要调整的内容，例如“按用途整理未分组账号”（支持 Ctrl+Enter 快捷发送）'
+                    placeholder='例如：按用途整理未分组账号'
                     value={s.input}
                     maxLength={16000}
                     autoSize={{ minRows: 2, maxRows: 3 }}
@@ -538,7 +533,7 @@ export default class AIVaultDialog extends React.Component {
                   <div className='ai-vault-compose-bar'>
                     <div className='ai-vault-compose-tip'>
                       <SafetyCertificateOutlined className='ai-vault-compose-tip-icon' />
-                      <span>Ctrl + Enter 快捷发送 · 密码与凭据不离开本机</span>
+                      <span>密码与 TOTP 不发送 · Ctrl + Enter 发送</span>
                     </div>
                     <Tooltip title={!this.isConfigured() ? '请在应用设置中配置 AI' : !s.input.trim() ? '请输入管理指令' : ''}>
                       <span>

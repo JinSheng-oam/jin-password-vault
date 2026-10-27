@@ -76,23 +76,11 @@ export default class SecuritySettings extends React.Component {
     })
   }
 
-  handleDisableDangerousNoPassword = () => {
-    window.services.removeSecureSetting('dangerousEnabled')
-    window.services.removeSecureSetting('dangerousKeyIV')
-    this.setState({ dangerousNoPasswordEnabled: false })
-  }
-
   handleEnableDangerousNoPassword = () => {
-    const keyIV = window.services.verifyPassword(this.state.dangerousNoPasswordPassword)
-    if (!keyIV) return this.setState({ dangerousNoPasswordVerifyFail: true })
-    window.services.setSecureSetting('dangerousEnabled', '1')
-    window.services.setSecureSetting('dangerousKeyIV', JSON.stringify(keyIV))
-    this.setState({
-      dangerousNoPasswordEnabled: true,
-      dangerousNoPasswordOpen: false,
-      dangerousNoPasswordPassword: '',
-      dangerousNoPasswordVerifyFail: false
-    })
+    try {
+      window.services.retirePasswordFree(this.state.dangerousNoPasswordPassword)
+      this.setState({ dangerousNoPasswordEnabled: false, dangerousNoPasswordOpen: false, dangerousNoPasswordPassword: '', dangerousNoPasswordVerifyFail: false })
+    } catch (_) { this.setState({ dangerousNoPasswordVerifyFail: true }) }
   }
 
   handleAutoLockChange = (value) => {
@@ -219,9 +207,7 @@ export default class SecuritySettings extends React.Component {
                   修改密码
                 </Button>
               </div>
-              <div className={'setting-remark' + (resetError ? ' setting-field-error' : '')}>
-                {resetError || '修改时会先验证全部帐号数据，并在失败时自动回滚。'}
-              </div>
+              {resetError && <div className="setting-remark setting-field-error">{resetError}</div>}
             </div>
 
             <div className="setting-panel setting-security-card">
@@ -230,15 +216,7 @@ export default class SecuritySettings extends React.Component {
                   <ClockCircleOutlined />
                 </span>
                 <div className="setting-panel-title">安全与进入控制</div>
-                <Tooltip title="无密码危险模式">
-                  <Button
-                    className="setting-panel-action"
-                    type="text"
-                    danger={dangerousNoPasswordEnabled}
-                    icon={<ExclamationCircleOutlined />}
-                    onClick={this.handleOpenDangerousNoPassword}
-                  />
-                </Tooltip>
+
               </div>
               <div className="setting-field">
                 <div className="setting-sync-interval">
@@ -259,7 +237,7 @@ export default class SecuritySettings extends React.Component {
                   />
                 </div>
                 <div className="setting-field-help">
-                  超过设定时间没有操作密码库会自动锁定，主程序和 Edge 助手同时生效。
+                  同时作用于 uTools 和配套 Edge 扩展。
                 </div>
               </div>
 
@@ -270,64 +248,26 @@ export default class SecuritySettings extends React.Component {
                     运行健康检查
                   </Button>
                 </div>
-                <div className="setting-field-help">分析本地弱密码、重复使用凭证与缺少双重认证 (TOTP) 的账号。</div>
               </div>
 
-              <div className="setting-field" style={{ marginTop: 16 }}>
-                <div className="setting-field-label">免密快速进入模式</div>
-                <div className="setting-edge-actions">
-                  <Button danger={dangerousNoPasswordEnabled} onClick={this.handleOpenDangerousNoPassword}>
-                    {dangerousNoPasswordEnabled ? '无密码危险模式（已开启）' : '配置无密码进入'}
-                  </Button>
-                </div>
-                <div className="setting-field-help">开启后进入无需输入开门密码（仅适合个人独享的高安全设备）。</div>
-              </div>
+              {dangerousNoPasswordEnabled && <div className="setting-field"><Button danger onClick={this.handleOpenDangerousNoPassword}>验证主密码并退役免密模式</Button></div>}
             </div>
           </div>
         )}
         <Modal
           open={dangerousNoPasswordOpen}
-          title="无密码危险模式"
-          okText={dangerousNoPasswordEnabled ? '我知道了' : '确认开启'}
+          title="迁移到主密码解锁"
+          okText="验证并退役免密模式"
           cancelText="取消"
           okButtonProps={{ danger: !dangerousNoPasswordEnabled }}
           onCancel={this.handleCloseDangerousNoPassword}
-          onOk={dangerousNoPasswordEnabled ? this.handleCloseDangerousNoPassword : this.handleEnableDangerousNoPassword}
+          onOk={this.handleEnableDangerousNoPassword}
         >
           <div className="setting-danger-mode">
             <div className="setting-danger-mode-warning">
-              开启后，本机进入插件将不再要求输入开门密码。任何能使用这台电脑和当前 uTools
-              数据的人，都可能直接查看密码记录。
+              当前免密模式会让本机使用者直接访问密码库。验证主密码后可退役此模式；验证失败时保留原解锁方式。
             </div>
-            <div className="setting-danger-mode-row">
-              <span>当前状态</span>
-              <Switch
-                checked={dangerousNoPasswordEnabled}
-                onChange={(checked) => {
-                  if (!checked) this.handleDisableDangerousNoPassword()
-                }}
-              />
-            </div>
-            {!dangerousNoPasswordEnabled && (
-              <div className="setting-field">
-                <div className="setting-field-label">输入当前开门密码确认开启</div>
-                <Input.Password
-                  autoFocus
-                  status={dangerousNoPasswordVerifyFail ? 'error' : ''}
-                  placeholder="当前开门密码"
-                  value={dangerousNoPasswordPassword}
-                  onChange={this.handleDangerousNoPasswordChange}
-                />
-                <div className="setting-field-help">
-                  {dangerousNoPasswordVerifyFail ? '密码错误，无法开启危险模式' : '开启后会在本机保存免密解密密钥。'}
-                </div>
-              </div>
-            )}
-            {dangerousNoPasswordEnabled && (
-              <Button danger block onClick={this.handleDisableDangerousNoPassword}>
-                关闭无密码危险模式
-              </Button>
-            )}
+            <div className="setting-field"><div className="setting-field-label">验证当前主密码后关闭免密，不改写账号</div><Input.Password autoFocus status={dangerousNoPasswordVerifyFail ? 'error' : ''} placeholder="当前开门密码" value={dangerousNoPasswordPassword} onChange={this.handleDangerousNoPasswordChange} /><div className="setting-field-help">{dangerousNoPasswordVerifyFail ? '主密码验证或安全存储操作失败，原解锁方式已保留' : ''}</div></div>
           </div>
         </Modal>
       </>

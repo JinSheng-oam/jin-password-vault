@@ -11,6 +11,7 @@ const filename = path.resolve(__dirname, '../edge-extension/src/standalone-vault
 const moduleForTest = { exports: {} }
 new Function('module', 'exports', 'require', transformFileSync(filename, { presets: [['@babel/preset-env', { targets: { node: '24' }, modules: 'commonjs' }]] }).code)(moduleForTest, moduleForTest.exports, createRequire(filename))
 const { createStandaloneVault } = moduleForTest.exports
+const { totpCode } = require('../public/totp-web')
 
 const memoryStore = () => {
   let data = {}
@@ -21,6 +22,205 @@ const memoryStore = () => {
     inspect: () => structuredClone(data)
   }
 }
+
+test('encrypted recycle bin restores full original record atomically and survives legacy logout policies', async t => {
+  const storage = memoryStore(); const sessions = memoryStore()
+  const vault = createStandaloneVault(storage, sessions)
+  t.after(() => vault.lock())
+  await vault.createLocal('fictional-recovery-master')
+  const account = await vault.call('accounts.create', { groupId: 'group/default', title: 'fictional-recovery-title', username: 'fictional-user', password: 'fictional-original-secret', totp: 'JBSWY3DPEHPK3PXP', favorite: true })
+  await vault.call('accounts.update', { id: account.id, password: 'fictional-current-secret' })
+  let snapshot = await vault.call('ai.snapshot')
+  const original = snapshot.docs.find(doc => doc._id === account.id)
+  original.templateType = 'card'; original.futureMetadata = { retained: true }; original.tags = ['fixture-tag']
+  await vault.call('ai.commit', { expectedRevision: snapshot.revision, changes: [{ id: account.id, doc: original }] })
+  const save = storage.set
+  storage.set = async () => { throw new Error('fixture disk unavailable') }
+  await assert.rejects(vault.call('accounts.delete', { id: account.id }), /disk unavailable/)
+  assert.equal((await vault.call('trash.list')).length, 0)
+  assert.equal((await vault.call('accounts.get', { id: account.id })).id, account.id)
+  storage.set = save
+  await vault.call('accounts.delete', { id: account.id })
+  const [deleted] = await vault.call('trash.list')
+  assert.equal(deleted.templateType, 'card')
+  await assert.rejects(vault.call('accounts.get', { id: account.id }), /不存在/)
+  for (const mode of ['immediately', 'system-lock', 'time']) {
+    await vault.setAutoLockPolicy(mode, 5, 'logout')
+    if (mode === 'time') await vault.lock(); else if (mode === 'immediately') await vault.lockOnImmediate(); else await vault.lockOnSystemLock()
+    assert.ok(storage.inspect().standaloneVault)
+    await vault.call('session.unlock', { password: 'fictional-recovery-master' })
+    assert.ok((await vault.call('sync.status')).pending > 0)
+  }
+  assert.ok(!JSON.stringify(storage.inspect()).includes('fictional-recovery-title'))
+  await vault.call('trash.restore', { trashId: deleted.trashId })
+  snapshot = await vault.call('ai.snapshot')
+  assert.deepEqual(snapshot.docs.find(doc => doc._id === account.id), original)
+  assert.equal((await vault.call('trash.list')).length, 0)
+  const other = createStandaloneVault(memoryStore(), memoryStore()); t.after(() => other.lock())
+  await other.createLocal('fictional-other-master')
+  await assert.rejects(other.call('trash.restore', { trashId: deleted.trashId }), /已变化/)
+})
+
+test('legacy trash migration verifies encryption and requires explicit incomplete recovery', async t => {
+  const storage = memoryStore(); const vault = createStandaloneVault(storage, memoryStore()); t.after(() => vault.lock())
+  await vault.createLocal('fictional-legacy-master')
+  const params = { confirmed: true, items: [{ id: 'account/old', title: 'fictional-legacy-title', username: 'fictional-legacy-user', groupId: 'group/default' }] }
+  await assert.rejects(vault.call('trash.importLegacy', { ...params, confirmed: false }), /确认/)
+  assert.equal((await vault.call('trash.importLegacy', params)).verified, true)
+  await vault.call('trash.importLegacy', params)
+  const list = await vault.call('trash.list'); assert.equal(list.length, 1); assert.equal(list[0].legacy, true)
+  assert.ok(!JSON.stringify(storage.inspect()).includes('fictional-legacy-user'))
+  await assert.rejects(vault.call('trash.restore', { trashId: list[0].trashId }), /完整凭据/)
+  await vault.call('trash.restore', { trashId: list[0].trashId, confirmLegacy: true })
+  assert.equal((await vault.call('accounts.search'))[0].title, 'fictional-legacy-title')
+})
+
+test('TOTP, masked history and health expose only requested values; tags survive remark edits', async t => {
+  assert.equal((await totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59000)).code, '287082')
+  const vault = createStandaloneVault(memoryStore(), memoryStore()); t.after(() => vault.lock())
+  await vault.createLocal('fictional-tools-master')
+  const account = await vault.call('accounts.create', { groupId: 'group/default', title: 'Tools', password: 'old-fictional-password', totp: 'JBSWY3DPEHPK3PXP', remark: 'legacy #工作' })
+  assert.deepEqual(account.tags, ['工作'])
+  const legacy = await vault.call('ai.snapshot')
+  const rawLegacy = legacy.docs.find(doc => doc._id === account.id)
+  delete rawLegacy.tags; delete rawLegacy.tagsVersion
+  await vault.call('ai.commit', { expectedRevision: legacy.revision, changes: [{ id: account.id, doc: rawLegacy }] })
+  assert.equal((await vault.call('accounts.get', { id: account.id })).tagsVersion, 0)
+  await vault.call('accounts.update', { id: account.id, password: '123456', remark: 'new remark' })
+  assert.deepEqual((await vault.call('accounts.get', { id: account.id })).tags, ['工作'])
+  const code = await vault.call('accounts.totp', { id: account.id })
+  assert.match(code.code, /^\d{6}$/); assert.ok(!JSON.stringify(code).includes('JBSW'))
+  const history = await vault.call('accounts.history', { id: account.id })
+  assert.ok(!JSON.stringify(history).includes('old-fictional-password'))
+  assert.equal((await vault.call('accounts.history', { id: account.id, index: 0, expectedRev: history.rev })).value, 'old-fictional-password')
+  const health = await vault.call('tools.health')
+  assert.equal(health.total, 1); assert.equal(health.issues[0].type, 'weak'); assert.ok(!JSON.stringify(health).includes('123456'))
+  await vault.call('accounts.update', { id: account.id, username: 'changed' })
+  await assert.rejects(vault.call('accounts.history', { id: account.id, index: 0, expectedRev: history.rev }), /已变化/)
+})
+
+test('backup preview authenticates before merge, preserves pending edits and includes the full encrypted trash', async t => {
+  const storage = memoryStore(); const vault = createStandaloneVault(storage, memoryStore()); t.after(() => vault.lock())
+  await vault.createLocal('fictional-backup-master')
+  const account = await vault.call('accounts.create', { groupId: 'group/default', title: 'Backup', password: 'fictional-backup-secret' })
+  const backup = JSON.parse((await vault.call('backup.exportEncrypted')).content)
+  await vault.call('accounts.update', { id: account.id, username: 'unsynced-edit' })
+  const before = storage.inspect()
+  await assert.rejects(vault.call('backup.preview', { envelope: { ...backup, tag: '0'.repeat(32) } }), /认证失败/)
+  assert.deepEqual(storage.inspect(), before)
+  await vault.call('backup.importEncrypted', { envelope: backup })
+  assert.equal((await vault.call('accounts.get', { id: account.id })).username, 'unsynced-edit')
+  await assert.rejects(vault.call('session.clearLocal', { backup, confirmed: true }), /待上传/)
+  await vault.call('accounts.delete', { id: account.id })
+  const complete = JSON.parse((await vault.call('backup.exportEncrypted')).content)
+  const [item] = await vault.call('trash.list')
+  await vault.call('trash.purge', { ids: [item.trashId], confirmed: true })
+  assert.equal((await vault.call('backup.preview', { envelope: complete })).trash, 1)
+  await vault.call('backup.importEncrypted', { envelope: complete })
+  await vault.call('trash.restore', { trashId: item.trashId })
+  assert.equal((await vault.call('accounts.get', { id: account.id })).password, 'fictional-backup-secret')
+  const emptyStorage = memoryStore(); const empty = createStandaloneVault(emptyStorage, memoryStore()); t.after(() => empty.lock())
+  await empty.createLocal('fictional-empty-master')
+  const current = JSON.parse((await empty.call('backup.exportEncrypted')).content)
+  await assert.rejects(empty.call('session.clearLocal', { backup: current }), /确认/)
+  await empty.call('session.clearLocal', { backup: current, confirmed: true })
+  assert.equal(emptyStorage.inspect().standaloneVault, undefined)
+})
+
+test('AI draft import commits all records atomically and rejects changed vaults and non-login targets', async t => {
+  const vault = createStandaloneVault(memoryStore(), memoryStore()); t.after(() => vault.lock())
+  await vault.createLocal('fictional-import-master')
+  const { token } = await vault.call('imports.begin')
+  const draft = { groups: [{ path: ['Work', 'Sites'] }], accounts: [{ action: 'create', title: 'Draft', group_path: ['Work', 'Sites'], password: 'fictional-import-secret', remark: 'legacy #AI' }] }
+  await assert.rejects(vault.call('imports.commitDraft', { token, draft: { ...draft, accounts: [...draft.accounts, { ...draft.accounts[0], title: '' }] } }), /标题/)
+  assert.equal((await vault.call('accounts.search')).length, 0)
+  await vault.call('imports.commitDraft', { token, draft })
+  assert.equal((await vault.call('accounts.search')).length, 1)
+  const created = (await vault.call('accounts.search'))[0]
+  const update = await vault.call('imports.begin')
+  await vault.call('imports.commitDraft', { token: update.token, draft: { groups: [], accounts: [{ ...draft.accounts[0], action: 'update', targetId: created.id, remark: 'revised note' }] } })
+  assert.deepEqual((await vault.call('accounts.get', { id: created.id })).tags, ['AI'])
+  await assert.rejects(vault.call('imports.commitDraft', { token, draft }), /已变化|过期/)
+  const { token: stale } = await vault.call('imports.begin')
+  await vault.call('groups.create', { name: 'Concurrent' })
+  await assert.rejects(vault.call('imports.commitDraft', { token: stale, draft }), /已变化/)
+})
+
+test('master-password maintenance verifies backups, preserves all known fields and unknown metadata and re-encrypts trash', async t => {
+  const storage = memoryStore(); const vault = createStandaloneVault(storage, memoryStore()); t.after(() => vault.lock())
+  const previousPassword = 'fictional-old-master'; const newPassword = 'fictional-new-master'
+  await vault.createLocal(previousPassword)
+  const account = await vault.call('accounts.create', { title: 'Keep', groupId: 'group/default', password: 'fictional-first', totp: 'JBSWY3DPEHPK3PXP', tags: ['keep'], favorite: true })
+  await vault.call('accounts.update', { id: account.id, password: 'fictional-current' })
+  const deleted = await vault.call('accounts.create', { title: 'Deleted', groupId: 'group/default', password: 'fictional-trash-secret' })
+  await vault.call('accounts.delete', { id: deleted.id })
+  const snapshot = await vault.call('ai.snapshot')
+  const doc = snapshot.docs.find(item => item._id === account.id); doc.futureField = { kept: true }
+  await vault.call('ai.commit', { expectedRevision: snapshot.revision, changes: [{ id: doc._id, doc }] })
+  const backup = JSON.parse((await vault.call('backup.exportEncrypted')).content)
+  const params = { confirmed: true, confirmedAddress: '', backup, currentPassword: previousPassword, newPassword }
+  const before = storage.inspect()
+  await assert.rejects(vault.call('maintenance.changePassword', { ...params, currentPassword: 'wrong' }), /认证失败/)
+  assert.deepEqual(storage.inspect(), before)
+  const result = await vault.call('maintenance.changePassword', params)
+  assert.equal(result.changed, true)
+  assert.notEqual(storage.inspect().standaloneVault.epoch, backup.epoch)
+  await assert.rejects(vault.call('session.unlock', { password: previousPassword }), /认证失败/)
+  await vault.call('session.unlock', { password: newPassword })
+  const kept = await vault.call('accounts.get', { id: account.id })
+  assert.equal(kept.password, 'fictional-current'); assert.equal(kept.favorite, true); assert.deepEqual(kept.tags, ['keep'])
+  const migrated = (await vault.call('ai.snapshot')).docs.find(item => item._id === account.id)
+  assert.deepEqual(migrated.futureField, { kept: true })
+  const history = await vault.call('accounts.history', { id: account.id })
+  assert.equal((await vault.call('accounts.history', { id: account.id, index: 0, expectedRev: history.rev })).value, 'fictional-first')
+  assert.match((await vault.call('accounts.totp', { id: account.id })).code, /^\d{6}$/)
+  const [trash] = await vault.call('trash.list')
+  await vault.call('trash.restore', { trashId: trash.trashId })
+  assert.equal((await vault.call('accounts.get', { id: deleted.id })).password, 'fictional-trash-secret')
+  await assert.rejects(vault.call('backup.preview', { envelope: backup }), /代次/)
+  const envelope = JSON.parse((await vault.call('backup.exportEncrypted')).content)
+  const nativeKey = { keyV2: crypto.scryptSync(newPassword, Buffer.from(envelope.salt, 'hex'), 32).toString('hex') }
+  const state = require('../public/mobile-sync').open(envelope, nativeKey, { salt: envelope.salt }, envelope.passwordHash)
+  assert.equal(state.epoch, result.epoch)
+})
+
+test('rekey retains AI conversations in an authenticated history for the new epoch without overwriting old history', async t => {
+  const fs = require('node:fs'); const os = require('node:os')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-history-rekey-'))
+  const file = path.resolve(__dirname, '../windows/main/ai-session.js')
+  const customRequire = createRequire(file)
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', fs.readFileSync(file, 'utf8'))(name => name === 'electron' ? { safeStorage: {} } : name === './files' ? { secureAvailable: () => false, readJson: () => null, writeJsonAtomic: () => {} } : customRequire(name), module, module.exports)
+  const storage = memoryStore(); let ai
+  const vault = createStandaloneVault(storage, memoryStore(), fetch, null, () => ai?.clearAiVaultSession(), undefined, { prepareRekeyHistory: value => ai.prepareRekeyHistory(value) })
+  t.after(async () => { await vault.lock(); assert.ok(directory.startsWith(os.tmpdir() + path.sep)); fs.rmSync(directory, { recursive: true, force: true }) })
+  await vault.createLocal('fictional-history-old')
+  ai = module.exports.createAiSession({ getVault: () => vault, storage, dataPath: name => path.join(directory, name), AI_SETTINGS_FILE: 'unused.dat', emit: () => {} })
+  await ai.setAiVaultSession('fictional-history-old')
+  ai.desktopAiVault.saveConversation({ messages: [{ role: 'user', content: '整理虚构分组' }] })
+  const oldFile = fs.readdirSync(directory)[0]; const oldRaw = fs.readFileSync(path.join(directory, oldFile), 'utf8')
+  const backup = JSON.parse((await vault.call('backup.exportEncrypted')).content)
+  await vault.call('maintenance.changePassword', { currentPassword: 'fictional-history-old', newPassword: 'fictional-history-new', confirmed: true, confirmedAddress: '', backup })
+  await vault.call('session.unlock', { password: 'fictional-history-new' })
+  await ai.setAiVaultSession('fictional-history-new')
+  assert.equal(ai.desktopAiVault.listConversations()[0].title, '整理虚构分组')
+  assert.equal(fs.readFileSync(path.join(directory, oldFile), 'utf8'), oldRaw)
+  assert.equal(fs.readdirSync(directory).length, 2)
+})
+
+test('desktop import reuses the source contract and never sends browser password columns; diagnostics return only bounded metadata', async () => {
+  const { analyzeDesktopImport } = require('../windows/main/import-ai')
+  const { prepareBrowserPasswordImport } = require('../public/preload/browser-import')
+  const { diagnoseCli } = require('../public/preload/cli-diagnostics')
+  const prepared = prepareBrowserPasswordImport({ fileName: 'fictional.csv', content: 'name,url,username,password\nExample,https://example.invalid/,fixture-user,fictional-csv-secret' })
+  let sent
+  await analyzeDesktopImport({ model: 'fixture-model', apiMode: 'cli_agy' }, { sourceType: 'browser_password', fileName: prepared.fileName, content: prepared.content }, async input => { sent = input; return JSON.stringify({ groups: [], accounts: [], warnings: [] }) })
+  assert.ok(!JSON.stringify(sent).includes('fictional-csv-secret'))
+  assert.ok(JSON.stringify(sent).includes('fixture-user'))
+  const report = await diagnoseCli({ cliType: 'codex' }, { resolve: () => ({ command: path.join(require('node:os').homedir(), 'fictional-cli.exe'), kind: 'native' }), help: async () => '--sandbox --ephemeral --output-last-message', read: async () => ({ stdout: 'codex 1.2.3\nfictional-token-DO-NOT-RETURN', code: 0 }), check: async () => ({ ok: true, models: ['fixture-model'] }) })
+  assert.equal(report.version, '1.2.3'); assert.equal(report.modelCount, 1); assert.equal(report.modelSource, 'app-server model/list')
+  assert.ok(report.location.startsWith('~')); assert.ok(!JSON.stringify(report).includes('DO-NOT-RETURN'))
+})
 
 test('Windows local vault creates offline, encrypts data, imports decrypted uTools records, and unlocks after restart', async t => {
   const storage = memoryStore()

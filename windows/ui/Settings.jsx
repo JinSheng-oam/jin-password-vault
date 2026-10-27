@@ -1,5 +1,5 @@
 import React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Empty, Input, InputNumber, Modal, Select, Switch, Tag } from 'antd'
 import {
   CloudSyncOutlined,
@@ -9,6 +9,10 @@ import {
   SkinOutlined
 } from '@ant-design/icons'
 import { desk, AUTO_LOCK_MINUTES } from './desktop'
+import { ClientBackupActions } from '../../src/ClientBackupActions'
+import { CliDiagnostics } from '../../src/CliDiagnostics'
+import { PairingPanel } from './PairingPanel'
+import { PasswordMaintenance } from './PasswordMaintenance'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
   const [preferences, setPreferences] = useState({
@@ -34,6 +38,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
   const [aiKeyDraft, setAiKeyDraft] = useState('')
   const [aiModels, setAiModels] = useState([])
   const [aiModelsBusy, setAiModelsBusy] = useState(false)
+  const aiRequestRef = useRef(0)
+  const isLocalCli = ['cli_codex', 'cli_agy'].includes(aiSettings.apiMode)
+  const cliLabel = aiSettings.apiMode === 'cli_agy' ? 'agy CLI' : 'Codex CLI'
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -53,7 +60,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
         setShortcut(value.shortcut)
         if (value.autoLockMode) setAutoLockMode(value.autoLockMode)
         if (value.autoLockMinutes) setAutoLockMinutes(Number(value.autoLockMinutes) || 5)
-        if (value.autoLockAction) setAutoLockAction(value.autoLockAction)
+        if (value.autoLockAction) setAutoLockAction('lock')
         setUrl(snapshot.syncUrl || '')
       })
       .catch(() => {})
@@ -158,87 +165,100 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
       setSectionFeedback('ai', 'success', '已清除保存的 AI API Key')
     })
   const loadAiModels = async () => {
+    const requestId = ++aiRequestRef.current
     setAiModelsBusy(true)
     setSectionFeedback('ai', '', '')
     try {
       const result = await desk.ai.listModels({ ...aiSettings, apiKey: aiKeyDraft, refresh: true })
+      if (requestId !== aiRequestRef.current) return
       setAiModels(result.models || [])
       if (
         result.defaultModel &&
-        (!aiSettings.model || (aiSettings.apiMode === 'cli_codex' && !result.models.includes(aiSettings.model)))
+        (!aiSettings.model || (isLocalCli && !result.models.includes(aiSettings.model)))
       ) {
         setAiSettings((current) => ({ ...current, model: result.defaultModel }))
       }
       setSectionFeedback(
         'ai',
-        'success',
-        result.version
-          ? `已读取 ${result.models.length} 个 Codex CLI 模型（${result.version}）`
-          : `已读取 ${result.models.length} 个可用模型`
+        result.warning ? 'warning' : 'success',
+        result.warning || (result.version
+          ? `已读取 ${result.models.length} 个 ${cliLabel} 模型（${result.version}）`
+          : `已读取 ${result.models.length} 个可用模型`)
       )
     } catch (failure) {
-      setSectionFeedback('ai', 'error', failure.message || '读取模型失败')
+      if (requestId === aiRequestRef.current) setSectionFeedback('ai', 'error', failure.message || '读取模型失败')
     } finally {
-      setAiModelsBusy(false)
+      if (requestId === aiRequestRef.current) setAiModelsBusy(false)
     }
   }
   useEffect(() => {
-    if (aiSettings.apiMode !== 'cli_codex') {
+    const requestId = ++aiRequestRef.current
+    const apiMode = aiSettings.apiMode
+    if (!['cli_codex', 'cli_agy'].includes(apiMode)) {
       setAiModels([])
+      setAiModelsBusy(false)
       setFeedback((current) => ({ ...current, ai: null }))
-      return undefined
+      return () => { aiRequestRef.current += 1 }
     }
-    let active = true
     setFeedback((current) => ({ ...current, ai: null }))
     setAiModelsBusy(true)
     desk.ai
-      .listModels({ apiMode: 'cli_codex', refresh: false })
+      .listModels({ apiMode, refresh: false })
       .then((result) => {
-        if (!active) return
+        if (requestId !== aiRequestRef.current) return
         setAiModels(result.models || [])
         setAiSettings((current) => {
-          if (current.apiMode !== 'cli_codex') return current
+          if (current.apiMode !== apiMode) return current
           const model = result.models?.includes(current.model) ? current.model : result.defaultModel || current.model
           return model === current.model ? current : { ...current, model }
         })
+        if (result.warning) setSectionFeedback('ai', 'warning', result.warning)
       })
       .catch((failure) => {
-        if (active) setSectionFeedback('ai', 'error', failure.message || '读取 Codex CLI 模型失败')
+        if (requestId === aiRequestRef.current) setSectionFeedback('ai', 'error', failure.message || '读取 CLI 模型失败')
       })
       .finally(() => {
-        if (active) setAiModelsBusy(false)
+        if (requestId === aiRequestRef.current) setAiModelsBusy(false)
       })
     return () => {
-      active = false
+      aiRequestRef.current += 1
     }
   }, [aiSettings.apiMode])
 
   return (
     <Modal open centered width={640} title="应用设置" footer={null} onCancel={onClose}>
       <div className="settings-body">
+        <section className="settings-section"><h3>加密备份与本机数据</h3><ClientBackupActions call={desk.call} onChanged={refresh} /></section>
         <section className="settings-section desktop-ai-settings">
           <h3>
             <RobotOutlined /> AI 管理
           </h3>
           <p className="settings-help">
-            AI 只接收你选定范围内的标题、用户名、网址、备注和分组。密码不会发送；改密只在本机预览后写入。
+            AI 接收所选账号的标题、用户名、网址、备注和分组，不发送密码或 TOTP；改动需预览确认。
           </p>
           <label>AI 接口</label>
           <Select
+            aria-label="AI 接口"
             value={aiSettings.apiMode}
-            onChange={(apiMode) => setAiSettings((current) => ({ ...current, apiMode }))}
+            onChange={(apiMode) => {
+              aiRequestRef.current += 1
+              setAiModels([])
+              setAiModelsBusy(false)
+              setAiSettings((current) => ({ ...current, apiMode, model: '' }))
+            }}
             options={[
               { value: 'cli_codex', label: 'Codex CLI（本地）' },
+              { value: 'cli_agy', label: 'agy CLI（本地）' },
               { value: 'responses', label: 'Responses API' },
               { value: 'chat_completions', label: 'Chat Completions' }
             ]}
           />
-          {aiSettings.apiMode === 'cli_codex' ? (
+          {isLocalCli ? (
             <Alert
               className="settings-alert"
               type="info"
               showIcon
-              message="使用此电脑已安装并登录的 Codex CLI 及其当前账户配置。AI 在独立临时目录以只读沙箱运行；密码和 TOTP 不会发送。首次自动读取模型，之后可手动刷新。"
+              message={`请先在本机安装并登录 ${cliLabel}。`}
             />
           ) : (
             <>
@@ -263,6 +283,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <div className="desktop-ai-model-row">
             {aiSettings.apiMode === 'cli_codex' ? (
               <Select
+                aria-label="AI 模型"
                 showSearch
                 optionFilterProp="label"
                 value={aiSettings.model || undefined}
@@ -273,6 +294,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
             ) : (
               <>
                 <Input
+                  aria-label="AI 模型"
                   value={aiSettings.model}
                   onChange={(event) => setAiSettings((current) => ({ ...current, model: event.target.value }))}
                   placeholder="输入模型名称"
@@ -286,24 +308,25 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
               </>
             )}
             <Button loading={aiModelsBusy} onClick={loadAiModels}>
-              {aiSettings.apiMode === 'cli_codex' ? '刷新模型' : '读取模型'}
+              {isLocalCli ? '刷新模型' : '读取模型'}
             </Button>
           </div>
           <div className="settings-actions">
             <Button type="primary" loading={busy} onClick={saveAiSettings}>
               保存 AI 设置
             </Button>
-            {aiSettings.apiMode !== 'cli_codex' && aiSettings.keyConfigured && (
+            {!isLocalCli && aiSettings.keyConfigured && (
               <Button danger loading={busy} onClick={clearAiApiKey}>
                 清除 API Key
               </Button>
             )}
             {aiSettings.configured && (
-              <Tag color="green">{aiSettings.apiMode === 'cli_codex' ? '本地 CLI' : '已配置'}</Tag>
+              <Tag color="green">{isLocalCli ? '本地 CLI' : '已配置'}</Tag>
             )}
           </div>
           {renderSectionFeedback('ai')}
-          {aiSettings.apiMode !== 'cli_codex' && !aiSettings.secureStorage && (
+          {isLocalCli && <CliDiagnostics key={aiSettings.apiMode} type={aiSettings.apiMode === 'cli_agy' ? 'agy' : 'codex'} load={desk.cliDiagnostics} copy={desk.copyText} />}
+          {!isLocalCli && !aiSettings.secureStorage && (
             <Alert
               className="settings-alert"
               type="warning"
@@ -316,7 +339,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <h3>
             <CloudSyncOutlined /> WebDAV 双向同步
           </h3>
-          <p className="settings-help">同步协议兼容 Android 配套 App 和 Edge 独立密码库。</p>
           {syncStatus && (
             <div className="sync-facts">
               <span>同步状态</span>
@@ -334,6 +356,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
               <b>{syncStatus.lastSuccess ? new Date(syncStatus.lastSuccess).toLocaleString('zh-CN') : '尚未同步'}</b>
             </div>
           )}
+          {syncStatus?.warning && <Alert type="warning" showIcon message={syncStatus.warning} />}
+          <PairingPanel status={syncStatus} />
+          <PasswordMaintenance status={syncStatus} refresh={refresh} />
           {syncStatus?.requiresCredentials && (
             <Alert type="warning" showIcon message="请重新输入 WebDAV 密码后继续同步。" />
           )}
@@ -399,7 +424,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <h3>
             <LockOutlined /> 会话安全与超时锁定
           </h3>
-          <p className="settings-help">设置无操作或离开电脑时的自动保护策略，防止他人查看密码库。</p>
           <label>锁定方式</label>
           <Select
             value={autoLockMode}
@@ -462,46 +486,14 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
                 </div>
               )}
               <p className="settings-help" style={{ marginTop: 6 }}>
-                可设 1 分钟至 24 小时；计时从最后一次密码库操作开始。
+                无操作时长：1 分钟至 24 小时。
               </p>
             </>
           )}
-          {autoLockMode === 'immediately' && (
-            <p className="settings-help" style={{ marginTop: 6 }}>
-              窗口最小化或关闭至系统托盘时立即锁定密码库。
-            </p>
-          )}
-          {autoLockMode === 'system-lock' && (
-            <p className="settings-help" style={{ marginTop: 6 }}>
-              检测到 Windows 系统锁屏或屏幕保护启动时执行所选操作。
-            </p>
-          )}
           {autoLockMode === 'never' && (
             <p className="settings-help" style={{ marginTop: 6 }}>
-              不按空闲时间或窗口隐藏自动锁定；完全退出应用仍会清除内存会话。
+              退出应用仍会结束解锁会话。
             </p>
-          )}
-
-          <label style={{ marginTop: 10 }}>超时操作</label>
-          <Select
-            value={autoLockAction}
-            onChange={(value) => setAutoLockAction(value)}
-            options={[
-              { value: 'lock', label: '锁定（保留本地密码库，重新输入主密码解锁）' },
-              { value: 'logout', label: '登出（清除本地密码库和临时会话）' }
-            ]}
-          />
-          {autoLockAction === 'lock' ? (
-            <p className="settings-help" style={{ marginTop: 6 }}>
-              锁定后输入主密码即可快速解锁。
-            </p>
-          ) : (
-            <Alert
-              className="settings-alert"
-              type="warning"
-              showIcon
-              message="超时触发登出会清除本机已解密会话与本地密码库缓存；之后需要重新初始化或连接 WebDAV。"
-            />
           )}
 
           <div className="settings-actions">
@@ -518,7 +510,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <div className="setting-row">
             <div>
               <b>界面风格</b>
-              <p>设置应用界面的排印字体、色彩氛围与排版质感。</p>
             </div>
             <Select
               style={{ width: 230 }}
@@ -526,9 +517,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
               disabled={busy}
               onChange={(value) => updateThemeStyle(value)}
               options={[
-                { value: 'windows', label: '纸本文册（Windows 经典 · 古典账册）' },
-                { value: 'extension', label: '题名检阅（扩展风格 · 现代卡片双栏）' },
-                { value: 'classic', label: '极简灰白（uTools 原生风格）' }
+                { value: 'windows', label: '纸本文册' },
+                { value: 'extension', label: '题名检阅' },
+                { value: 'classic', label: '极简灰白' }
               ]}
             />
           </div>
@@ -541,7 +532,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <div className="setting-row">
             <div>
               <b>开机启动</b>
-              <p>登录 Windows 时自动运行墨匣密码管理器。</p>
             </div>
             <Switch checked={preferences.startAtLogin} loading={busy} onChange={updateStartup} />
           </div>
@@ -549,7 +539,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange }) {
           <div className="shortcut-row">
             <div>
               <b>全局快速选择快捷键</b>
-              <p>一键唤起账号快速选择浮窗，仅复制你选择的字段。</p>
             </div>
             <Input
               value={shortcut}

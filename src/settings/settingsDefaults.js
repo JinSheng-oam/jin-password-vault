@@ -60,15 +60,8 @@ export const AI_PRESETS = [
     name: 'Antigravity CLI (本地 agy)',
     baseUrl: 'cli://agy',
     apiMode: 'cli_agy',
-    model: 'gemini-3.8-flash-high',
-    models: [
-      'gemini-3.8-flash-high',
-      'gemini-3.8-flash-medium',
-      'gemini-3.8-flash-low',
-      'claude-sonnet-4-6',
-      'claude-opus-4-6-thinking',
-      'gpt-oss-120b-medium'
-    ],
+    model: '',
+    models: [],
     isCli: true
   },
   {

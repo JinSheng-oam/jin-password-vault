@@ -47,7 +47,7 @@
       .account-editor {
         display: flex;
         min-height: calc(100dvh - 70px);
-        border: 1px solid @border-rule;
+        border: 1px solid var(--vault-border);
         border-radius: 8px;
         overflow: hidden;
       }
@@ -60,6 +60,12 @@
 }
 
 @media (max-width: 429px) {
+  .vault-toolbar {
+    flex-wrap: wrap;
+    & > .ant-input-affix-wrapper {
+      min-width: 160px;
+    }
+  }
   .vault-header-actions .ant-btn {
     width: 26px;
     min-width: 26px;

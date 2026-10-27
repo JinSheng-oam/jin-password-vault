@@ -1,3 +1,6 @@
+import { readAiCredential } from './aiCredential'
+import { isLoginEntry } from '../public/entry-policy'
+import { isCliMode, readModelCache } from './aiModelCache'
 import React from 'react'
 import AIVaultDialog from './AIVaultDialog'
 import { Alert, AutoComplete, Button, Checkbox, Divider, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd'
@@ -26,6 +29,7 @@ const findDuplicateAccount = (account, existingAccounts) => {
 }
 
 export default class AIImportDialog extends React.Component {
+  get services () { return this.props.services || window.services }
   modelCacheKey = 'aiImport.modelsCache'
   modelRequest = null
 
@@ -33,10 +37,10 @@ export default class AIImportDialog extends React.Component {
     workspaceMode: 'import',
     managerVisited: false,
     managerBusy: false,
-    apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
-    baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
-    apiMode: window.localStorage.getItem('aiImport.apiMode') || 'responses',
-    model: window.localStorage.getItem('aiImport.model') || 'gpt-5',
+    apiKey: this.props.desktopAi ? '' : readAiCredential(),
+    baseUrl: this.props.aiSettings?.baseUrl || window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
+    apiMode: this.props.aiSettings?.apiMode || window.localStorage.getItem('aiImport.apiMode') || 'responses',
+    model: this.props.aiSettings?.model || window.localStorage.getItem('aiImport.model') || (isCliMode(this.props.aiSettings?.apiMode || window.localStorage.getItem('aiImport.apiMode')) ? '' : 'gpt-5'),
     modelOptions: [],
     modelListLoading: false,
     modelListLoadedAt: '',
@@ -65,15 +69,15 @@ export default class AIImportDialog extends React.Component {
       this.cancelModelRefresh()
       const apiMode = window.localStorage.getItem('aiImport.apiMode') || 'responses'
       const cachedModels = this.readCachedModels(apiMode)
-      const savedApiKey = window.localStorage.getItem('aiImport.apiKey') || ''
+      const savedApiKey = readAiCredential()
       this.setState({
         workspaceMode: 'import',
         managerVisited: false,
         managerBusy: false,
         apiKey: savedApiKey,
-        baseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
+        baseUrl: this.props.aiSettings?.baseUrl || window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
         apiMode,
-        model: window.localStorage.getItem('aiImport.model') || 'gpt-5',
+        model: this.props.aiSettings?.model || window.localStorage.getItem('aiImport.model') || 'gpt-5',
         doing: false,
         modelListLoading: false,
         errorMessage: '',
@@ -92,7 +96,7 @@ export default class AIImportDialog extends React.Component {
         modelListLoading: false,
         managerVisited: false,
         managerBusy: false,
-        apiKey: window.localStorage.getItem('aiImport.apiKey') || '',
+        apiKey: this.props.desktopAi ? '' : readAiCredential(),
         sourceText: '',
         fileName: '',
         fileContent: '',
@@ -134,19 +138,7 @@ export default class AIImportDialog extends React.Component {
   )
 
   readCachedModels = (source = this.state.apiMode) => {
-    const raw = window.localStorage.getItem(this.modelCacheKey)
-    if (!raw) return { models: [], updatedAt: '' }
-    try {
-      const parsed = JSON.parse(raw)
-      if (source === 'cli_codex' && parsed.source !== source) return { models: [], updatedAt: '' }
-      if (source !== 'cli_codex' && parsed.source === 'cli_codex') return { models: [], updatedAt: '' }
-      return {
-        models: Array.isArray(parsed.models) ? parsed.models : [],
-        updatedAt: parsed.updatedAt || ''
-      }
-    } catch (error) {
-      return { models: [], updatedAt: '' }
-    }
+    return readModelCache(window.localStorage.getItem(this.modelCacheKey), source)
   }
 
   getResultResetState = () => ({
@@ -189,7 +181,7 @@ export default class AIImportDialog extends React.Component {
     this.cancelModelRefresh()
     window.localStorage.setItem('aiImport.apiMode', value)
     const cache = this.readCachedModels(value)
-    this.setState({ apiMode: value, modelListLoading: false, modelOptions: cache.models, modelListLoadedAt: cache.updatedAt, autoLoadedModels: cache.models.length > 0, errorMessage: '' }, () => {
+    this.setState({ apiMode: value, ...(isCliMode(value) || isCliMode(this.state.apiMode) ? { model: '' } : {}), privacyAccepted: false, modelListLoading: false, modelOptions: cache.models, modelListLoadedAt: cache.updatedAt, autoLoadedModels: cache.models.length > 0, errorMessage: '' }, () => {
       if (this.props.open && !cache.models.length) this.scheduleAutoLoadModels(this.state.apiKey)
     })
   }
@@ -204,7 +196,7 @@ export default class AIImportDialog extends React.Component {
     if (this.modelRequest) return
     const { apiKey, baseUrl, apiMode } = this.state
     const isCli = apiMode?.startsWith('cli_')
-    if (!apiKey && !isCli) {
+    if (!apiKey && !isCli && !this.props.desktopAi) {
       if (!silent) this.setState({ errorMessage: '请先输入 OpenAI API Key' })
       return
     }
@@ -221,10 +213,11 @@ export default class AIImportDialog extends React.Component {
     try {
       if (isCli) {
         const cliType = apiMode === 'cli_agy' ? 'agy' : 'codex'
-        const res = await Promise.race([window.services.checkLocalCli({ cliType }), deadline])
+        const res = await Promise.race([this.services.checkLocalCli({ cliType }), deadline])
         if (this.modelRequest !== request) return
         if (res.ok && Array.isArray(res.models)) {
           this.writeCachedModels(res.models)
+          if (cliType === 'agy' && !res.models.length) this.setState({ errorMessage: res.warning || '此 agy 版本不能列出模型，请手动填写模型名称' })
           loaded = true
           if (!res.models.includes(this.state.model) && res.models.length > 0) {
             const model = res.defaultModel || res.models[0]
@@ -235,7 +228,7 @@ export default class AIImportDialog extends React.Component {
           this.setState({ errorMessage: res.error || '获取本地 CLI 模型列表失败' })
         }
       } else {
-        const models = await Promise.race([window.services.listOpenAIModels({ apiKey, baseUrl }), deadline])
+        const models = await Promise.race([this.services.listOpenAIModels({ apiKey, baseUrl }), deadline])
         if (this.modelRequest !== request) return
         this.writeCachedModels(models)
         loaded = true
@@ -288,7 +281,7 @@ export default class AIImportDialog extends React.Component {
     try {
       const rawContent = await file.text()
       if (this.state.sourceType === 'browser_password') {
-        const prepared = window.services.prepareBrowserPasswordImport({
+        const prepared = await this.services.prepareBrowserPasswordImport({
           fileName: file.name,
           content: rawContent
         })
@@ -320,7 +313,8 @@ export default class AIImportDialog extends React.Component {
   handleAnalyze = async () => {
     const { apiKey, baseUrl, apiMode, model, sourceType, sourceText, fileName, fileContent, privacyAccepted } = this.state
     const isCli = apiMode?.startsWith('cli_')
-    if (!apiKey && !isCli) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
+    if (!apiKey && !isCli && !this.props.desktopAi) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
+    if (isCli && !model.trim()) return this.setState({ errorMessage: '请先选择或填写 CLI 模型名称' })
     if (!privacyAccepted) return this.setState({ errorMessage: '请先确认数据发送范围' })
     const isFileSource = sourceType === 'file' || sourceType === 'browser_password'
     const content = isFileSource ? fileContent : sourceText
@@ -329,7 +323,7 @@ export default class AIImportDialog extends React.Component {
     }
     this.setState({ doing: true, errorMessage: '' })
     try {
-      const result = await window.services.analyzeImportWithAI({
+      const result = await this.services.analyzeImportWithAI({
         apiKey,
         baseUrl,
         apiMode,
@@ -352,22 +346,22 @@ export default class AIImportDialog extends React.Component {
   mergeBrowserCredentials = (result) => {
     if (this.state.sourceType !== 'browser_password' || !result || !Array.isArray(result.accounts)) return result
     const credentials = this.state.browserCredentials || []
-    const credentialMap = new Map(credentials.map(item => [item.source_id, item.password]))
-    const credentialByAccount = new Map(credentials.map(item => [[item.username || '', item.link || ''].join('\n'), item.password]))
+    const credentialMap = new Map(credentials.map(item => [item.source_id, item]))
+    const seen = new Set()
+    if (result.accounts.length !== credentials.length) throw new Error('AI 返回的浏览器记录数量不一致，请重新分析或使用 CSV 直接导入')
     return {
       ...result,
       accounts: result.accounts.map(account => {
-        const accountKey = [account.username || '', account.link || ''].join('\n')
-        const localPassword = credentialMap.has(account.source_id)
-          ? credentialMap.get(account.source_id)
-          : credentialByAccount.get(accountKey)
-        return { ...account, password: localPassword === undefined ? (account.password || '') : localPassword }
+        const local = credentialMap.get(account.source_id)
+        if (!local || seen.has(account.source_id)) throw new Error('AI 返回未知或重复的浏览器记录标识，请重新分析')
+        seen.add(account.source_id)
+        return { ...account, username: local.username, link: local.link, password: local.password }
       })
     }
   }
 
   buildDraft = (result) => {
-    const existingAccounts = this.props.existingAccounts || []
+    const existingAccounts = (this.props.existingAccounts || []).filter(isLoginEntry)
     const groups = ((result && result.groups) || []).map(group => ({
       path: Array.isArray(group.path) ? group.path.filter(Boolean) : [],
       reason: group.reason || ''
@@ -445,7 +439,7 @@ export default class AIImportDialog extends React.Component {
     const { sourceType, fileName } = this.state
     const content = this.getSourceContent()
     try {
-      const externalPromptText = window.services.buildAiImportPrompt({
+      const externalPromptText = this.services.buildAiImportPrompt({
         sourceType,
         fileName,
         content
@@ -465,7 +459,7 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleCopyExternalPrompt = () => {
-    window.utools.copyText(this.state.externalPromptText)
+    this.props.copyText ? this.props.copyText(this.state.externalPromptText) : window.utools.copyText(this.state.externalPromptText)
   }
 
   handleExternalResultChange = (e) => {
@@ -478,7 +472,7 @@ export default class AIImportDialog extends React.Component {
       return this.setState({ errorMessage: '请先粘贴外部 AI 返回的 JSON 结果' })
     }
     try {
-      const result = window.services.parseExternalAiImportResult({
+      const result = this.services.parseExternalAiImportResult({
         text: externalResultText,
         sourceType,
         fileName
@@ -615,7 +609,7 @@ export default class AIImportDialog extends React.Component {
           </div>
         </div>
         {draftAccounts.length > 0 && (
-          <div className='ai-import-preview-hint'>可以直接修改标题、用户名、密码和分组；重复帐号默认按「更新」处理，也可以改成新建或跳过。</div>
+          <div className='ai-import-preview-hint'>重复账号默认更新，可改为新建或跳过。</div>
         )}
       </div>
     )
@@ -651,7 +645,7 @@ export default class AIImportDialog extends React.Component {
       >
         <div className='ai-workspace-pane ai-workspace-import' hidden={managing}>
         <div className='ai-import-dialog'>
-          <Alert message='AI 会先生成分组和密码记录草案，确认后才写入本地数据库。' type='info' showIcon className='ai-import-alert' />
+          <Alert message='先预览草案，确认后导入。' type='info' showIcon className='ai-import-alert' />
           <div className='ai-import-section ai-import-source-section'>
             <div className='ai-import-section-head'>
               <div className='ai-import-section-title'>输入内容</div>
@@ -707,7 +701,7 @@ export default class AIImportDialog extends React.Component {
             </div>
             {analyzeMode === 'builtin' ? (
               <div className='ai-import-card'>
-                <div className='ai-import-connection-grid'>
+                {this.props.desktopAi ? <Alert type='info' message={`使用设置中的 ${apiMode} / ${model}`} /> : <div className='ai-import-connection-grid'>
                   <Input.Password
                     value={apiMode?.startsWith('cli_') ? '' : apiKey}
                     disabled={apiMode?.startsWith('cli_')}
@@ -744,7 +738,7 @@ export default class AIImportDialog extends React.Component {
                       {modelListLoading ? '刷新中' : '刷新模型'}
                     </Button>
                   </div>
-                </div>
+                </div>}
                 {this.props.onOpenSettings && (
                   <div style={{ textAlign: 'right', marginTop: 4, marginBottom: 8 }}>
                     <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
@@ -795,7 +789,9 @@ export default class AIImportDialog extends React.Component {
         {open && this.state.managerVisited && (
           <div className='ai-workspace-pane' hidden={!managing}>
             <AIVaultDialog
-              aiSettings={{ apiKey, baseUrl, apiMode, model }}
+              desktopAi={this.props.desktopAi}
+              aiService={this.props.aiService}
+              aiSettings={{ ...this.props.aiSettings, apiKey, baseUrl, apiMode, model }}
               groupId={this.props.groupId}
               accountIds={this.props.accountIds}
               groups={this.props.groups}

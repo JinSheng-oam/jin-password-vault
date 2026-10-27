@@ -52,6 +52,7 @@ export default class Door extends React.Component {
           <div className={'door-input' + (fail ? ' door-swing' : '')}>
             <Input.Password
               autoFocus
+              aria-label='开门密码'
               bordered={false}
               visibilityToggle={false}
               placeholder='开门密码'
@@ -60,7 +61,7 @@ export default class Door extends React.Component {
               onChange={this.handleInputChange}
             />
             <div className='door-input-enter'>
-              <Button type='text' icon={<EnterOutlined />} onClick={this.handleEnter} />
+              <Button type='text' aria-label='解锁密码库' title='解锁密码库' icon={<EnterOutlined />} onClick={this.handleEnter} />
             </div>
             <div className='door-tooltip'>
               {isCapsLock && <div>键盘大写锁定已打开</div>}

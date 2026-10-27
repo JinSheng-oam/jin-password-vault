@@ -1,7 +1,8 @@
+import { isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import { Alert, Button, Empty, Modal, Segmented, Spin, Tag } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
-import zxcvbn from 'zxcvbn'
+import { evaluatePasswordStrength } from '../public/password-health'
 
 const ISSUE_TYPES = {
   weak: { label: '弱密码', color: 'orange' },
@@ -70,7 +71,7 @@ export default class HealthCheckDialog extends React.Component {
       }
     }
 
-    const accounts = window.utools.db.allDocs('account/')
+    const accounts = window.utools.db.allDocs('account/').filter(isLoginEntry)
     const passwordOwners = new Map()
     const missing = []
     accounts.forEach(account => {
@@ -96,7 +97,7 @@ export default class HealthCheckDialog extends React.Component {
       if (scoreCache.has(password)) return scoreCache.get(password)
       let score = 3
       try {
-        score = zxcvbn(password).score
+        score = evaluatePasswordStrength(password).score
       } catch (error) {
         score = 3
       }
@@ -158,7 +159,6 @@ export default class HealthCheckDialog extends React.Component {
             type='info'
             showIcon
             message='检查完全在本机完成，密码不会离开这台电脑。'
-            description='会检查弱密码、多个帐号共用同一密码，以及没有保存密码的帐号。'
           />
           {error && <Alert type='error' showIcon message={error} className='health-check-alert' />}
           {loading

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "uTools 密码管理器 Edge 助手",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "description": "独立 WebDAV 加密同步或连接本机 uTools 密码库，在 Edge 中安全管理和填充账号。",
   "icons": {
     "16": "brand-mark.png",
@@ -31,10 +31,27 @@
     "idle"
   ],
   "commands": {
-    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y" }, "description": "打开密码助手" },
-    "fill-login": { "suggested_key": { "default": "Ctrl+Shift+L" }, "description": "填充或切换网站账号" },
-    "generate-password": { "suggested_key": { "default": "Ctrl+Shift+9" }, "description": "生成并填入新密码" },
-    "lock-vault": { "description": "锁定密码库" }
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      },
+      "description": "打开密码助手"
+    },
+    "fill-login": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "填充或切换网站账号"
+    },
+    "generate-password": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+9"
+      },
+      "description": "生成并填入新密码"
+    },
+    "lock-vault": {
+      "description": "锁定密码库"
+    }
   },
   "host_permissions": [
     "http://*/*",

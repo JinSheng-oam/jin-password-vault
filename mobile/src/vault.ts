@@ -1,4 +1,5 @@
 import { NativeModules } from 'react-native';
+import { entryTags } from '../../public/entry-tags';
 import * as core from '../../public/mobile-sync-core';
 import type {
   Conflict,
@@ -24,6 +25,8 @@ export const native = NativeModules.VaultNative as {
   encryptFields(doc: string): Promise<string>;
   randomId(): Promise<string>;
   scanPairing(): Promise<string>;
+  exportBackupFile(content: string): Promise<boolean | null>;
+  importBackupFile(): Promise<string | null>;
   decodePairing(code: string, password: string): Promise<string>;
   markPairingUsed(nonce: string, expiresAt: number): Promise<boolean>;
   generatePassword(length: number): Promise<string>;
@@ -389,14 +392,21 @@ class VaultController {
     backupText: string,
     password: string,
   ): Promise<number> {
+    return this.queue(() => this.restoreBackup(backupText, password));
+  }
+  private async restoreBackup(backupText: string, password: string): Promise<number> {
     let parsed: any;
     try {
       parsed = JSON.parse(backupText.trim());
     } catch (_) {
       throw new Error('备份文件格式错误，非有效 JSON');
     }
-    if (parsed.type !== 'utpm-encrypted-backup' || !parsed.envelope) {
+    if (parsed.type !== 'utpm-encrypted-backup' || parsed.version !== 1 || !parsed.envelope) {
       throw new Error('不支持的备份文件格式');
+    }
+    const currentEnvelope = await native.readLocal();
+    if (currentEnvelope && core.stable(core.envelopeHeader(JSON.parse(currentEnvelope))) !== core.stable(core.envelopeHeader(parsed.envelope))) {
+      throw new Error('备份属于其他密码库或同步代次，未覆盖本机数据');
     }
     await this.lock();
     const generation = this.generation;
@@ -417,6 +427,14 @@ class VaultController {
       localContent.state.epoch !== header.epoch
     ) {
       throw new Error('密码库标识不一致');
+    }
+    if (currentEnvelope) {
+      const current = JSON.parse(await native.decryptEnvelope(currentEnvelope));
+      core.validateState(current.state);
+      localContent.state = core.merge(current.state, localContent.state);
+      localContent.deviceId = current.deviceId;
+      localContent.pending = (Number(current.pending) || 0) + 1;
+      localContent.lastSuccess = Number(current.lastSuccess) || 0;
     }
     await native.saveLocal(JSON.stringify(localContent));
     this.assert(generation);
@@ -448,6 +466,12 @@ class VaultController {
       const existing = core
         .materialize(this.local.state)
         .find(doc => doc._id === plain._id);
+      if (!existing && Object.prototype.hasOwnProperty.call(plain, 'templateType') && plain.templateType !== 'login') {
+        throw new Error('银行卡和便签新建暂未开放，已有数据可继续查看和编辑');
+      }
+      if (existing && existing.templateType !== plain.templateType) {
+        throw new Error('不能把已有条目转换为其他类型');
+      }
       if ((this.local.state.records[plain._id] || []).length > 1) {
         throw new Error('请先处理此账号的同步冲突');
       }
@@ -461,6 +485,7 @@ class VaultController {
       }
       if (existing) {
         const old = await this.decrypt(existing);
+        if (!Array.isArray(plain.tags)) plain = { ...plain, tags: entryTags(old), tagsVersion: 1 };
         // An editor carries its original encrypted record fingerprint to reject stale saves.
         if (plain._base !== core.stable(existing)) {
           throw new Error('账号已被同步更新，请重新打开后编辑');

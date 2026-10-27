@@ -4,13 +4,23 @@ import { colors as C } from "./theme";
 export const s = StyleSheet.create({
   full: { flex: 1, backgroundColor: C.bg },
   homeSurface: { backgroundColor: C.bg },
-  content: { padding: 18, paddingBottom: 32, gap: 16 },
+  content: {
+    padding: 18,
+    paddingBottom: 32,
+    gap: 16,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+  },
   lockContent: {
     padding: 18,
     paddingTop: 24,
     paddingBottom: 32,
     gap: 16,
     flexGrow: 1,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   lockHero: {
     gap: 8,
@@ -39,7 +49,7 @@ export const s = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: C.accentSurface,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: C.accentBorder,
   },
   securityBadgeText: {
     fontSize: 12,
@@ -73,7 +83,7 @@ export const s = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: C.dangerSurface,
     borderWidth: 1,
-    borderColor: '#FECDCA',
+    borderColor: C.dangerBorder,
   },
   error: { fontSize: 13, color: C.danger, lineHeight: 20, flexShrink: 1 },
   footnote: {
@@ -90,7 +100,7 @@ export const s = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: C.favorite,
     borderWidth: 1,
-    borderColor: '#DCE7F9',
+    borderColor: C.favoriteBorder,
     paddingHorizontal: 14,
     paddingVertical: 11,
     flexDirection: 'row',
@@ -106,7 +116,7 @@ export const s = StyleSheet.create({
   },
   syncWarning: {
     backgroundColor: C.warningSurface,
-    borderColor: '#FDE68A',
+    borderColor: C.warningBorder,
   },
   syncText: {
     fontSize: 13,
@@ -182,7 +192,7 @@ export const s = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: C.accentSurface,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: C.accentBorder,
     gap: 12,
   },
   otpHeaderRow: {
@@ -208,7 +218,7 @@ export const s = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: C.line,
   },
-  scrim: { flex: 1, backgroundColor: '#14283F66', justifyContent: 'flex-end' },
+  scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
   sheet: {
     maxHeight: '85%',
     backgroundColor: C.surface,
@@ -235,6 +245,7 @@ export const s = StyleSheet.create({
   },
   templateChip: {
     flex: 1,
+    minHeight: 40,
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 9,
@@ -250,7 +261,7 @@ export const s = StyleSheet.create({
     color: C.muted,
   },
   selectedTemplateChipText: {
-    color: '#FFFFFF',
+    color: C.onPrimary,
     fontWeight: '700',
   },
   presetRow: {
@@ -259,12 +270,14 @@ export const s = StyleSheet.create({
   },
   presetChip: {
     flex: 1,
+    minHeight: 40,
     paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: C.line,
     backgroundColor: C.soft,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   presetChipActive: {
     backgroundColor: C.favorite,

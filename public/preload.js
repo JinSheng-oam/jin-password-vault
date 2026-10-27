@@ -1,4 +1,5 @@
 const crypto = require('crypto')
+const { isLoginEntry } = require('./entry-policy')
 
 const bcrypt = require('./bcrypt/bcrypt.js')
 const { createEdgeBridge } = require('./edge-bridge.js')
@@ -46,6 +47,7 @@ const {
   pasteTextToActiveWindow
 } = require('./preload/autofill')
 const { checkLocalCli, callLocalCli } = require('./preload/local-cli')
+const { diagnoseCli } = require('./preload/cli-diagnostics')
 const { parseHeuristicAccounts } = require('./preload/heuristic-import')
 const {
   secureSettingKeys,
@@ -418,9 +420,24 @@ window.services = {
     return true
   },
   recoverInterruptedOperations,
+  retirePasswordFree: (password) => {
+    unlockEdgeVaultSession(String(password || ''))
+    const enabled = readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled')
+    const saved = readSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV')
+    try {
+      removeSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled')
+      removeSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV')
+    } catch (error) {
+      writeSecureSetting(secureSettingKeys.dangerousEnabled, enabled)
+      writeSecureSetting(secureSettingKeys.dangerousKeyIV, saved)
+      throw new Error('免密模式迁移失败，已保留原解锁方式')
+    }
+    return true
+  },
   getSecureSetting: (key) => {
     if (!(key in secureSettingKeys)) throw new Error('不允许读取未知安全配置')
     const legacyKeys = {
+      aiApiKey: 'aiImport.apiKey',
       dangerousEnabled: 'dangerousNoPassword.enabled',
       dangerousKeyIV: 'dangerousNoPassword.keyIV',
       webdavUsername: 'webdavBackup.username',
@@ -428,13 +445,17 @@ window.services = {
     }
     return readSecureSetting(secureSettingKeys[key], legacyKeys[key])
   },
+  getLocalCliDiagnostics: diagnoseCli,
   setSecureSetting: (key, value) => {
     if (!(key in secureSettingKeys)) throw new Error('不允许写入未知安全配置')
-    return writeSecureSetting(secureSettingKeys[key], value)
+    const result = writeSecureSetting(secureSettingKeys[key], value)
+    if (key === 'aiApiKey') window.localStorage.removeItem('aiImport.apiKey')
+    return result
   },
   removeSecureSetting: (key) => {
     if (!(key in secureSettingKeys)) throw new Error('不允许删除未知安全配置')
     const legacyKeys = {
+      aiApiKey: 'aiImport.apiKey',
       dangerousEnabled: 'dangerousNoPassword.enabled',
       dangerousKeyIV: 'dangerousNoPassword.keyIV',
       webdavUsername: 'webdavBackup.username',
@@ -531,7 +552,9 @@ window.services = {
   encryptValue,
   decryptValue,
   migrateLegacyEncryption,
-  autofillCredential: async ({ username = '', password = '', submit = false, copyPasswordAfter = true }) => {
+  autofillCredential: async ({ accountId, username = '', password = '', submit = false, copyPasswordAfter = true }) => {
+    const entry = accountId && vaultDb.get(accountId)
+    if (!entry || !entry._id.startsWith('account/') || !isLoginEntry(entry)) throw new Error('仅登录账号可用于登录填充')
     if (!window.utools.simulateKeyboardTap) throw new Error('当前 uTools 版本不支持模拟键盘')
     const startedAt = getNow()
     const timings = []

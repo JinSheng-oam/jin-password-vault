@@ -7,7 +7,7 @@ import { THEME_STYLES, readThemeStyle } from './themeStyle'
 const THEME_STYLE_EVENT = 'vault-theme-style-change'
 
 const getFontFamily = (themeStyle) => {
-  if (themeStyle === 'windows') return '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+  if (themeStyle === 'windows') return '"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif'
   if (themeStyle === 'extension') return '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
   return 'system-ui, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
 }
@@ -90,7 +90,7 @@ export default class App extends React.Component {
 
   render () {
     const { code, systemTheme, themeStyle } = this.state
-    const theme = themeStyle === 'extension' && systemTheme === 'dark' ? 'dark' : 'light'
+    const theme = themeStyle !== 'windows' && systemTheme === 'dark' ? 'dark' : 'light'
     const providerTheme = {
       token: {
         fontFamily: getFontFamily(themeStyle),

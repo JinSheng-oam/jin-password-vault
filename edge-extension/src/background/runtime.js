@@ -20,14 +20,16 @@ export const getPreferences = async () =>
 
 export const startupRecovery = (async () => {
   const preferences = await getPreferences()
+  const saved = (await chrome.storage.local.get('extensionPreferences')).extensionPreferences
+  if (saved?.autoLockAction === 'logout') {
+    try { await chrome.storage.local.set({ extensionPreferences: { ...saved, autoLockAction: 'lock' } }) } catch (_) { /* Normalization still enforces lock for this session. */ }
+  }
   await standalone.setAutoLockPolicy(preferences.autoLockMode, preferences.autoLockMinutes, preferences.autoLockAction)
   const mode = await getVaultMode()
   const resumed = mode === 'standalone' ? await standalone.restoreSession() : { unlocked: false }
   if (resumed.unlocked) return
   const { standaloneSessionActive } = await chrome.storage.local.get('standaloneSessionActive')
   if (!standaloneSessionActive) return
-  if (preferences.autoLockAction === 'logout' && mode === 'standalone')
-    await chrome.storage.local.remove('standaloneVault')
   await chrome.storage.local.remove('standaloneSessionActive')
 })()
 

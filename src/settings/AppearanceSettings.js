@@ -23,8 +23,6 @@ export default class AppearanceSettings extends React.Component {
     window.dispatchEvent(new CustomEvent('vault-theme-style-change', { detail: { themeStyle } }))
   }
   render() {
-    const { themeStyle } = this.state
-
     return (
       <>
         {this.props.active && (
@@ -34,10 +32,7 @@ export default class AppearanceSettings extends React.Component {
                 <span className="setting-panel-icon setting-panel-icon-theme" aria-hidden="true">
                   <SkinOutlined />
                 </span>
-                <div className="setting-panel-title">界面外观与主题风格</div>
-              </div>
-              <div className="setting-edge-description">
-                设置应用界面的排印字体、色彩氛围与排版形态。设置将立即在本机生效。
+                <div className="setting-panel-title">外观</div>
               </div>
               <div className="setting-field">
                 <div className="setting-field-label">选择风格预设</div>
@@ -46,22 +41,11 @@ export default class AppearanceSettings extends React.Component {
                   value={this.state.themeStyle || 'classic'}
                   onChange={this.handleThemeStyleChange}
                   options={[
-                    { value: 'classic', label: '极简灰白（uTools 原生默认风格）' },
-                    { value: 'windows', label: '纸本文册（Windows 经典 · 古典账册）' },
-                    { value: 'extension', label: '题名检阅（扩展风格 · 现代卡片双栏）' }
+                    { value: 'classic', label: '极简灰白' },
+                    { value: 'windows', label: '纸本文册' },
+                    { value: 'extension', label: '题名检阅' }
                   ]}
                 />
-              </div>
-              <div className="setting-field" style={{ marginTop: 16 }}>
-                <div className="setting-field-label">风格说明</div>
-                <div className="setting-field-help">
-                  {this.state.themeStyle === 'windows' &&
-                    '古典中文宋体排印，温润宣纸暖底色与朱砂红印章色，细密账册质感。'}
-                  {this.state.themeStyle === 'extension' &&
-                    '现代系统无衬线排印，双栏卡片式题名检阅目录与圆润按键标签。'}
-                  {(!this.state.themeStyle || this.state.themeStyle === 'classic') &&
-                    '经典灰白背景，Ant Design 原生色彩与多级树形目录排版。'}
-                </div>
               </div>
             </div>
           </div>

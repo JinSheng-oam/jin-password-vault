@@ -80,29 +80,33 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all: initial; color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; --surface:#ffffff; --surface-soft:#eff6ff; --text:#0f172a; --muted:#64748b; --line:#cbd5e1; --primary:#2563eb; --primary-soft:#eff6ff; --shadow:0 8px 24px #0f172a30; }
-      :host([data-theme-style="windows"]) { color-scheme:light; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-soft:#efe4d6; --shadow:0 8px 24px #38261f24; }
-      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1890ff; --primary-soft:#e6f7ff; --shadow:0 4px 16px #0002; }
+      :host { all: initial; color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; --surface:#ffffff; --surface-soft:#eff6ff; --text:#0f172a; --muted:#475569; --line:#cbd5e1; --primary:#2563eb; --primary-soft:#eff6ff; --shadow:0 8px 24px #0f172a30; }
+      :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-soft:#efe4d6; --shadow:0 8px 24px #38261f24; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1677ff; --primary-soft:#e6f7ff; --shadow:0 4px 16px #0002; }
       * { box-sizing: border-box; }
       button { font-family: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }
       .trigger { min-width: 48px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 15px; color: var(--primary); background: var(--surface-soft); box-shadow: 0 2px 8px #0002; font-size: 12px; }
       .trigger:hover, .trigger:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 1px; }
       .trigger:disabled { opacity: .65; cursor: wait; }
-      .menu { position: fixed; width: 300px; max-height: min(260px, calc(100vh - 16px)); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+      .menu { position: fixed; width: 300px; max-height: min(260px, calc(100vh - 16px)); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; }
       .menu[hidden] { display: none; }
       .menu-title { padding: 4px 7px 7px; font-size: 12px; color: var(--muted); }
       .item { display: block; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; color: inherit; }
-      .item:hover, .item:focus-visible { background: var(--primary-soft); outline: none; }
+      .item:hover { background: var(--primary-soft); outline: none; }
+      .item:focus-visible { background: var(--primary-soft); outline: 2px solid var(--primary); outline-offset: -2px; }
       .item strong, .item span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .item strong { font-size: 13px; font-weight: 600; }
       .item span { margin-top: 2px; font-size: 12px; color: var(--muted); }
       .status { padding: 4px 7px; font-size: 12px; color: #b91c1c; }
+      .status:empty { display: none; }
       .empty { padding: 8px; color: var(--muted); overflow-wrap: anywhere; }
       .empty p { margin: 0 0 8px; }
       .empty .origin { font-size: 12px; }
       .empty button { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--text); }
+      .empty button + button { margin-top: 6px; }
       @media (prefers-color-scheme: dark) {
         :host([data-theme-style="extension"]) { color-scheme:dark; --surface:#111827; --surface-soft:#0f172a; --text:#e2e8f0; --muted:#94a3b8; --line:#334155; --primary:#60a5fa; --primary-soft:#1e3a5f; --shadow:0 8px 24px #0008; }
+        :host([data-theme-style="extension"]) .status { color: #fca5a5; }
       }
     `
     trigger = document.createElement('button')
@@ -126,7 +130,9 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     listeners = new AbortController()
     window.addEventListener('scroll', position, { capture: true, passive: true, signal: listeners.signal })
     window.addEventListener('resize', position, { signal: listeners.signal })
-    positionTimer = setInterval(position, 400)
+    positionTimer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') position()
+    }, 400)
     document.addEventListener('keydown', event => {
       if (!event.isTrusted) return
       if (event.key === 'Escape') { menu.hidden = true; dismissedField = field; trigger.setAttribute('aria-expanded', 'false') }

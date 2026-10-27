@@ -17,7 +17,6 @@ export function GateShell({ children, themeStyle }) {
           </div>
           <b className="brand-name">墨匣</b>
           <span className="brand-sub-title">密码管理器</span>
-          <span className="brand-motto">· 安全于芯，温润如玉</span>
         </div>
         <WindowControls />
       </header>

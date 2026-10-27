@@ -73,8 +73,7 @@
       border-radius: 6px !important;
       &.tree-node-selected {
         background-color: rgba(37, 99, 235, 0.08) !important;
-        border-left: 3px solid #2563eb !important;
-        box-shadow: none !important;
+        box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.28) !important;
 
         .tree-node-title {
           color: #2563eb !important;
@@ -106,11 +105,11 @@
       margin: 4px 6px;
       background: #ffffff;
       border: 1px solid #e3e8ef;
-      transition: all 0.16s ease;
+      transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
       &[aria-pressed="true"] {
         background: rgba(37, 99, 235, 0.08) !important;
         border-color: #2563eb !important;
-        border-left: 3px solid #2563eb !important;
+        box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.24) !important;
       }
     }
 

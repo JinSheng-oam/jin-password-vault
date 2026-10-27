@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { VaultDoc } from '../public-types';
 import {
   analyzeVaultHealth,
@@ -83,9 +83,9 @@ export function HealthCheckModal({
       case 'excellent':
         return C.accent;
       case 'good':
-        return '#2563EB';
+        return C.info;
       case 'warning':
-        return '#D97706';
+        return C.warning;
       case 'danger':
         return C.danger;
       default:
@@ -105,171 +105,189 @@ export function HealthCheckModal({
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <SafeAreaView style={styles.container}>
-        <PageHeader title="密码安全与健康检查" onBack={onClose} />
-        {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={C.accent} />
-            <Text style={styles.loadingText}>正在全面扫描密码库安全度…</Text>
-          </View>
-        ) : error ? (
-          <View style={styles.center}>
-            <AppIcon name="warning" size={36} color={C.danger} />
-            <Text style={styles.errorText}>{error}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="重新检测"
-              onPress={runAnalysis}
-              style={styles.retryBtn}
-            >
-              <Text style={styles.retryBtnText}>重新检测</Text>
-            </Pressable>
-          </View>
-        ) : report ? (
-          <View style={styles.content}>
-            <View
-              style={[
-                styles.scoreCard,
-                { borderColor: getScoreColor(report.level) },
-              ]}
-            >
-              <View style={styles.scoreRow}>
-                <View>
-                  <Text style={styles.scoreLabel}>综合安全指数</Text>
-                  <Text
-                    style={[
-                      styles.scoreNumber,
-                      { color: getScoreColor(report.level) },
-                    ]}
-                  >
-                    {report.score}
-                    <Text style={styles.scoreMax}> / 100</Text>
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.levelBadge,
-                    { backgroundColor: getScoreColor(report.level) },
-                  ]}
-                >
-                  <Text style={styles.levelBadgeText}>{report.levelLabel}</Text>
-                </View>
-              </View>
-              <Text style={styles.scoreSummary}>
-                共检测 {report.totalAccounts} 个账号，发现{' '}
-                {report.issues.length} 项安全建议与隐患。
-              </Text>
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.container}>
+          <PageHeader title="密码安全与健康检查" onBack={onClose} />
+          {loading ? (
+            <View style={styles.center}>
+              <ActivityIndicator size="large" color={C.accent} />
+              <Text style={styles.loadingText}>正在检查密码…</Text>
             </View>
-
-            <View style={styles.chipsRow}>
-              {[
-                { id: 'all', label: `全部 (${report.issues.length})` },
-                { id: 'weak', label: `弱密码 (${report.weakCount})` },
-                { id: 'reused', label: `重复密码 (${report.reusedCount})` },
-                { id: 'empty', label: `缺少密码 (${report.emptyCount})` },
-                { id: 'noTotp', label: `未设2FA (${report.noTotpCount})` },
-              ].map(c => {
-                const selected = filter === c.id;
-                return (
-                  <Pressable
-                    key={c.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={c.label}
-                    onPress={() => setFilter(c.id as typeof filter)}
-                    style={[styles.chip, selected && styles.chipActive]}
-                  >
-                    <Text
+          ) : error ? (
+            <View style={styles.center}>
+              <AppIcon name="warning" size={36} color={C.danger} />
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重新检测"
+                onPress={runAnalysis}
+                style={styles.retryBtn}
+              >
+                <Text style={styles.retryBtnText}>重新检测</Text>
+              </Pressable>
+            </View>
+          ) : report ? (
+            <View style={styles.content}>
+              <FlatList
+                data={filteredIssues}
+                keyExtractor={item => item.id}
+                contentContainerStyle={styles.listContent}
+                ListHeaderComponent={
+                  <>
+                    <View
                       style={[
-                        styles.chipText,
-                        selected && styles.chipTextActive,
+                        styles.scoreCard,
+                        { borderColor: getScoreColor(report.level) },
                       ]}
                     >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <FlatList
-              data={filteredIssues}
-              keyExtractor={item => item.id}
-              contentContainerStyle={styles.listContent}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <View style={styles.emptyIconBadge}>
-                    <AppIcon name="check" size={30} color={C.accent} />
-                  </View>
-                  <Text style={styles.emptyTitle}>未发现该类型安全隐患</Text>
-                  <Text style={styles.emptySubtitle}>
-                    此类别账号均保持良好安全标准。
-                  </Text>
-                </View>
-              }
-              renderItem={({ item }) => (
-                <View style={styles.issueCard}>
-                  <View style={styles.issueHeader}>
-                    <View style={styles.issueTitleContainer}>
-                      <View
-                        style={[
-                          styles.issueIconWrap,
-                          item.severity === 'danger'
-                            ? styles.issueIconDanger
-                            : item.severity === 'warning'
-                            ? styles.issueIconWarn
-                            : styles.issueIconInfo,
-                        ]}
-                      >
-                        <AppIcon
-                          name={
-                            item.severity === 'danger'
-                              ? 'warning'
-                              : item.severity === 'warning'
-                              ? 'key'
-                              : 'shield'
-                          }
-                          size={16}
-                          color={
-                            item.severity === 'danger'
-                              ? C.danger
-                              : item.severity === 'warning'
-                              ? '#D97706'
-                              : C.accent
-                          }
-                        />
+                      <View style={styles.scoreRow}>
+                        <View>
+                          <Text style={styles.scoreLabel}>综合安全指数</Text>
+                          <Text
+                            style={[
+                              styles.scoreNumber,
+                              { color: getScoreColor(report.level) },
+                            ]}
+                          >
+                            {report.score}
+                            <Text style={styles.scoreMax}> / 100</Text>
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.levelBadge,
+                            { backgroundColor: getScoreColor(report.level) },
+                          ]}
+                        >
+                          <Text style={styles.levelBadgeText}>
+                            {report.levelLabel}
+                          </Text>
+                        </View>
                       </View>
-                      <Text style={styles.issueAccountTitle} numberOfLines={1}>
-                        {item.title}
+                      <Text style={styles.scoreSummary}>
+                        {report.totalAccounts} 个账号 · {report.issues.length} 项检查提示
                       </Text>
-                      {item.username ? (
-                        <Text style={styles.issueAccountUser} numberOfLines={1}>
-                          ({item.username})
-                        </Text>
-                      ) : null}
                     </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={'修改 ' + item.title}
-                      onPress={() => handleFixIssue(item)}
-                      style={styles.fixBtn}
-                    >
-                      <Text style={styles.fixBtnText}>立即修改</Text>
-                    </Pressable>
+
+                    <View style={styles.chipsRow}>
+                      {[
+                        { id: 'all', label: `全部 (${report.issues.length})` },
+                        { id: 'weak', label: `弱密码 (${report.weakCount})` },
+                        {
+                          id: 'reused',
+                          label: `重复密码 (${report.reusedCount})`,
+                        },
+                        {
+                          id: 'empty',
+                          label: `缺少密码 (${report.emptyCount})`,
+                        },
+                        {
+                          id: 'noTotp',
+                          label: `未存 TOTP (${report.noTotpCount})`,
+                        },
+                      ].map(c => {
+                        const selected = filter === c.id;
+                        return (
+                          <Pressable
+                            key={c.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={c.label}
+                            accessibilityState={{ selected }}
+                            hitSlop={6}
+                            onPress={() => setFilter(c.id as typeof filter)}
+                            style={[styles.chip, selected && styles.chipActive]}
+                          >
+                            <Text
+                              style={[
+                                styles.chipText,
+                                selected && styles.chipTextActive,
+                              ]}
+                            >
+                              {c.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </>
+                }
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <View style={styles.emptyIconBadge}>
+                      <AppIcon name="check" size={30} color={C.accent} />
+                    </View>
+                    <Text style={styles.emptyTitle}>未发现该类型安全隐患</Text>
                   </View>
-                  <Text style={styles.issueTag}>{item.titleText}</Text>
-                  <Text style={styles.issueDetail}>{item.detail}</Text>
-                </View>
-              )}
-            />
-          </View>
-        ) : null}
-      </SafeAreaView>
+                }
+                renderItem={({ item }) => (
+                  <View style={styles.issueCard}>
+                    <View style={styles.issueHeader}>
+                      <View style={styles.issueTitleContainer}>
+                        <View
+                          style={[
+                            styles.issueIconWrap,
+                            item.severity === 'danger'
+                              ? styles.issueIconDanger
+                              : item.severity === 'warning'
+                              ? styles.issueIconWarn
+                              : styles.issueIconInfo,
+                          ]}
+                        >
+                          <AppIcon
+                            name={
+                              item.severity === 'danger'
+                                ? 'warning'
+                                : item.severity === 'warning'
+                                ? 'key'
+                                : 'shield'
+                            }
+                            size={16}
+                            color={
+                              item.severity === 'danger'
+                                ? C.danger
+                                : item.severity === 'warning'
+                                ? C.warning
+                                : C.accent
+                            }
+                          />
+                        </View>
+                        <View style={styles.issueTitleTextCol}>
+                          <Text
+                            style={styles.issueAccountTitle}
+                            numberOfLines={1}
+                          >
+                            {item.title}
+                          </Text>
+                          {item.username ? (
+                            <Text
+                              style={styles.issueAccountUser}
+                              numberOfLines={1}
+                            >
+                              {item.username}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={'修改 ' + item.title}
+                        hitSlop={6}
+                        onPress={() => handleFixIssue(item)}
+                        style={styles.fixBtn}
+                      >
+                        <Text style={styles.fixBtnText}>立即修改</Text>
+                      </Pressable>
+                    </View>
+                    <Text style={styles.issueTag}>{item.titleText}</Text>
+                    <Text style={styles.issueDetail}>{item.detail}</Text>
+                  </View>
+                )}
+              />
+            </View>
+          ) : null}
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 }
@@ -282,6 +300,9 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 18,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   center: {
     flex: 1,
@@ -302,13 +323,16 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 16,
+    minHeight: 44,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 10,
     backgroundColor: C.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   retryBtnText: {
-    color: '#FFFFFF',
+    color: C.onPrimary,
     fontWeight: '600',
   },
   scoreCard: {
@@ -344,7 +368,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   levelBadgeText: {
-    color: '#FFFFFF',
+    color: C.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -361,12 +385,15 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   chip: {
+    minHeight: 36,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: C.line,
     backgroundColor: C.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipActive: {
     backgroundColor: C.primary,
@@ -378,7 +405,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: C.onPrimary,
     fontWeight: '700',
   },
   listContent: {
@@ -413,24 +440,28 @@ const styles = StyleSheet.create({
   issueIconDanger: { backgroundColor: C.dangerSurface },
   issueIconWarn: { backgroundColor: C.warningSurface },
   issueIconInfo: { backgroundColor: C.accentSurface },
+  issueTitleTextCol: {
+    flex: 1,
+    marginLeft: 8,
+  },
   issueAccountTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: C.ink,
-    marginLeft: 8,
-    flexShrink: 1,
   },
   issueAccountUser: {
-    fontSize: 13,
+    fontSize: 12,
     color: C.muted,
-    marginLeft: 4,
-    flexShrink: 1,
+    marginTop: 1,
   },
   fixBtn: {
+    minHeight: 36,
     backgroundColor: C.favorite,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fixBtnText: {
     fontSize: 12,

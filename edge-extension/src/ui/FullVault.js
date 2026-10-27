@@ -130,7 +130,7 @@ export function FullVault({ model, actions }) {
                 canFill={canFill}
               />
             ) : (
-              <p className="site-no-match">登录时可以先核对网站地址，或从下方搜索全部账号。</p>
+              <p className="site-no-match">可搜索全部账号。</p>
             )}
           </section>
         )}
@@ -171,6 +171,8 @@ export function FullVault({ model, actions }) {
               ref={importInputRef}
               className="visually-hidden-file"
               type="file"
+              tabIndex={-1}
+              aria-hidden="true"
               accept=".csv,text/csv"
               onChange={chooseImportFile}
             />
@@ -178,12 +180,19 @@ export function FullVault({ model, actions }) {
         </div>
         <div className="group-navigation">
           <nav className="group-tabs" aria-label="分组筛选">
-            <button className={!groupFilter ? 'is-active' : ''} onClick={() => setGroupFilter('')}>
+            <button
+              type="button"
+              aria-pressed={!groupFilter}
+              className={!groupFilter ? 'is-active' : ''}
+              onClick={() => setGroupFilter('')}
+            >
               全部账号 <span>{snapshot.accounts.length}</span>
             </button>
             {snapshot.groups.map((group) => (
               <button
+                type="button"
                 key={group.id}
+                aria-pressed={groupFilter === group.id}
                 className={groupFilter === group.id ? 'is-active' : ''}
                 onClick={() => setGroupFilter(group.id)}
               >
@@ -251,7 +260,9 @@ export function FullVault({ model, actions }) {
               ) : (
                 filteredAccounts.map((account) => (
                   <button
+                    type="button"
                     key={account.id}
+                    aria-pressed={Boolean(selectedAccount && selectedAccount.id === account.id)}
                     className={
                       'account-row' + (selectedAccount && selectedAccount.id === account.id ? ' is-active' : '')
                     }
@@ -341,7 +352,7 @@ export function FullVault({ model, actions }) {
         onCancel={() => setGroupDelete(null)}
         onOk={deleteGroup}
       >
-        只有空分组可以删除；包含账号或子分组时，密码库会拒绝该操作。
+        仅可删除不含账号和子分组的空分组。
       </Modal>
       <BrowserImportPreview
         model={{ snapshot, importPreview, importGroupId }}

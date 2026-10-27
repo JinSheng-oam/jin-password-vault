@@ -1,6 +1,8 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const { isLoginEntry } = require('./entry-policy')
+const { entryTags } = require('./entry-tags')
 
 const TYPES = ['create_group', 'rename_group', 'move_group', 'move_account', 'update_account', 'replace_password', 'delete_account', 'delete_group']
 const FIELDS = ['title', 'username', 'link', 'remark']
@@ -92,7 +94,7 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     recover(key)
     const snapshot = docs()
     const groups = snapshot.filter(d => d._id.startsWith('group/'))
-    const accounts = snapshot.filter(d => d._id.startsWith('account/'))
+    const accounts = snapshot.filter(d => d._id.startsWith('account/') && isLoginEntry(d))
     assert(['group', 'selected', 'all'].includes(scope), '未知分析范围')
     const groupSet = new Set()
     if (scope === 'all') groups.forEach(g => groupSet.add(g._id))
@@ -173,6 +175,7 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
       }
       if (op.type === 'update_account') {
         assert(FIELDS.includes(op.field), '不允许修改该账号字段')
+        if (op.field === 'remark' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: readField(doc, 'remark', key) }); doc.tagsVersion = 1 }
         row.field = op.field; row.before = readField(doc, op.field, key); row.after = op.value
         doc[op.field] = op.value ? encrypt(key, op.value) : ''
       }

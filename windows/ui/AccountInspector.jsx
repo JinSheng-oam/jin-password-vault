@@ -1,3 +1,5 @@
+import { OneTimeCode } from '../../src/OneTimeCode'
+import { isLoginEntry, typeLabel } from '../../public/entry-policy'
 import React from 'react'
 import { AccountMark } from './AccountMark'
 import { Button, Dropdown, Empty, Select, Tag, Tooltip, message } from 'antd'
@@ -47,6 +49,7 @@ export function AccountInspector({ model, actions }) {
                   <Button
                     type="text"
                     className="favorite-button"
+                    aria-label={selectedAccount.favorite ? '取消常用' : '设为常用'}
                     icon={selectedAccount.favorite ? <StarFilled style={{ color: '#aa543e' }} /> : <StarOutlined />}
                     title={selectedAccount.favorite ? '取消常用' : '设为常用'}
                     onClick={() => toggleFavorite(selectedAccount)}
@@ -62,11 +65,12 @@ export function AccountInspector({ model, actions }) {
                     }}
                     trigger={['click']}
                   >
-                    <Button type="text" className="more-action-button" icon={<MoreOutlined />} />
+                    <Button type="text" className="more-action-button" aria-label="更多操作" icon={<MoreOutlined />} />
                   </Dropdown>
                   <Button
                     type="text"
                     className="close-inspector-btn"
+                    aria-label="收起详情"
                     icon={<RightOutlined />}
                     title="收起详情"
                     onClick={() => {
@@ -92,6 +96,7 @@ export function AccountInspector({ model, actions }) {
               <Tooltip title="复制用户名">
                 <Button
                   type="text"
+                  aria-label="复制用户名"
                   icon={<CopyOutlined />}
                   disabled={!selectedAccount.username}
                   onClick={() => handleCopyUsername(selectedAccount)}
@@ -111,13 +116,14 @@ export function AccountInspector({ model, actions }) {
                 <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
                   <Button
                     type="text"
+                    aria-label={revealedPassword ? '隐藏明文' : '查看密码明文'}
                     loading={revealing}
                     icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
                     onClick={toggleRevealPassword}
                   />
                 </Tooltip>
                 <Tooltip title="复制密码">
-                  <Button type="text" icon={<CopyOutlined />} onClick={() => handleCopyPassword(selectedAccount)} />
+                  <Button type="text" aria-label="复制密码" icon={<CopyOutlined />} onClick={() => handleCopyPassword(selectedAccount)} />
                 </Tooltip>
               </div>
             </div>
@@ -139,6 +145,7 @@ export function AccountInspector({ model, actions }) {
                 <Tooltip title="复制网址">
                   <Button
                     type="text"
+                    aria-label="复制网址"
                     icon={<CopyOutlined />}
                     onClick={async () => {
                       try {
@@ -175,7 +182,7 @@ export function AccountInspector({ model, actions }) {
           <div className="inspector-field tags-field">
             <label>标签</label>
             <div className="inspector-tags-list">
-              {extractTags(selectedAccount.remark).map((t) => (
+              {extractTags(selectedAccount).map((t) => (
                 <Tag
                   key={t}
                   color="volcano"
@@ -186,7 +193,7 @@ export function AccountInspector({ model, actions }) {
                   <TagOutlined style={{ marginRight: 3 }} />#{t}
                 </Tag>
               ))}
-              {!extractTags(selectedAccount.remark).length && (
+              {!extractTags(selectedAccount).length && (
                 <span className="empty-tags-hint">暂无标签（在编辑账号时添加）</span>
               )}
             </div>
@@ -195,9 +202,12 @@ export function AccountInspector({ model, actions }) {
           {/* 字段区：备注 */}
           <div className="inspector-field note-field">
             <label>备注</label>
-            <p className="inspector-note">{getPureRemark(selectedAccount.remark) || '暂无备注'}</p>
+            <p className="inspector-note">{getPureRemark(selectedAccount) || '暂无备注'}</p>
           </div>
 
+          <Tag>{typeLabel(selectedAccount)}</Tag>
+          <OneTimeCode account={selectedAccount} call={desk.call} copy={desk.copyText} />
+          {isLoginEntry(selectedAccount) && <Button onClick={() => actions.openHistory(selectedAccount)}>密码历史</Button>}
           {/* 元数据 */}
           <div className="inspector-meta">
             <span>创建时间</span>

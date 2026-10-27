@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   copyText: text => ipcRenderer.invoke('desktop:copy', String(text || '')),
   copyAccountField: (accountId, field) => ipcRenderer.invoke('desktop:copy-account-field', String(accountId || ''), field),
   getPreferences: () => ipcRenderer.invoke('desktop:get-preferences'),
+  cliDiagnostics: params => ipcRenderer.invoke('desktop:cli-diagnostics', params || {}),
   savePreferences: prefs => ipcRenderer.invoke('desktop:save-preferences', prefs || {}),
   setAutoLock: policy => ipcRenderer.invoke('desktop:set-auto-lock', policy || {}),
   setStartup: enabled => ipcRenderer.invoke('desktop:set-startup', Boolean(enabled)),
@@ -36,6 +37,7 @@ contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   isMaximized: () => ipcRenderer.invoke('desktop:window-is-maximized'),
   closeWindow: () => ipcRenderer.invoke('desktop:window-close'),
   ai: Object.freeze({
+    analyzeImport: input => ipcRenderer.invoke('desktop:ai-import', input || {}),
     getSettings: () => ipcRenderer.invoke('desktop:ai-settings'),
     saveSettings: settings => ipcRenderer.invoke('desktop:ai-save-settings', settings || {}),
     listModels: options => ipcRenderer.invoke('desktop:ai-list-models', options || {}),

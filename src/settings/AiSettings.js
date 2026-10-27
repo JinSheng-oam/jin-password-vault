@@ -9,62 +9,62 @@ import {
   UploadOutlined
 } from '@ant-design/icons'
 import { AI_PRESETS } from './settingsDefaults'
+import { CliDiagnostics } from '../CliDiagnostics'
+import { readAiCredential } from '../aiCredential'
+import { isCliMode, readModelCache } from '../aiModelCache'
 
 export default class AiSettings extends React.Component {
+  modelRequestId = 0
   state = {
-    aiApiKey: window.localStorage.getItem('aiImport.apiKey') || '',
+    aiApiKey: readAiCredential(),
     aiBaseUrl: window.localStorage.getItem('aiImport.baseUrl') || 'https://api.openai.com/v1',
     aiApiMode: window.localStorage.getItem('aiImport.apiMode') || 'responses',
-    aiModel: window.localStorage.getItem('aiImport.model') || 'gpt-5',
-    aiModels: (() => {
-      try {
-        const c = JSON.parse(window.localStorage.getItem('aiImport.modelsCache') || '{}')
-        if (window.localStorage.getItem('aiImport.apiMode') === 'cli_codex' && c.source !== 'cli_codex') return []
-        if (window.localStorage.getItem('aiImport.apiMode') !== 'cli_codex' && c.source === 'cli_codex') return []
-        return Array.isArray(c.models) && c.models.length > 0
-          ? c.models
-          : ['gpt-5', 'gpt-4o', 'gpt-4o-mini', 'deepseek-chat', 'qwen-plus']
-      } catch (e) {
-        if (window.localStorage.getItem('aiImport.apiMode') === 'cli_codex') return []
-        return ['gpt-5', 'gpt-4o', 'gpt-4o-mini', 'deepseek-chat', 'qwen-plus']
-      }
-    })(),
+    aiModel: window.localStorage.getItem('aiImport.model') || (isCliMode(window.localStorage.getItem('aiImport.apiMode')) ? '' : 'gpt-5'),
+    aiModels: readModelCache(window.localStorage.getItem('aiImport.modelsCache'), window.localStorage.getItem('aiImport.apiMode') || 'responses').models,
     aiModelLoading: false,
     aiTesting: false,
     aiTestResult: null,
     aiSaveMessage: ''
   }
   componentDidMount() {
-    if (this.state.aiApiMode === 'cli_codex' && !this.state.aiModels.length) this.handleFetchModelsOnly()
+    if (isCliMode(this.state.aiApiMode) && !this.state.aiModels.length) this.handleFetchModelsOnly()
   }
+  componentWillUnmount () { this.modelRequestId++ }
   isDialogOpen = () => Boolean(false)
   handleSelectAiPreset = (preset) => {
+    this.modelRequestId++
     const isOllama = preset.key === 'ollama'
     const isCli = preset.isCli || preset.key?.startsWith('cli_')
     this.setState(
       {
         aiBaseUrl: preset.baseUrl,
         aiApiMode: preset.apiMode,
-        aiModel: preset.key === 'cli_codex' ? '' : preset.model || this.state.aiModel,
-        aiApiKey: isCli ? '' : isOllama && !this.state.aiApiKey ? 'ollama' : this.state.aiApiKey,
+        aiModel: isCli ? '' : preset.model || this.state.aiModel,
+        aiApiKey: isOllama && !this.state.aiApiKey ? 'ollama' : this.state.aiApiKey,
         aiModels:
-          preset.key === 'cli_codex'
+          isCli
             ? []
             : preset.models && preset.models.length > 0
             ? preset.models
             : this.state.aiModels,
         aiTestResult: null,
+        aiModelLoading: false, aiTesting: false,
         aiSaveMessage: ''
       },
       () => {
-        if (preset.key === 'cli_codex') this.handleFetchModelsOnly()
+        if (isCli) this.handleFetchModelsOnly()
       }
     )
   }
 
   acceptCliModels = (res, source) => {
     if (!res.ok) throw new Error(res.error || '获取本地 CLI 模型列表失败')
-    if (!Array.isArray(res.models) || !res.models.length) throw new Error('本地 CLI 未返回可用模型')
+    if (source === 'cli_agy' && !res.models?.length) {
+      window.localStorage.setItem('aiImport.modelsCache', JSON.stringify({ models: [], source }))
+      this.setState({ aiModels: [], aiTestResult: { success: true, message: res.warning || 'agy 已就绪，请手动填写模型名称' } })
+      return { models: [], model: this.state.aiModel.trim() }
+    }
+    if (!Array.isArray(res.models) || !res.models.length) throw new Error(res.warning || '本地 CLI 未返回可用模型')
     const models = res.models
     const model = models.includes(this.state.aiModel.trim()) ? this.state.aiModel.trim() : res.defaultModel || models[0]
     window.localStorage.setItem(
@@ -77,11 +77,12 @@ export default class AiSettings extends React.Component {
   }
 
   handleAiApiModeChange = (aiApiMode) => {
-    const resetModels = aiApiMode === 'cli_codex' || this.state.aiApiMode === 'cli_codex'
+    this.modelRequestId++
+    const resetModels = isCliMode(aiApiMode) || isCliMode(this.state.aiApiMode)
     this.setState(
-      { aiApiMode, aiSaveMessage: '', aiTestResult: null, ...(resetModels ? { aiModels: [], aiModel: '' } : {}) },
+      { aiApiMode, aiSaveMessage: '', aiTestResult: null, aiModelLoading: false, aiTesting: false, ...(resetModels ? { aiModels: [], aiModel: '' } : {}) },
       () => {
-        if (aiApiMode === 'cli_codex') this.handleFetchModelsOnly()
+        if (isCliMode(aiApiMode)) this.handleFetchModelsOnly()
       }
     )
   }
@@ -89,7 +90,10 @@ export default class AiSettings extends React.Component {
   handleSaveAiSettings = () => {
     const { aiApiKey, aiBaseUrl, aiApiMode, aiModel } = this.state
     const isCli = aiApiMode.startsWith('cli_')
-    window.localStorage.setItem('aiImport.apiKey', aiApiKey.trim())
+    if (isCli && !aiModel.trim()) return this.setState({ aiTestResult: { success: false, message: '请先选择或填写 CLI 模型名称' } })
+    if (!isCli) {
+      try { window.services.setSecureSetting('aiApiKey', aiApiKey.trim()) } catch (error) { return this.setState({ aiTestResult: { success: false, message: error.message || '安全存储不可用，未保存 Key' } }) }
+    }
     window.localStorage.setItem(
       'aiImport.baseUrl',
       isCli ? aiBaseUrl.trim() : aiBaseUrl.trim() || 'https://api.openai.com/v1'
@@ -106,28 +110,40 @@ export default class AiSettings extends React.Component {
     }, 4000)
   }
 
+  handleAiDraftChange = (field, value) => {
+    this.modelRequestId++
+    this.setState({ [field]: value, aiSaveMessage: '', aiTestResult: null, aiModelLoading: false, aiTesting: false })
+  }
+
   handleClearAiApiKey = () => {
-    window.localStorage.removeItem('aiImport.apiKey')
-    this.setState({ aiApiKey: '', aiSaveMessage: 'API Key 已从本机清除', aiTestResult: null })
+    this.modelRequestId++
+    try { window.services.removeSecureSetting('aiApiKey') } catch (error) { return this.setState({ aiTesting: false, aiModelLoading: false, aiTestResult: { success: false, message: error.message || '清除 Key 失败' } }) }
+    this.setState({ aiApiKey: '', aiSaveMessage: 'API Key 已从本机清除', aiTestResult: null, aiTesting: false, aiModelLoading: false })
   }
 
   handleTestAiConnection = async () => {
+    const requestId = ++this.modelRequestId
     const { aiApiKey, aiBaseUrl, aiApiMode, aiModel, aiModels } = this.state
     const isCli = aiApiMode.startsWith('cli_')
     if (!isCli && !aiApiKey.trim()) {
-      return this.setState({ aiTestResult: { success: false, message: '请先填写 API Key（Ollama 本地可填任意字符）' } })
+      return this.setState({ aiTesting: false, aiModelLoading: false, aiTestResult: { success: false, message: '请先填写 API Key（Ollama 本地可填任意字符）' } })
     }
-    this.setState({ aiTesting: true, aiTestResult: null, aiSaveMessage: '' })
+    this.setState({ aiTesting: true, aiModelLoading: false, aiTestResult: null, aiSaveMessage: '' })
     try {
       if (isCli) {
         const cliType = aiApiMode === 'cli_agy' ? 'agy' : 'codex'
         const res = await window.services.checkLocalCli({ cliType })
-        if (this.state.aiApiMode !== aiApiMode) return
+        if (requestId !== this.modelRequestId || this.state.aiApiMode !== aiApiMode) return
         if (!res.ok) {
           return this.setState({
             aiTesting: false,
             aiTestResult: { success: false, message: res.error || '未检测到本地 CLI 命令' }
           })
+        }
+        if (aiApiMode === 'cli_agy' && !res.models?.length) {
+          this.acceptCliModels(res, aiApiMode)
+          this.setState({ aiTesting: false, aiTestResult: { success: true, message: res.warning || 'agy CLI 已就绪，请手动填写模型名称。' } })
+          return
         }
         const { models: uniqueModels, model } = this.acceptCliModels(res, aiApiMode)
         window.localStorage.setItem('aiImport.baseUrl', aiBaseUrl.trim())
@@ -150,16 +166,16 @@ export default class AiSettings extends React.Component {
         apiKey: aiApiKey.trim(),
         baseUrl: aiBaseUrl.trim() || 'https://api.openai.com/v1'
       })
-      if (this.state.aiApiMode !== aiApiMode) return
+      if (requestId !== this.modelRequestId || this.state.aiApiMode !== aiApiMode) return
       const uniqueModels = Array.isArray(models) && models.length > 0 ? models : aiModels
       window.localStorage.setItem(
         'aiImport.modelsCache',
         JSON.stringify({
-          models: uniqueModels,
+          models: uniqueModels, source: aiApiMode,
           updatedAt: new Date().toLocaleString()
         })
       )
-      window.localStorage.setItem('aiImport.apiKey', aiApiKey.trim())
+      window.services.setSecureSetting('aiApiKey', aiApiKey.trim())
       window.localStorage.setItem('aiImport.baseUrl', aiBaseUrl.trim() || 'https://api.openai.com/v1')
       window.localStorage.setItem('aiImport.apiMode', aiApiMode)
       window.localStorage.setItem('aiImport.model', aiModel.trim() || uniqueModels[0] || 'gpt-5')
@@ -171,25 +187,27 @@ export default class AiSettings extends React.Component {
         aiTestResult: { success: true, message: '连接成功！已验证服务并拉取 ' + uniqueModels.length + ' 个可用模型' }
       })
     } catch (error) {
+      if (requestId !== this.modelRequestId) return
       this.setState({
         aiTesting: false,
         aiTestResult: { success: false, message: error.message || '连接失败，请检查网络或 API Key' }
       })
     } finally {
-      this.setState({ aiTesting: false })
+      if (requestId === this.modelRequestId) this.setState({ aiTesting: false })
     }
   }
 
   handleFetchModelsOnly = async () => {
+    const requestId = ++this.modelRequestId
     const { aiApiKey, aiBaseUrl, aiApiMode } = this.state
     const isCli = aiApiMode.startsWith('cli_')
     if (!isCli && !aiApiKey.trim()) return
-    this.setState({ aiModelLoading: true })
+    this.setState({ aiModelLoading: true, aiTesting: false })
     try {
       if (isCli) {
         const cliType = aiApiMode === 'cli_agy' ? 'agy' : 'codex'
         const res = await window.services.checkLocalCli({ cliType })
-        if (this.state.aiApiMode !== aiApiMode) return
+        if (requestId !== this.modelRequestId || this.state.aiApiMode !== aiApiMode) return
         this.acceptCliModels(res, aiApiMode)
         return
       }
@@ -197,21 +215,22 @@ export default class AiSettings extends React.Component {
         apiKey: aiApiKey.trim(),
         baseUrl: aiBaseUrl.trim() || 'https://api.openai.com/v1'
       })
-      if (this.state.aiApiMode !== aiApiMode) return
+      if (requestId !== this.modelRequestId || this.state.aiApiMode !== aiApiMode) return
       if (Array.isArray(models) && models.length > 0) {
         window.localStorage.setItem(
           'aiImport.modelsCache',
           JSON.stringify({
-            models,
+            models, source: aiApiMode,
             updatedAt: new Date().toLocaleString()
           })
         )
         this.setState({ aiModels: models })
       }
     } catch (error) {
+      if (requestId !== this.modelRequestId) return
       this.setState({ aiTestResult: { success: false, message: error.message || '获取模型列表失败' } })
     } finally {
-      this.setState({ aiModelLoading: false, aiTesting: false })
+      if (requestId === this.modelRequestId) this.setState({ aiModelLoading: false })
     }
   }
   render() {
@@ -268,8 +287,7 @@ export default class AiSettings extends React.Component {
                   type="info"
                   showIcon
                   style={{ marginBottom: 16 }}
-                  message="本地命令行免密模式"
-                  description="当前模式直接调用本机已登录或已配置的 CLI（如 agy / codex）进行结构化分析，无需在本插件填写第三方 API Key，元数据通过本地进程通道安全交互。"
+                  message="使用本机已登录的 CLI，无需填写 API Key。"
                 />
               )}
 
@@ -290,7 +308,7 @@ export default class AiSettings extends React.Component {
                       : '例如：https://api.openai.com/v1 或 http://localhost:11434/v1'
                   }
                   value={aiBaseUrl}
-                  onChange={(e) => this.setState({ aiBaseUrl: e.target.value, aiSaveMessage: '', aiTestResult: null })}
+                  onChange={(e) => this.handleAiDraftChange('aiBaseUrl', e.target.value)}
                 />
               </div>
 
@@ -311,13 +329,8 @@ export default class AiSettings extends React.Component {
                       : '填入 API Key（Ollama 本地私有模型可填任意字符）'
                   }
                   value={aiApiMode.startsWith('cli_') ? '' : aiApiKey}
-                  onChange={(e) => this.setState({ aiApiKey: e.target.value, aiSaveMessage: '', aiTestResult: null })}
+                  onChange={(e) => this.handleAiDraftChange('aiApiKey', e.target.value)}
                 />
-                <div className="setting-field-help">
-                  {aiApiMode.startsWith('cli_')
-                    ? '直接通过本机命令行进程调用，使用本地 CLI 已认证会话，免输入第三方 API Key，密码绝不出境。'
-                    : '保存后保存在本地存储中，在“AI 智能导入”的导入和管理功能中自动生效。'}
-                </div>
               </div>
 
               <div className="setting-cloud-row">
@@ -327,10 +340,10 @@ export default class AiSettings extends React.Component {
                     value={aiApiMode}
                     onChange={this.handleAiApiModeChange}
                     options={[
-                      { value: 'responses', label: 'Responses 结构化 (OpenAI 推荐)' },
-                      { value: 'chat_completions', label: 'Chat Completions 标准 (DeepSeek/Qwen/Kimi/Ollama)' },
-                      { value: 'cli_agy', label: 'Antigravity CLI (本地 agy 免密)' },
-                      { value: 'cli_codex', label: 'Codex CLI (本地 codex 免密)' }
+                      { value: 'responses', label: 'Responses' },
+                      { value: 'chat_completions', label: 'Chat Completions' },
+                      { value: 'cli_agy', label: 'Antigravity CLI' },
+                      { value: 'cli_codex', label: 'Codex CLI' }
                     ]}
                   />
                 </div>
@@ -384,7 +397,7 @@ export default class AiSettings extends React.Component {
                 <span className="setting-panel-icon setting-panel-icon-security" aria-hidden="true">
                   <SafetyCertificateOutlined />
                 </span>
-                <div className="setting-panel-title">隐私脱敏守则与快捷直达</div>
+                <div className="setting-panel-title">AI 隐私与确认</div>
               </div>
 
               <div className="setting-ai-security-box">
@@ -393,10 +406,9 @@ export default class AiSettings extends React.Component {
                     <SafetyCertificateOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>零密码出境承诺</strong>
+                    <strong>敏感字段不发送</strong>
                     <p>
-                      密码库中的主密码、账号密码、支付卡信息与 TOTP 双重认证密钥永远保留在本地设备，绝不包含在发往 AI
-                      的请求中。
+                      主密码、账号密码、支付卡信息和 TOTP 密钥不发送给 AI。
                     </p>
                   </div>
                 </div>
@@ -405,9 +417,9 @@ export default class AiSettings extends React.Component {
                     <RobotOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>仅元数据脱敏分析</strong>
+                    <strong>按授权发送</strong>
                     <p>
-                      仅在您明确勾选授权后，将所选账号的标题、网址、用户名和分组目录发送给您配置的大模型，用于整理分类和补充说明。
+                      经授权后，发送所选账号的标题、网址、用户名和分组给配置的模型。
                     </p>
                   </div>
                 </div>
@@ -416,14 +428,15 @@ export default class AiSettings extends React.Component {
                     <ReloadOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>本地生成执行与即时撤销</strong>
+                    <strong>预览后应用</strong>
                     <p>
-                      所有建议变更均先以草案形式生成，经检查比对后由您点击应用。每次批量变更均支持在主界面随时“撤销最近一批”。
+                      确认草案后应用，可撤销最近一批变更。
                     </p>
                   </div>
                 </div>
               </div>
 
+              {aiApiMode.startsWith('cli_') && <CliDiagnostics key={aiApiMode} type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'} load={window.services.getLocalCliDiagnostics} copy={text => window.utools.copyText(text)} />}
               <div className="setting-ai-shortcuts">
                 <div className="setting-field-label">快速进入 AI 功能</div>
                 <div className="setting-ai-shortcut-buttons">

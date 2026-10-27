@@ -321,6 +321,10 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   }
 
   const selectAccount = async (account) => {
+    if (!editorOpen && selectedAccount && selectedAccount.id === account.id) {
+      closeInspector()
+      return
+    }
     const result = await run(() => callVault('accounts.get', { id: account.id }))
     if (result) {
       setEditorOpen(false)
@@ -616,8 +620,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     snapshot.connection === 'unpaired' ? (
       snapshot.vaultMode === 'standalone' ? (
         <div className="vault-gate">
-          <h1>连接独立密码库</h1>
-          <p>通过 WebDAV 连接已有密码库，或创建新密码库。</p>
+          <h1>创建或连接密码库</h1>
           <Button type="primary" block onClick={() => setWebdavOpen(true)}>
             配置 WebDAV 同步
           </Button>

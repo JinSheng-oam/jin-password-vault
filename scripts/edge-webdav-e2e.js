@@ -7,6 +7,32 @@ const { chromium } = require('@playwright/test')
 const { open } = require('../public/mobile-sync')
 const core = require('../public/mobile-sync-core')
 
+const resolveBrowserExecutable = () => {
+  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
+    return process.env.UTPM_TEST_BROWSER_EXECUTABLE
+  }
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/chromium'
+  ]
+  for (const candidate of candidates) {
+    try {
+      if (candidate && fs.existsSync(candidate)) return candidate
+    } catch (_) {}
+  }
+  return undefined
+}
+
 async function run () {
   const root = path.resolve(__dirname, '..')
   const artifacts = process.env.EDGE_E2E_ARTIFACTS || path.join(root, 'artifacts/qa')
@@ -40,7 +66,17 @@ async function run () {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${server.address().port}`
   const extensionPath = path.join(root, 'dist-edge')
-  const launch = () => chromium.launchPersistentContext(profile, { channel: 'chromium', executablePath: process.env.UTPM_TEST_BROWSER_EXECUTABLE || undefined, headless: true, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] })
+  const executablePath = resolveBrowserExecutable()
+  const launchOptions = {
+    headless: true,
+    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
+  }
+  if (executablePath) {
+    launchOptions.executablePath = executablePath
+  } else {
+    launchOptions.channel = 'chromium'
+  }
+  const launch = () => chromium.launchPersistentContext(profile, launchOptions)
   let context = await launch()
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')

@@ -126,6 +126,16 @@ describe('Password Health Check Engine', () => {
       ];
       const report = analyzeVaultHealth(mockDocs);
       expect(report.noTotpCount).toBe(0);
+      expect(report.totalAccounts).toBe(0);
+      expect(report.issues).toHaveLength(0);
+    });
+    it('skips non-login and unknown types and never penalizes missing TOTP', () => {
+      const strong = { _id: 'account/login', password: 'Fictional!Strong#2026', title: 'Login' };
+      const report = analyzeVaultHealth([strong, { _id: 'account/card', templateType: 'card', password: '123' }, { _id: 'account/future', templateType: 'future', password: '' }]);
+      expect(report.totalAccounts).toBe(1);
+      expect(report.score).toBe(100);
+      expect(report.issues[0].titleText).toBe('本库未保存 TOTP');
+      expect(analyzeVaultHealth([{ ...strong, totp: 'fictional' }]).score).toBe(report.score);
     });
   });
 });

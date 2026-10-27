@@ -2,7 +2,7 @@ import React from 'react'
 import { useMemo, useState } from 'react'
 import { Button, Empty, Input, Modal, Tag, message } from 'antd'
 import { DeleteOutlined, EditOutlined, SearchOutlined, TagOutlined } from '@ant-design/icons'
-import { extractTags, getPureRemark, combineRemarkAndTags } from '../vault/tags'
+import { extractTags, getPureRemark } from '../vault/tags'
 import { desk } from './desktop'
 
 export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSelectTag, onRefresh }) {
@@ -25,7 +25,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
       return
     }
 
-    const targetAccounts = (accounts || []).filter((a) => extractTags(a.remark).includes(oldName))
+    const targetAccounts = (accounts || []).filter((a) => extractTags(a).includes(oldName))
     if (!targetAccounts.length) {
       message.info('没有关联该标签的账号')
       setEditingTag(null)
@@ -35,11 +35,11 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
     setBusy(true)
     try {
       for (const acc of targetAccounts) {
-        const curTags = extractTags(acc.remark)
+        const curTags = extractTags(acc)
         const updatedTags = curTags.map((t) => (t === oldName ? newName : t))
-        const pure = getPureRemark(acc.remark)
-        const newRemark = combineRemarkAndTags(pure, updatedTags)
-        await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark })
+        const pure = getPureRemark(acc)
+        const newRemark = pure
+        await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark, tags: updatedTags })
       }
       message.success(`已将标签 #${oldName} 重命名为 #${newName}（已同步更新 ${targetAccounts.length} 个账号）`)
       setEditingTag(null)
@@ -59,15 +59,15 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
       okType: 'danger',
       cancelText: '取消',
       onOk: async () => {
-        const targetAccounts = (accounts || []).filter((a) => extractTags(a.remark).includes(tagName))
+        const targetAccounts = (accounts || []).filter((a) => extractTags(a).includes(tagName))
         if (!targetAccounts.length) return
         setBusy(true)
         try {
           for (const acc of targetAccounts) {
-            const curTags = extractTags(acc.remark).filter((t) => t !== tagName)
-            const pure = getPureRemark(acc.remark)
-            const newRemark = combineRemarkAndTags(pure, curTags)
-            await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark })
+            const curTags = extractTags(acc).filter((t) => t !== tagName)
+            const pure = getPureRemark(acc)
+            const newRemark = pure
+            await desk.call('accounts.update', { id: acc.id, expectedRev: acc.rev, remark: newRemark, tags: curTags })
           }
           message.success(`已从 ${targetAccounts.length} 个账号中移除标签 #${tagName}`)
           if (onRefresh) await onRefresh()
@@ -83,9 +83,9 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
   return (
     <Modal open={open} title="标签管理中心" footer={null} width={520} onCancel={onClose}>
       <div className="tag-manager-shell">
-        <p className="tags-lead">统一查看、重命名或安全清理标签。修改将直接同步至关联账号：</p>
         <div style={{ marginBottom: 14 }}>
           <Input
+            aria-label="搜索标签名称"
             prefix={<SearchOutlined style={{ color: '#8c8273' }} />}
             placeholder="搜索标签名称..."
             value={search}
@@ -124,6 +124,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
                 <Button
                   size="small"
                   type="text"
+                  aria-label={`重命名标签 ${tag.name}`}
                   icon={<EditOutlined />}
                   title="重命名标签"
                   onClick={() => setEditingTag({ oldName: tag.name, newName: tag.name })}
@@ -132,6 +133,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
                   size="small"
                   type="text"
                   danger
+                  aria-label={`移除标签 ${tag.name}`}
                   icon={<DeleteOutlined />}
                   title="从所有账号中移除此标签"
                   onClick={() => handleDeleteTag(tag.name, tag.count)}
@@ -142,7 +144,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
 
           {!filteredTags.length && (
             <Empty
-              description={search ? '没有找到匹配的标签' : '暂无标签数据。在编辑账号时添加标签即可在这里统一分类'}
+              description={search ? '没有找到匹配的标签' : '暂无标签，可在编辑账号时添加'}
             />
           )}
         </div>
@@ -159,7 +161,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
           onOk={handleRenameTag}
         >
           <p style={{ color: '#685f50', fontSize: 13, marginBottom: 12 }}>
-            输入新的标签名称，关联该标签的账号备注将自动同步替换：
+            关联账号中的标签也会更新。
           </p>
           <Input
             autoFocus

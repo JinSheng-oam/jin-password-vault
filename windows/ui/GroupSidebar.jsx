@@ -346,7 +346,7 @@ export function GroupSidebar({ model, actions }) {
 
       <div className="sidebar-footer-lock">
         <span className="vault-status-dot" />
-        {!sidebarCollapsed && <span className="vault-status-text">已锁定保护</span>}
+        {!sidebarCollapsed && <span className="vault-status-text">已解锁</span>}
         <Tooltip title="立即锁定密码库">
           <Button
             type="text"

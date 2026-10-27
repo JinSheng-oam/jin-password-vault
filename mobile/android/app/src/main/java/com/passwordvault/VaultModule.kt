@@ -56,8 +56,40 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private var biometricPrompt: BiometricPrompt? = null
   private var biometricActive = false
   private var scanPromise: Promise? = null
+  private var filePromise: Promise? = null
+  private var fileContent: String? = null
   private val scanListener = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+      if (requestCode == 6401 || requestCode == 6402) {
+        val promise = filePromise ?: return
+        val content = fileContent
+        filePromise = null; fileContent = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) { promise.resolve(null); return }
+        worker.execute {
+          try {
+            if (requestCode == 6401) {
+              val output = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入文件")
+              output.use { it.write((content ?: throw IllegalStateException("备份已取消")).toByteArray(Charsets.UTF_8)) }
+              promise.resolve(true)
+            } else {
+              val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
+              val buffer = java.io.ByteArrayOutputStream()
+              input.use {
+                val chunk = ByteArray(8192)
+                while (true) {
+                  val count = it.read(chunk)
+                  if (count < 0) break
+                  if (buffer.size().toLong() + count > 64L * 1024 * 1024) throw IllegalArgumentException("备份文件超过 64 MB")
+                  buffer.write(chunk, 0, count)
+                }
+              }
+              promise.resolve(buffer.toString("UTF-8").removePrefix("\uFEFF"))
+            }
+          } catch (_: Exception) { promise.reject("BACKUP_FILE_FAILED", "加密文件读写失败，请检查文件大小和存储权限") }
+        }
+        return
+      }
       val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data) ?: return
       val promise = scanPromise ?: return
       scanPromise = null
@@ -277,6 +309,31 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       } catch (_: Exception) { scanPromise = null; promise.reject("PAIR_SCAN_FAILED", "无法打开相机，请检查相机权限") }
     }
   }
+  @ReactMethod fun exportBackupFile(content: String, promise: Promise) {
+    try {
+      require(content.toByteArray(Charsets.UTF_8).size <= 64 * 1024 * 1024)
+      val backup = JSONObject(content)
+      require(backup.optString("type") == "utpm-encrypted-backup" && backup.getJSONObject("envelope").has("ciphertext"))
+      val activity = ctx.currentActivity ?: throw IllegalStateException("应用未就绪")
+      if (filePromise != null) throw IllegalStateException("已有文件操作进行中")
+      filePromise = promise; fileContent = content
+      activity.runOnUiThread {
+        try { activity.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"; putExtra(Intent.EXTRA_TITLE, "password-vault-backup-${System.currentTimeMillis()}.json") }, 6401) }
+        catch (_: Exception) { filePromise = null; fileContent = null; promise.reject("BACKUP_FILE_FAILED", "无法打开系统文件保存器") }
+      }
+    } catch (_: Exception) { promise.reject("BACKUP_FILE_FAILED", "无法导出加密备份，或已有文件操作进行中") }
+  }
+  @ReactMethod fun importBackupFile(promise: Promise) {
+    try {
+      val activity = ctx.currentActivity ?: throw IllegalStateException("应用未就绪")
+      if (filePromise != null) throw IllegalStateException("已有文件操作进行中")
+      filePromise = promise; fileContent = null
+      activity.runOnUiThread {
+        try { activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/json" }, 6402) }
+        catch (_: Exception) { filePromise = null; promise.reject("BACKUP_FILE_FAILED", "无法打开系统文件选择器") }
+      }
+    } catch (_: Exception) { promise.reject("BACKUP_FILE_FAILED", "无法选择备份，或已有文件操作进行中") }
+  }
   @ReactMethod fun decodePairing(code: String, password: String, promise: Promise) = task(promise) {
     if (!code.startsWith("utpm-pair:") || code.length > 8000) throw VaultFailure("PAIR_INVALID", "配对码格式不正确")
     try {
@@ -404,5 +461,5 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   override fun onHostResume() {}
   override fun onHostPause() { biometricPrompt?.cancelAuthentication(); clearSession() }
   override fun onHostDestroy() { clearSession() }
-  override fun invalidate() { clearSession(); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
+  override fun invalidate() { clearSession(); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
 }

@@ -101,6 +101,10 @@ test('site matching respects origins and public suffix boundaries', () => {
   assert.equal(rankAccountForUrl({ link: 'https://login.example.com' }, 'https://www.example.com'), 1)
   assert.equal(rankAccountForUrl({ link: 'https://alice.github.io' }, 'https://bob.github.io'), 0)
   assert.equal(rankAccountForUrl({ link: 'https://shop.example.co.uk' }, 'https://id.example.co.uk'), 1)
+  for (const templateType of ['card', 'note', 'future', '', null]) {
+    assert.equal(rankAccountForUrl({ templateType, link: 'https://login.example.com' }, 'https://login.example.com'), 0)
+    assert.deepEqual(sortAccountsForUrl([{ templateType, title: 'sensitive', link: 'https://login.example.com' }], 'https://login.example.com'), [])
+  }
   assert.deepEqual(sortAccountsForUrl([
     { id: 'domain', title: 'B', link: 'https://www.example.com' },
     { id: 'origin', title: 'A', link: 'https://login.example.com' }

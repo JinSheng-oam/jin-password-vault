@@ -6,16 +6,18 @@
 
 仓库同时提供 Android 配套 App 和 Microsoft Edge Manifest V3 扩展。Android App 通过独立同步目录与电脑端共享密码库；安装、构建、WebDAV 兼容模式和真机验收请参阅 [MOBILE_APP.md](MOBILE_APP.md)。Edge 扩展支持独立 WebDAV 双向同步及离线管理，也可通过本机加密桥接访问 uTools 密码库；两种模式均支持网页填充和确认保存登录信息。安装、配对和独立同步请参阅 [EDGE_EXTENSION.md](EDGE_EXTENSION.md)。
 
-仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](WINDOWS_APP.md)。
+仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理与智能导入、TOTP、密码历史、本机健康检查、加密回收站、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](WINDOWS_APP.md)。
 
 ## 功能特性
 
 开发时可从 [Module 导航](MODULE_LAYOUT.md) 定位各端入口、拆分目录和验证命令。
 
+四端当前功能差异见 [四端功能对照](FOUR_CLIENT_FEATURE_COMPARISON.md)，第 4–6 节的修复、增删落实与验收证据见 [整改记录](FEATURE_REMEDIATION.md)。
+
 - 分组管理：支持嵌套分组、拖动排序、批量选择和批量移动
 - 安全存储：开门密码使用 BCrypt；账号字段使用带认证的 AES-256-GCM 加密
-- 密码工具：安全随机密码生成、密码历史记录、重复密码检查和危险模式保护
-- 自动填充：支持用户名、密码、提交表单和填充后剪贴板策略配置
+- 密码工具：安全随机密码生成、密码历史记录、重复密码检查和旧免密模式安全退役
+- 自动填充：uTools 支持用户主动触发的桌面填充；模拟回车仅在高级设置中按本次会话显式开启；Edge 按设置识别网页并填充，不提交表单；Windows 独立客户端仅复制凭据
 - 智能导入：分析文字、文本文件或浏览器 CSV，生成分组和账号记录草案
 - 隐私控制：浏览器 CSV 的密码列不会发送到 AI，只在本地按记录 ID 回填
 - 云备份：支持 WebDAV 自动同步、手动备份、固定恢复文件和历史版本保留
@@ -31,24 +33,32 @@
 
 ## 快速开始
 
-项目需要 Node.js 20.9 或更高版本。
+根工程完整开发与测试使用 Node.js 22.x 的 22.22.2+ 或 24.x 的 24.15+；engines 也允许 Node.js 26+。版本范围由当前 jsdom、Electron 等开发依赖共同决定。Windows 终端使用 `C:\Program Files\PowerShell\7\pwsh.exe`；手机工程的 Node.js 和 Android 工具链要求见 [MOBILE_APP.md](MOBILE_APP.md)。Node 16 的 CI 任务仅检查 uTools preload 语法，不是开发工具链的最低版本。
 
-```bash
+```powershell
 npm install
 npm run dev
 ```
 
 或者构建生产版本：
 
-```bash
+```powershell
 npm run build
 ```
 
 在 uTools 开发者工具中加载 `dist/plugin.json`，然后搜索“密码管理”进入插件。
 
+### 本地 AI CLI
+
+使用 agy 或 Codex 前，先在终端完成对应 CLI 的安装与登录。插件按当前 CLI 的实际能力选择参数；agy 从 `agy models` 获取模型，Codex 从 `app-server` 的 `model/list` 获取模型，不使用预置列表替代检测结果。
+
+Windows 会识别 PATH、常见用户安装目录，以及应用启动后新增的注册表 PATH。原生 CLI 和可识别的标准 npm Codex 安装可直接启动，无需额外安装 PowerShell；自定义脚本启动器仍使用 PowerShell 7。便携或自定义位置可设置 `UTPM_AGY_PATH` / `UTPM_CODEX_PATH` 为程序绝对路径后重启应用。
+
+旧版 agy 不支持流式输入时可处理短文本，长文本会提示更新 CLI 或分批导入。Codex 必须支持只读沙箱和临时会话；版本过旧时会明确提示升级，不会自动取消这些限制。
+
 常用检查命令：
 
-```bash
+```powershell
 npm run lint
 npm test
 npm run check
