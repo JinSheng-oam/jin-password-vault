@@ -134,7 +134,11 @@ async function run () {
     await panel.screenshot({ path: path.join(artifacts, 'edge-webdav-connected.png'), animations: 'disabled' })
     online = false
     await dialog.getByRole('button', { name: '立即同步' }).click()
-    await dialog.getByText(/读取同步文件失败/).first().waitFor()
+    await dialog.getByText(/WebDAV 服务暂不可用/).first().waitFor()
+    const failedSync = await panel.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'VAULT_RPC', payload: { method: 'sync.status', params: {} } }))
+    assert.equal(failedSync.ok, true)
+    assert.equal(failedSync.result.phase, 'retrying')
+    assert.ok(failedSync.result.retryAt > Date.now(), 'temporary server failure must schedule a retry')
     online = true
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
     await panel.evaluate(async () => chrome.runtime.sendMessage({

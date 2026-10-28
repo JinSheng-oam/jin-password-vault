@@ -1,6 +1,6 @@
 import React from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tabs, message } from 'antd'
+import { Alert, Button, Checkbox, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tabs, Tag, message } from 'antd'
 import {
   CheckCircleFilled,
   CloudSyncOutlined,
@@ -13,6 +13,7 @@ import { desk, AUTO_LOCK_MINUTES } from './desktop'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
+import SyncManagement from '../../src/SyncManagement'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'general')
@@ -170,9 +171,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
       setConflictDialog(true)
     })
 
-  const keepConflict = (conflict, index) =>
+  const keepConflict = (conflict, index, copyIndex) =>
     run('webdav', async () => {
-      setSyncStatus(await desk.call('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index }))
+      setSyncStatus(await desk.call('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index, copyIndex }))
       const remaining = await desk.call('sync.conflicts')
       setConflicts(remaining)
       if (!remaining.length) setConflictDialog(false)
@@ -500,6 +501,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
 
         {/* 同步工具按钮组（手机配对、主密码维护） */}
         <div className="sync-tools-row">
+          <SyncManagement manage={params => desk.call('sync.manage', params)} status={syncStatus || {}} onChanged={refresh} />
           <PairingPanel status={syncStatus} />
           <PasswordMaintenance status={syncStatus} refresh={refresh} />
         </div>
@@ -775,22 +777,65 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         {renderSectionFeedback('webdav')}
         <div className="conflict-list">
           {conflicts.map((conflict) => (
-            <section key={conflict.id}>
-              <b>{conflict.id.startsWith('group/') ? '分组' : '账号'}冲突</b>
-              {conflict.versions.map((version, index) => (
-                <div className="conflict-version" key={index}>
-                  <span>
-                    {version.deleted ? '此版本删除了记录' : version.title || version.name || '未命名账号'}
-                    <small>
-                      {version.username || ''}{' '}
-                      {version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : ''}
-                    </small>
-                  </span>
-                  <Button loading={busy} onClick={() => keepConflict(conflict, index)}>
-                    保留此版本
-                  </Button>
+            <section key={conflict.id} className="conflict-item-card">
+              <div className="conflict-header-row">
+                <Tag color={conflict.id.startsWith('group/') ? 'purple' : 'blue'}>
+                  {conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}
+                </Tag>
+                <div className="conflict-fields-wrap">
+                  <span className="conflict-fields-label">差异字段：</span>
+                  {(conflict.fields || []).length > 0 ? (
+                    (conflict.fields || []).map((field) => (
+                      <Tag key={field} color="orange">
+                        {field}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Tag>其他字段</Tag>
+                  )}
+                  <span className="conflict-fields-note">（密码与 TOTP 保持隐藏）</span>
                 </div>
-              ))}
+              </div>
+              <div className="conflict-versions-list">
+                {conflict.versions.map((version, index) => (
+                  <div className="conflict-version" key={index}>
+                    <div className="conflict-version-content">
+                      <div className="conflict-version-main">
+                        <Tag>{`版本 ${index + 1}`}</Tag>
+                        <span className="conflict-version-title">
+                          {version.deleted ? '此版本删除了记录' : version.title || version.name || '未命名账号'}
+                        </span>
+                      </div>
+                      <small className="conflict-version-meta">
+                        {version.username ? `${version.username} · ` : ''}
+                        {version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : '无修改时间'}
+                        {version.device ? ` · 设备：${version.device}` : ''}
+                      </small>
+                    </div>
+                    <div className="conflict-version-actions">
+                      <Button loading={busy} onClick={() => keepConflict(conflict, index)}>
+                        保留此版本
+                      </Button>
+                      {conflict.id.startsWith('account/') && conflict.versions.length === 2 && conflict.versions.every(item => !item.deleted) && (
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            Modal.confirm({
+                              title: '另存此版本并保留另一版？',
+                              content: '此版本会保存为新账号，另一版保留原 ID。',
+                              okText: '保留两版',
+                              cancelText: '取消',
+                              onOk: () => keepConflict(conflict, 1 - index, index)
+                            })
+                          }
+                        >
+                          另存此版本，保留另一版
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </section>
           ))}
         </div>

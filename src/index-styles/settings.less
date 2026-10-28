@@ -324,6 +324,26 @@
     .setting-panel-action {
       margin-left: auto;
     }
+    .setting-panel-header-actions {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+
+      .setting-edge-status {
+        margin-left: 0;
+      }
+
+      .sync-mgmt-trigger-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        font-size: 12px;
+        border-radius: 6px;
+      }
+    }
     .setting-edge-status {
       margin-left: auto;
     }
@@ -1587,6 +1607,578 @@
     font-size: 15px;
     letter-spacing: 0.5px;
     font-weight: 600;
+  }
+}
+
+// 同步与恢复管理现代化弹窗
+.sync-mgmt-modal-wrap {
+  overflow: hidden !important;
+}
+
+.sync-mgmt-modal {
+  top: 0 !important;
+  padding-bottom: 0 !important;
+  max-height: calc(100vh - 24px) !important;
+  margin: 0 auto !important;
+
+  .ant-modal-content {
+    max-height: calc(100vh - 24px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 14px 20px 12px !important;
+    border-radius: 12px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+
+  .ant-modal-header {
+    margin-bottom: 6px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .ant-modal-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 !important;
+  }
+
+  .sync-mgmt-modal-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: @setting-heading;
+
+    .sync-mgmt-title-icon {
+      color: @setting-accent;
+      font-size: 17px;
+    }
+  }
+
+  .sync-mgmt-content-scroll {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: calc(100vh - 84px) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 2px 4px 6px 2px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+
+    &::-webkit-scrollbar {
+      width: 5px;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    &::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  }
+
+  .sync-mgmt-tabs {
+    flex-shrink: 0;
+    margin-top: 2px;
+
+    .ant-tabs-nav {
+      margin-bottom: 8px !important;
+
+      &::before {
+        border-bottom-color: #e2e8f0;
+      }
+    }
+
+    .ant-tabs-tab {
+      padding: 4px 10px !important;
+      font-size: 13px !important;
+    }
+  }
+
+  .sync-mgmt-tab-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 200px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 2px 4px 4px 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+
+    &::-webkit-scrollbar {
+      width: 5px;
+    }
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    &::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  }
+
+  .sync-mgmt-alert {
+    border-radius: 8px;
+  }
+
+  // 密码库解锁引导卡片
+  .sync-mgmt-unlock-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+
+    .sync-mgmt-unlock-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .sync-mgmt-unlock-icon {
+      color: #2563eb;
+      font-size: 22px;
+      margin-top: 1px;
+      flex-shrink: 0;
+    }
+
+    .sync-mgmt-unlock-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .sync-mgmt-unlock-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #1e3a8a;
+    }
+
+    .sync-mgmt-unlock-desc {
+      font-size: 12.5px;
+      color: #3b82f6;
+      line-height: 1.5;
+    }
+
+    .sync-mgmt-unlock-form {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+
+      .sync-mgmt-unlock-input {
+        max-width: 320px;
+        border-radius: 6px;
+      }
+
+      .sync-mgmt-unlock-btn {
+        border-radius: 6px;
+      }
+    }
+
+    .sync-mgmt-unlock-error {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #dc2626;
+    }
+  }
+
+  // 顶部状态栏
+  .sync-mgmt-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+
+    .sync-mgmt-status-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sync-mgmt-status-heading {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .sync-mgmt-status-meta {
+      font-size: 12px;
+      color: #64748b;
+
+      &.is-warning {
+        color: #d97706;
+      }
+    }
+
+    .sync-mgmt-status-action {
+      font-size: 12px;
+      color: #b45309;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .sync-mgmt-refresh-btn {
+      flex-shrink: 0;
+    }
+  }
+
+  .sync-status-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+
+    &.is-busy {
+      background: #eff6ff;
+      color: #2563eb;
+      border: 1px solid #bfdbfe;
+    }
+
+    &.is-warning {
+      background: #fffbeb;
+      color: #d97706;
+      border: 1px solid #fde68a;
+    }
+
+    &.is-danger {
+      background: #fef2f2;
+      color: #dc2626;
+      border: 1px solid #fecaca;
+    }
+
+    &.is-success {
+      background: #f0fdf4;
+      color: #16a34a;
+      border: 1px solid #bbf7d0;
+    }
+
+    &.is-muted {
+      background: #f1f5f9;
+      color: #64748b;
+      border: 1px solid #e2e8f0;
+    }
+  }
+
+  // 快捷操作栏
+  .sync-mgmt-actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    .ant-btn {
+      border-radius: 6px;
+    }
+  }
+
+  // 指标卡片栅格
+  .sync-mgmt-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+
+    .sync-mgmt-stat-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+
+      &.is-warning {
+        border-color: #fde68a;
+        background: #fffbeb;
+
+        .sync-mgmt-stat-val {
+          color: #d97706;
+        }
+      }
+    }
+
+    .sync-mgmt-stat-label {
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    .sync-mgmt-stat-val {
+      font-size: 15px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+  }
+
+  // 协议升级引导卡片
+  .sync-mgmt-upgrade-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 16px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 10px;
+
+    .sync-mgmt-upgrade-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sync-mgmt-upgrade-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #1e40af;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sync-mgmt-upgrade-desc {
+      font-size: 12px;
+      color: #3b82f6;
+      line-height: 1.5;
+    }
+  }
+
+  // 分区容器卡片
+  .sync-mgmt-section-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+
+    .sync-mgmt-section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sync-mgmt-section-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sync-mgmt-section-icon {
+      color: @setting-accent;
+      font-size: 15px;
+    }
+
+    .sync-mgmt-section-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+
+    .sync-mgmt-section-count {
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+
+    .sync-mgmt-section-desc {
+      margin: 0;
+      font-size: 12px;
+      color: #64748b;
+      line-height: 1.5;
+    }
+  }
+
+  // 条目列表通用
+  .sync-mgmt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .sync-mgmt-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid #f1f5f9;
+    border-radius: 8px;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: #f1f5f9;
+    }
+
+    .sync-mgmt-item-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .sync-mgmt-item-time {
+      font-size: 12px;
+      color: #475569;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sync-mgmt-item-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #0f172a;
+    }
+  }
+
+  // 快照恢复预览面板
+  .sync-mgmt-preview-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    margin-top: 8px;
+
+    .sync-mgmt-preview-header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sync-mgmt-preview-tip {
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    .sync-mgmt-preview-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+
+      .sync-mgmt-preview-pager {
+        font-size: 12px;
+        color: #475569;
+        font-variant-numeric: tabular-nums;
+        padding: 0 4px;
+      }
+    }
+
+    .sync-mgmt-checkbox-container {
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 6px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+    }
+
+    .sync-mgmt-checkbox-group {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+
+      .ant-checkbox-wrapper {
+        margin: 0;
+        padding: 4px 8px;
+        border-radius: 4px;
+        transition: background-color 0.1s ease;
+
+        &:hover {
+          background: #f1f5f9;
+        }
+
+        &.ant-checkbox-wrapper-checked {
+          background: #eff6ff;
+        }
+      }
+    }
+
+    .sync-mgmt-preview-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 6px;
+    }
+
+    .sync-mgmt-selected-count {
+      font-size: 12.5px;
+      color: #475569;
+    }
+  }
+
+  // 设备记录
+  .sync-mgmt-device-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+
+    &.is-retired {
+      opacity: 0.7;
+      background: #f1f5f9;
+    }
+
+    .sync-mgmt-device-info {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .sync-mgmt-device-input {
+      width: 160px;
+      border-radius: 6px;
+    }
+
+    .sync-mgmt-device-tags {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sync-mgmt-device-actions {
+      flex-shrink: 0;
+    }
   }
 }
 

@@ -51,6 +51,7 @@ function createMigration({
     readOperationBackups(MASTER_PASSWORD_BACKUP_PREFIX).forEach((doc) => putOriginalDoc(doc, '回滚账号数据失败'))
     putOriginalDoc(journal.originalPassDoc, '回滚开门密码失败')
     getAiVault().restoreRaw(journal.originalAiHistory || null)
+    if (Object.prototype.hasOwnProperty.call(journal, 'originalSyncState')) getSync().restoreRaw(journal.originalSyncState)
     const latestJournal = window.utools.db.get(MASTER_PASSWORD_MIGRATION_ID)
     if (latestJournal) assertDbResult(getDb().remove(latestJournal), '清理主密码迁移日志失败')
     cleanupOperationBackupsSafely(MASTER_PASSWORD_BACKUP_PREFIX)

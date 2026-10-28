@@ -55,3 +55,9 @@ npm run windows:package
 - `npm run test:ai:ui`：共享 AI 对话、调整预览、撤销及 uTools 设置页交互回归；不等同于 Windows 原生客户端验收。
 - `npm run windows:build`：分别编译 Electron 主进程和 React renderer。
 - 安装包和桌面系统验收仍需在 Windows 10/11 手动完成；自动化通过不代表托盘、开机启动、快捷键、DPAPI、升级卸载或实际 WebDAV 服务已验收。
+
+## 2026-10-28 同步更新
+
+共享周期调度、错误分类和退避重试、本机加密快照与选择性恢复已接入。全部设备更新后，可在“同步与恢复管理”明确升级协议 2，启用跨端完整回收、设备记录和保守字段合并。操作顺序、版本、容量与维护边界见 [四端同步优化](SYNC_OPTIMIZATION.md)。现场验收按用户要求暂不进行。
+
+Windows 会话密钥仅保存在进程内存；旧 session.json 中的 standaloneSession 字段由新版本启动时退役，不恢复旧会话。修改主密码、同步代次和备份操作仍需显式确认。

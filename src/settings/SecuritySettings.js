@@ -1,8 +1,9 @@
 import React from 'react'
-import { Button, Input, Modal, Select, Spin, Switch, Tag } from 'antd'
+import { Alert, Button, Input, Modal, Select, Spin, Switch, Tag } from 'antd'
 import { ClockCircleOutlined, SafetyCertificateOutlined, UnlockOutlined } from '@ant-design/icons'
 import zxcvbn from 'zxcvbn'
 import { getSecureValue, getAutoLockValue } from './settingsDefaults'
+import { selectTextFile } from '../ClientBackupActions'
 
 export default class SecuritySettings extends React.Component {
   state = {
@@ -104,16 +105,22 @@ export default class SecuritySettings extends React.Component {
     }
   }
 
-  handleReset = () => {
+  handleReset = async () => {
     const { score, oldPassword, password, confirmPassword } = this.state
     if (!oldPassword || !password || !confirmPassword || score < 2) return
     if (password !== confirmPassword) return this.setState({ confirmPasswordVerifyFail: true })
     const oldKeyIV = window.services.verifyPassword(oldPassword)
     if (!oldKeyIV) return this.setState({ oldPasswordVerifyFail: true })
     this.setState({ doing: true, resetError: '' })
-    setTimeout(() => {
       try {
-        window.services.changeMasterPassword({ oldPassword, newPassword: password })
+        let syncBackup
+        if (window.services.mobileSync?.getStatus?.()?.hasHistory) {
+          const content = await selectTextFile()
+          if (!content) { this.setState({ doing: false }); return }
+          syncBackup = JSON.parse(content)
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+        window.services.changeMasterPassword({ oldPassword, newPassword: password, syncBackup })
         if (this.props.onPasswordChanged) {
           this.props.onPasswordChanged()
         } else {
@@ -122,7 +129,6 @@ export default class SecuritySettings extends React.Component {
       } catch (error) {
         this.setState({ doing: false, resetError: error.message || '修改密码失败' })
       }
-    }, 50)
   }
   render() {
     const {
@@ -151,6 +157,7 @@ export default class SecuritySettings extends React.Component {
         {this.props.active && (
           <div className="setting-columns">
             <div className="setting-panel setting-password-panel">
+              {window.services.mobileSync?.getStatus?.()?.hasHistory && <Alert type='warning' showIcon message='先完成同步、处理冲突并导出最新同步加密备份，再暂停同步。修改时需选择该备份；维护后使用新空目录并重新连接其他设备。' />}
               <div className="setting-panel-header">
                 <span className="setting-panel-icon setting-panel-icon-security" aria-hidden="true">
                   <SafetyCertificateOutlined />

@@ -57,7 +57,7 @@ const installContent = () => {
     if (!response || !response.ok) throw new Error(response && response.error && response.error.message || '填充失败，请重试')
   }, async () => {
     const response = await chrome.runtime.sendMessage({ source: 'utpm-content', type: 'OPEN_INLINE_VAULT', payload: { pageUrl: location.href } })
-    if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的密码助手打开密码库')
+    if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的墨闸打开密码库')
   }, () => scheduleFormStateReport(true))
 
   const reportFormState = async (force = false) => {

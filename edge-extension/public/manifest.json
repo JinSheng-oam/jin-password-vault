@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "uTools 密码管理器 Edge 助手",
-  "version": "1.2.8",
-  "description": "独立 WebDAV 加密同步或连接本机 uTools 密码库，在 Edge 中安全管理和填充账号。",
+  "name": "墨闸",
+  "version": "1.3.0",
+  "description": "墨闸密码管理助手：独立 WebDAV 加密同步或连接本机密码库，在 Edge 中安全管理和填充账号。",
   "icons": {
     "16": "brand-mark.png",
     "32": "brand-mark.png",
@@ -10,7 +10,7 @@
     "128": "brand-mark.png"
   },
   "action": {
-    "default_title": "uTools 密码助手",
+    "default_title": "墨闸",
     "default_popup": "popup.html",
     "default_icon": "brand-mark.png"
   },
@@ -35,7 +35,7 @@
       "suggested_key": {
         "default": "Ctrl+Shift+Y"
       },
-      "description": "打开密码助手"
+      "description": "打开墨闸"
     },
     "fill-login": {
       "suggested_key": {

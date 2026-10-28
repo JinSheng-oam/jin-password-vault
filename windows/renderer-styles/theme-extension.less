@@ -731,11 +731,214 @@
         color: #475569 !important;
       }
     }
+    .ant-modal-confirm-btns {
+      .ant-btn:not(.ant-btn-primary) {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+        &:hover {
+          border-color: #2563eb !important;
+          color: #2563eb !important;
+          background: #f8fafc !important;
+        }
+      }
+      .ant-btn-primary:not(:disabled) {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+      }
+    }
     .ant-modal-close {
       color: #64748b !important;
       &:hover {
         color: #0f172a !important;
         background: #eff6ff !important;
+      }
+    }
+  }
+
+  .ant-modal.ant-modal-confirm {
+    .ant-modal-content {
+      background: #ffffff !important;
+      border: 1px solid #cbd5e1 !important;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12) !important;
+    }
+    .ant-modal-confirm-body {
+      .ant-modal-confirm-title {
+        color: #0f172a !important;
+      }
+      .ant-modal-confirm-content {
+        color: #475569 !important;
+      }
+    }
+    .ant-modal-confirm-btns {
+      .ant-btn:not(.ant-btn-primary) {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+        &:hover {
+          border-color: #2563eb !important;
+          color: #2563eb !important;
+          background: #f8fafc !important;
+        }
+      }
+      .ant-btn-primary:not(:disabled) {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+      }
+    }
+  }
+
+  // 同步与恢复管理弹窗 (题名检阅)
+  .sync-mgmt-modal {
+    .ant-modal-content {
+      background: #ffffff !important;
+      border: 1px solid #cbd5e1 !important;
+      color: #0f172a !important;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12) !important;
+    }
+
+    .sync-mgmt-modal-title {
+      color: #0f172a !important;
+      .sync-mgmt-title-icon {
+        color: #2563eb !important;
+      }
+    }
+
+    .sync-mgmt-unlock-card {
+      background: #eff6ff !important;
+      border-color: #bfdbfe !important;
+      .sync-mgmt-unlock-icon {
+        color: #2563eb !important;
+      }
+      .sync-mgmt-unlock-title {
+        color: #1e40af !important;
+      }
+      .sync-mgmt-unlock-desc {
+        color: #3b82f6 !important;
+      }
+      .sync-mgmt-unlock-input {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+      }
+      .sync-mgmt-unlock-btn {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+      }
+    }
+
+    .sync-mgmt-status-bar {
+      background: #eff6ff !important;
+      border-color: #bfdbfe !important;
+      .sync-mgmt-status-meta {
+        color: #475569 !important;
+      }
+      .sync-mgmt-refresh-btn {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+        &:hover {
+          border-color: #2563eb !important;
+          color: #2563eb !important;
+        }
+      }
+    }
+
+    .sync-mgmt-actions-bar .ant-btn {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      color: #0f172a !important;
+      &:hover {
+        border-color: #2563eb !important;
+        color: #2563eb !important;
+        background: #f8fafc !important;
+      }
+    }
+
+    .sync-mgmt-stats-grid .sync-mgmt-stat-card {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      .sync-mgmt-stat-label {
+        color: #64748b !important;
+      }
+      .sync-mgmt-stat-val {
+        color: #0f172a !important;
+      }
+    }
+
+    .sync-mgmt-section-card {
+      background: #ffffff !important;
+      border-color: #cbd5e1 !important;
+      .sync-mgmt-section-icon {
+        color: #2563eb !important;
+      }
+      .sync-mgmt-section-title {
+        color: #0f172a !important;
+      }
+      .sync-mgmt-section-desc {
+        color: #64748b !important;
+      }
+      .sync-mgmt-section-count {
+        color: #94a3b8 !important;
+      }
+    }
+
+    .sync-mgmt-list-item {
+      background: #f8fafc !important;
+      border-color: #e2e8f0 !important;
+      &:hover {
+        background: #f1f5f9 !important;
+      }
+      .sync-mgmt-item-time {
+        color: #475569 !important;
+      }
+      .ant-btn {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+        &:hover {
+          border-color: #2563eb !important;
+          color: #2563eb !important;
+        }
+      }
+    }
+
+    .sync-mgmt-preview-panel {
+      background: #f8fafc !important;
+      border-color: #cbd5e1 !important;
+      .sync-mgmt-preview-tip,
+      .sync-mgmt-preview-pager,
+      .sync-mgmt-selected-count {
+        color: #64748b !important;
+      }
+      .sync-mgmt-checkbox-container {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+      }
+    }
+
+    .sync-mgmt-device-item {
+      background: #f8fafc !important;
+      border-color: #e2e8f0 !important;
+      &.is-retired {
+        background: #f1f5f9 !important;
+      }
+      .sync-mgmt-device-input {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+      }
+      .sync-mgmt-device-actions .ant-btn {
+        background: #ffffff !important;
+        border-color: #cbd5e1 !important;
+        color: #0f172a !important;
+        &:hover {
+          border-color: #2563eb !important;
+          color: #2563eb !important;
+        }
       }
     }
   }
@@ -887,53 +1090,4 @@
   }
 }
 
-body[data-theme-style="extension"] {
-  .ant-modal {
-    .ant-modal-content {
-      background: #ffffff !important;
-      border: 1px solid #cbd5e1 !important;
-      border-radius: 12px !important;
-      box-shadow: 0 20px 40px -8px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06) !important;
-    }
-    .ant-modal-header {
-      background: #ffffff !important;
-      border-bottom: 1px solid #f1f5f9 !important;
-      border-radius: 12px 12px 0 0 !important;
-    }
-    .ant-modal-title {
-      color: #0f172a !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif !important;
-      font-weight: 600 !important;
-    }
-    .ant-modal-body {
-      background: #ffffff !important;
-      color: #0f172a !important;
-    }
-    .ant-modal-footer {
-      background: #f8fafc !important;
-      border-top: 1px solid #f1f5f9 !important;
-      border-radius: 0 0 12px 12px !important;
-      .ant-btn-primary:not(:disabled) {
-        background: #2563eb !important;
-        border-color: #2563eb !important;
-        color: #ffffff !important;
-      }
-    }
-    .ant-modal-confirm-body {
-      .ant-modal-confirm-title {
-        color: #0f172a !important;
-      }
-      .ant-modal-confirm-content {
-        color: #475569 !important;
-      }
-    }
-    .ant-modal-close {
-      color: #64748b !important;
-      &:hover {
-        color: #0f172a !important;
-        background: #eff6ff !important;
-      }
-    }
-  }
-}
 

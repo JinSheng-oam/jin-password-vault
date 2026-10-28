@@ -22,25 +22,42 @@ import {
 } from './capture'
 
 export const UI_RPC_METHODS = new Set([
+  'groups.list',
   'groups.create',
   'groups.update',
   'groups.delete',
+  'accounts.search',
   'accounts.get',
   'accounts.totp',
+  'accounts.history',
   'accounts.create',
   'accounts.update',
   'accounts.delete',
   'accounts.markUsed',
+  'tools.health',
+  'trash.list',
+  'trash.restore',
+  'trash.purge',
+  'trash.importLegacy',
+  'imports.begin',
+  'imports.commitDraft',
   'imports.previewBrowserCsv',
   'imports.commit',
   'backup.exportEncrypted',
-  'backup.preview', 'backup.importEncrypted', 'session.clearLocal',
+  'backup.preview',
+  'backup.importEncrypted',
+  'session.clearLocal',
+  'session.status',
   'sync.status',
   'sync.run',
+  'sync.manage',
+  'sync.pairing',
   'sync.configure',
   'sync.disconnect',
   'sync.conflicts',
-  'sync.resolve'
+  'sync.resolve',
+  'maintenance.changePassword',
+  'migration.importUtools'
 ])
 
 export const handleUiMessage = async (message, sender) => {

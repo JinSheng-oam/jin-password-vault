@@ -19,6 +19,7 @@ import { AccountEditor } from './screens/AccountEditor'
 import { GroupEditor } from './screens/GroupEditor'
 import { PasswordGenerator } from './screens/PasswordGenerator'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
+import { SyncManagement } from './screens/SyncManagement'
 
 export function Main() {
   const [view, setView] = useState<VaultView>(vault.view());
@@ -140,12 +141,12 @@ export function Main() {
         refreshBio();
       }
     });
-    const interval = setInterval(() => vault.sync().catch(() => {}), 60000);
+    const network = DeviceEventEmitter.addListener('VaultNetworkAvailable', () => vault.wake());
     return () => {
       unsubscribe();
       locked.remove();
       state.remove();
-      clearInterval(interval);
+      network.remove();
       vault.lock().catch(() => {});
     };
   }, []);
@@ -820,6 +821,7 @@ export function Main() {
         <ScrollView contentContainerStyle={s.content}>
           <View style={s.card}>
             <SectionHeading title="同步" icon="cloud" />
+            <SyncManagement />
             <Text style={s.body}>
               待上传 {view.pending} · 冲突 {view.conflicts.length}
             </Text>
@@ -829,6 +831,7 @@ export function Main() {
                 : '尚未同步'}
             </Text>
             {view.error ? <Text style={s.error}>{view.error}</Text> : null}
+            {view.action ? <Text style={s.muted}>{view.action}{view.retryAt ? ' · ' + new Date(view.retryAt).toLocaleTimeString() : ''}</Text> : null}
             {view.reconnectRequired ? (
               <Button
                 secondary

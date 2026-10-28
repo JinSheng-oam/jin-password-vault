@@ -7,7 +7,7 @@ const LIFETIME = 180000
 // This payload has its own authenticated purpose; it is never a vault envelope.
 function createPairing ({ state, key, config, passwordHash, connection, now = Date.now() }) {
   core.syncUrl(connection.url, connection.allowHttp)
-  const vault = core.envelopeHeader({ app: 'utpm-mobile-sync', protocol: 1, vaultId: state.vaultId, epoch: state.epoch, salt: config.salt, passwordHash })
+  const vault = core.envelopeHeader({ app: 'utpm-mobile-sync', protocol: state.protocol || 1, vaultId: state.vaultId, epoch: state.epoch, salt: config.salt, passwordHash })
   const header = { ...vault, app: 'utpm-mobile-pairing', nonce: crypto.randomBytes(16).toString('hex'), expiresAt: now + LIFETIME }
   const plain = { url: connection.url, username: connection.username || '', password: connection.password || '', allowHttp: Boolean(connection.allowHttp) }
   if (JSON.stringify(plain).length > 1200) throw new Error('连接配置过长，请在手机手动填写')

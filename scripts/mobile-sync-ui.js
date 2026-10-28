@@ -1,7 +1,28 @@
+const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const webpack = require('webpack')
 const { chromium } = require('@playwright/test')
+
+const resolveBrowserExecutable = () => {
+  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
+    return process.env.UTPM_TEST_BROWSER_EXECUTABLE
+  }
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium-browser'
+  ]
+  return candidates.find(candidate => fs.existsSync(candidate))
+}
 
 async function main () {
   const root = path.resolve(__dirname, '..')
@@ -11,7 +32,10 @@ async function main () {
     const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/mobile-sync-ui.js'), output: { path: out, filename: 'ui.js' }, plugins: [], optimization: { minimize: false } })
     compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
   })
-  const browser = await chromium.launch({ headless: true })
+  const executablePath = resolveBrowserExecutable()
+  const launchOptions = { headless: true }
+  if (executablePath) launchOptions.executablePath = executablePath
+  const browser = await chromium.launch(launchOptions)
   try {
     for (const scenario of [{ unlocked: false, lock: false }, { unlocked: true, lock: false }, { unlocked: false, lock: true }]) {
       const { unlocked } = scenario
@@ -94,10 +118,34 @@ async function main () {
       })
       assert.equal(scanned, 'utpm-pair:invented-encrypted-fixture')
       await pairing.waitFor({state: 'hidden', timeout: 10000})
+      await page.evaluate(() => {
+        window.maintenanceCalls = []
+        window.services.mobileSync.manage = async params => {
+          window.maintenanceCalls.push(params)
+          if (params.action === 'preview') return { revision: 5, items: [{ id: 'account/fixture', title: 'Fixture restore', type: 'login' }] }
+          return { protocol: 2, revision: 5, accounts: 1, tombstones: 1, bytes: 1024, devices: [], recovery: [], snapshots: [{ id: 'fixture-snapshot', createdAt: 1000, accounts: 1, reason: '测试快照' }] }
+        }
+      })
+      await page.getByRole('button', {name: '同步与恢复管理', exact: true}).click()
+      const management = page.getByRole('dialog').filter({hasText: '本机恢复快照'})
+      await management.getByRole('button', {name: '预览恢复', exact: true}).click()
+      assert.equal(await management.getByRole('button', {name: '确认选择性恢复', exact: true}).isDisabled(), true)
+      await management.getByRole('checkbox', {name: 'Fixture restore · login'}).check()
+      await management.getByRole('button', {name: '确认选择性恢复', exact: true}).click()
+      await page.getByRole('dialog').filter({hasText: '恢复选中的 1 条记录？'}).getByRole('button', {name: /^确\s*认$/}).click()
+      await page.waitForFunction(() => window.maintenanceCalls.some(call => call.action === 'restore'))
+      const restore = await page.evaluate(() => window.maintenanceCalls.find(call => call.action === 'restore'))
+      assert.deepEqual(restore.ids, ['account/fixture']); assert.equal(restore.revision, 5); assert.equal(restore.confirmed, true)
+      await page.locator('.ant-modal-confirm').waitFor({state: 'hidden'})
+      if (unlocked) for (const width of [683, 360]) {
+        await page.setViewportSize({width, height: 720})
+        await management.locator('.ant-modal-body > div').evaluate(el => { el.scrollTop = 0 })
+        await page.screenshot({path: path.join(out, `management-${width}.png`), animations: 'disabled'})
+      }
       assert.deepEqual(errors, [])
       await page.close()
     }
-    console.log('手机同步界面回归通过：初始化解锁、取消、重试、有效会话、配对二维码解码与到期关闭')
+    console.log('手机同步界面回归通过：初始化解锁、取消、重试、有效会话、配对二维码、到期关闭、快照预览和显式选择性恢复')
   } finally { await browser.close() }
 }
 

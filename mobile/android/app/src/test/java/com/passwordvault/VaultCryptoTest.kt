@@ -7,6 +7,17 @@ import org.bouncycastle.crypto.generators.SCrypt
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 
 class VaultCryptoTest {
+  @Test fun protocolTwoHeadersAreAuthenticatedAndFutureProtocolsAreRejected() {
+    val fixture = fixture()
+    val key = VaultCrypto.bytes(fixture.getString("keyHex"))
+    val meta = VaultCrypto.header(fixture.getJSONObject("envelope")).put("protocol", 2)
+    val state = fixture.getJSONObject("state").put("protocol", 2).put("minWriter", 2)
+    val envelope = JSONObject(VaultCrypto.encrypt(state.toString(), key, meta))
+    assertEquals(2, VaultCrypto.header(envelope).getInt("protocol"))
+    assertEquals(state.toString(), JSONObject(VaultCrypto.decrypt(envelope, key)).toString())
+    assertThrows(Exception::class.java) { VaultCrypto.decrypt(JSONObject(envelope.toString()).put("protocol", 1), key) }
+    assertThrows(Exception::class.java) { VaultCrypto.header(JSONObject(envelope.toString()).put("protocol", 3)) }
+  }
   private fun fixture() = JSONObject(javaClass.classLoader!!.getResource("desktop-vault.json")!!.readText(Charsets.UTF_8))
   @Test fun authenticatedHeaderUsesDesktopJsonBytesIncludingSlash() {
     val fixture = fixture()

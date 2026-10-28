@@ -8,6 +8,12 @@ setTrustedStorage()
 chrome.runtime.onInstalled.addListener(setTrustedStorage)
 
 chrome.alarms.create('standalone-webdav-sync', { periodInMinutes: 1 })
+const wakeSync = async () => {
+  await startupRecovery
+  if ((await getVaultMode()) === 'standalone') await standalone.wake()
+}
+self.addEventListener('online', () => wakeSync().catch(() => {}))
+chrome.windows.onFocusChanged.addListener(windowId => { if (windowId !== chrome.windows.WINDOW_ID_NONE) wakeSync().catch(() => {}) })
 
 chrome.idle.setDetectionInterval(15)
 

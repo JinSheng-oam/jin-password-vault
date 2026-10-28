@@ -1,8 +1,23 @@
 'use strict'
 
+const { syncError } = require('./mobile-sync-runtime')
+const { byteLength } = require('./mobile-sync-core')
+
 // request(method, url, headers, body) must not follow redirects or disable TLS validation.
-function createTransport (request, directory, randomId, options = {}) {
+function createTransport (requestAdapter, directory, randomId, options = {}) {
   const file = directory + 'vault.json'
+  const cache = options.cache || {}
+  const leases = new Map()
+  const checkResponse = response => {
+    const codes = { 401: 'SYNC_AUTH', 403: 'SYNC_FORBIDDEN', 429: 'SYNC_RATE', 507: 'SYNC_QUOTA' }
+    const retry = response.headers['retry-after'] || ''
+    const retryAfterMs = Math.max(0, Math.min(3600000, /^\d+$/.test(retry) ? Number(retry) * 1000 : (Date.parse(retry) || 0) - Date.now()))
+    if (codes[response.status]) throw syncError(codes[response.status], 'WebDAV 请求失败（HTTP ' + response.status + '）', { retryAfterMs })
+    if (response.status >= 500) throw syncError('SYNC_SERVER', 'WebDAV 服务暂不可用（HTTP ' + response.status + '）', { retryAfterMs })
+    return response
+  }
+  const request = async (...args) => checkResponse(await requestAdapter(...args))
+  const send = request
   let writeMode = options.writeMode || 'conditional'
   const warning = () => writeMode === 'lock' ? '此服务不支持条件写入，已使用独占锁兼容模式。同一密码库的上传会串行执行；其他设备占用时需重试。所有设备须使用支持兼容模式的新版本。' : ''
   const requireETag = response => {
@@ -12,19 +27,34 @@ function createTransport (request, directory, randomId, options = {}) {
   }
   const lockBody = '<?xml version="1.0" encoding="utf-8"?><d:lockinfo xmlns:d="DAV:"><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype><d:owner>utpm-sync</d:owner></d:lockinfo>'
   const acquire = async url => {
-    const response = await request('LOCK', url, { 'Content-Type': 'application/xml', Depth: '0', Timeout: 'Second-60' }, lockBody)
+    const response = await send('LOCK', url, { 'Content-Type': 'application/xml', Depth: '0', Timeout: 'Second-60' }, lockBody)
     if (response.status === 423 || response.status === 412) return null
     const token = response.headers['lock-token']
     if (![200, 201].includes(response.status) || !/^<[^<>\s\r\n]+>$/.test(token || '')) throw new Error('WebDAV 不支持可靠独占锁（HTTP ' + response.status + '），此服务仅可用于原有备份，无法双向同步')
+    const seconds = /^Second-(\d+)$/i.exec(response.headers.timeout || '')
+    leases.set(token, Date.now() + (seconds ? Number(seconds[1]) : 60) * 1000)
     return token
   }
+  const refreshLease = async (url, token) => {
+    if ((leases.get(token) || 0) - Date.now() >= 25000) return
+    const response = await send('LOCK', url, { If: '(' + token + ')', Timeout: 'Second-60' }, '')
+    const seconds = /^Second-(\d+)$/i.exec(response.headers.timeout || '')
+    if (response.status !== 200 || (response.headers['lock-token'] && response.headers['lock-token'] !== token) || (seconds && Number(seconds[1]) < 25)) throw syncError('SYNC_BUSY', 'WebDAV 锁有效期不足，请稍后重试')
+    leases.set(token, Date.now() + (seconds ? Number(seconds[1]) : 60) * 1000)
+  }
   const release = async (url, token) => {
-    const response = await request('UNLOCK', url, { 'Lock-Token': token }, '')
-    if (response.status !== 204) throw new Error('WebDAV 独占锁释放失败（HTTP ' + response.status + '）；请等待锁到期后重试')
+    try {
+      const response = await request('UNLOCK', url, { 'Lock-Token': token }, '')
+      if (response.status !== 204) throw new Error('WebDAV 独占锁释放失败（HTTP ' + response.status + '）；请等待锁到期后重试')
+    } finally { leases.delete(token) }
   }
   const read = async () => {
-    const response = await request('GET', file, {}, '')
-    if (response.status === 404) return null
+    const response = await send('GET', file, cache.file === file && cache.etag ? { 'If-None-Match': cache.etag } : {}, '')
+    if (response.status === 304) {
+      if (!cache.envelope || cache.file !== file) throw syncError('SYNC_FORMAT', '服务器返回了无缓存的未修改响应')
+      return { envelope: cache.envelope, etag: cache.etag }
+    }
+    if (response.status === 404) { delete cache.etag; delete cache.envelope; return null }
     if (response.status !== 200) throw new Error('读取同步文件失败（HTTP ' + response.status + '）')
     // LOCK on a new file creates an empty resource. An interrupted initialization
     // can leave it behind; an established vault still refuses to sync a null remote.
@@ -32,23 +62,29 @@ function createTransport (request, directory, randomId, options = {}) {
     requireETag(response)
     let envelope
     try { envelope = JSON.parse(response.body) } catch (_) { throw new Error('同步文件格式异常') }
+    Object.assign(cache, { file, envelope, etag: response.headers.etag, bytes: response.body.length })
     return { envelope, etag: response.headers.etag }
   }
   const put = async (envelope, etag) => {
+    const body = JSON.stringify(envelope)
+    // Authenticated envelope headers and hex ciphertext use ASCII on every host.
+    if (byteLength(body) > 32 * 1024 * 1024) throw syncError('SYNC_SIZE', '同步文件超过 32 MiB，请先备份并维护同步代次')
+    delete cache.etag; delete cache.envelope
     if (writeMode === 'lock') {
       const token = await acquire(file)
       if (!token) return false
       try {
-        const current = await request('GET', file, {}, '')
+        const current = await send('GET', file, {}, '')
         if (current.status !== 200) throw new Error('读取锁定的同步文件失败（HTTP ' + current.status + '）')
         if (etag ? requireETag(current) !== etag : current.body !== '') return false
-        const response = await request('PUT', file, { 'Content-Type': 'application/json', If: '(' + token + ')' }, JSON.stringify(envelope))
+        await refreshLease(file, token)
+        const response = await send('PUT', file, { 'Content-Type': 'application/json', If: '(' + token + ')' }, body)
         if ([412, 423].includes(response.status)) return false
         if (![200, 201, 204].includes(response.status)) throw new Error('上传同步文件失败（HTTP ' + response.status + '）')
         return true
       } finally { await release(file, token) }
     }
-    const response = await request('PUT', file, { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) }, JSON.stringify(envelope))
+    const response = await send('PUT', file, { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) }, body)
     if (response.status === 412) return false
     if (![200, 201, 204].includes(response.status)) throw new Error('上传同步文件失败（HTTP ' + response.status + '）')
     return true
@@ -83,6 +119,7 @@ function createTransport (request, directory, randomId, options = {}) {
           const wrong = await request('PUT', url, { 'Content-Type': 'application/json', If: '(<urn:uuid:utpm-invalid-lock>)' }, '{"probe":"invalid-lock"}')
           const checked = await request('GET', url, {}, '')
           if (![412, 423].includes(unguarded.status) || ![412, 423].includes(wrong.status) || checked.status !== 200 || checked.body !== before.body || checked.headers.etag !== before.headers.etag) throw new Error('WebDAV 不支持可靠的条件写入或独占锁，无法安全双向同步；可继续使用原有备份功能')
+          await refreshLease(url, token)
           const valid = await request('PUT', url, { 'Content-Type': 'application/json', If: '(' + token + ')' }, '{"probe":"valid-lock-write"}')
           const changed = await request('GET', url, {}, '')
           if (![200, 201, 204].includes(valid.status) || changed.status !== 200 || changed.body !== '{"probe":"valid-lock-write"}' || requireETag(changed) === before.headers.etag) throw new Error('WebDAV 锁定写入或版本标识异常')
@@ -106,6 +143,6 @@ function createTransport (request, directory, randomId, options = {}) {
       if (etag) await request('DELETE', url, { 'If-Match': etag }, '').catch(() => {})
     }
   }
-  return { read, put, probe, getCapabilities: () => ({ writeMode, warning: warning() }) }
+  return { read, put, probe, invalidateCache: () => { delete cache.etag; delete cache.envelope }, getCapabilities: () => ({ writeMode, warning: warning() }) }
 }
 module.exports = { createTransport }

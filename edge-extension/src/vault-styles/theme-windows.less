@@ -59,13 +59,39 @@
     border-color: var(--vault-border) !important;
   }
 
+  .group-tabs-shell {
+    &.has-left::before {
+      background: linear-gradient(90deg, #faf7ef 20%, transparent) !important;
+    }
+    &.has-right::after {
+      background: linear-gradient(270deg, #faf7ef 20%, transparent) !important;
+    }
+  }
+
+  .group-tab-scroll-btn {
+    background: #faf7ef;
+    border-color: #dfd6c4;
+    color: #625b50;
+    &:hover {
+      color: #9e3a34;
+      border-color: #9e3a34;
+    }
+  }
+
   .group-tabs button {
     border-radius: 2px !important;
     font-family: inherit;
+    border-color: #dfd6c4;
+    background: #faf7ef;
+
     &.is-active {
       color: #9e3a34 !important;
-      border-bottom: 2px solid #9e3a34 !important;
-      background: transparent !important;
+      border-color: #9e3a34 !important;
+      background: rgba(158, 58, 52, 0.08) !important;
+      span {
+        background: rgba(158, 58, 52, 0.15);
+        color: #9e3a34;
+      }
     }
   }
 

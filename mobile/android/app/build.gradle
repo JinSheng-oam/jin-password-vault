@@ -54,6 +54,14 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Metro watches shared sources outside mobile/. Gradle must fingerprint them too.
+tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
+    inputs.files(fileTree("../../../public") {
+        include "mobile-sync-core.js", "mobile-sync-transport.js", "mobile-sync-runtime.js", "mobile-sync-maintenance.js"
+        include "entry-*.js", "password-health.js"
+    }).withPropertyName("vaultSharedSources").withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+}
+
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
@@ -82,8 +90,8 @@ android {
         applicationId "com.passwordvault"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 7
-        versionName "1.0.6"
+        versionCode 8
+        versionName "1.1.0"
         externalNativeBuild {
             cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=260" }
         }

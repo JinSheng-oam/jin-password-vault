@@ -94,15 +94,35 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
     }
   }
 
+  let volatileSession
+  const readSession = () => {
+    const values = readJson(dataPath('session.json'), {})
+    // Old desktop adapters persisted a browser session key. Retire that field
+    // without restoring it; disk data must never be an unlock source.
+    if (Object.prototype.hasOwnProperty.call(values, 'standaloneSession')) {
+      delete values.standaloneSession
+      try { writeJsonAtomic(dataPath('session.json'), values) } catch (_) { throw new Error('旧会话信息无法安全迁移，请检查客户端数据目录的写入权限') }
+    }
+    return values
+  }
+  try { readSession() } catch (_) { /* Retry before any unlock/session operation so the UI can report the error. */ }
   const sessionStorage = {
     async get(key) {
-      return { [key]: readJson(dataPath('session.json'), {})[key] }
+      const values = readSession()
+      return { [key]: key === 'standaloneSession' ? volatileSession : values[key] }
     },
     async set(values) {
-      writeJsonAtomic(dataPath('session.json'), { ...readJson(dataPath('session.json'), {}), ...values })
+      const saved = readSession()
+      const persistent = { ...values }
+      if (Object.prototype.hasOwnProperty.call(persistent, 'standaloneSession')) {
+        volatileSession = persistent.standaloneSession
+        delete persistent.standaloneSession
+      }
+      if (Object.keys(persistent).length) writeJsonAtomic(dataPath('session.json'), { ...saved, ...persistent })
     },
     async remove(key) {
-      const values = readJson(dataPath('session.json'), {})
+      const values = readSession()
+      if (key === 'standaloneSession') { volatileSession = undefined; return }
       delete values[key]
       writeJsonAtomic(dataPath('session.json'), values)
     }

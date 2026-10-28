@@ -1,4 +1,5 @@
 import React from 'react'
+import SyncManagement from './SyncManagement'
 import { Alert, Button, Input, Modal, QRCode, Switch } from 'antd'
 import {
   MobileOutlined,
@@ -86,9 +87,18 @@ export default function MobileSyncPanel ({ keyIV }) {
           <MobileOutlined />
         </span>
         <div className='setting-panel-title'>手机 App / WebDAV 双向同步</div>
-        <div className={'setting-edge-status ' + (status.enabled ? 'is-paired' : 'is-offline')}>
-          <span className='setting-status-dot' aria-hidden='true' />
-          {status.enabled ? '已启用' : '未启用'}
+        <div className='setting-panel-header-actions'>
+          {(status.enabled || status.hasHistory) && (
+            <SyncManagement
+              manage={params => window.services.mobileSync.manage(params)}
+              status={status}
+              onChanged={() => setStatus(window.services.mobileSync.getStatus())}
+            />
+          )}
+          <div className={'setting-edge-status ' + (status.enabled ? 'is-paired' : 'is-offline')}>
+            <span className='setting-status-dot' aria-hidden='true' />
+            {status.enabled ? '已启用' : '未启用'}
+          </div>
         </div>
       </div>
       <div className='setting-edge-description'>

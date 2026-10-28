@@ -159,15 +159,15 @@ class Home extends React.Component {
     window.addEventListener('mobile-sync-changed', this.reloadAfterMobileSync)
     window.addEventListener('mobile-sync-before', this.flushBeforeMobileSync)
     window.addEventListener('focus', this.runMobileSync)
-    this.mobileSyncTimer = setInterval(this.runMobileSync, 60000)
+    window.addEventListener('online', this.runMobileSync)
     this.runMobileSync()
   }
 
   componentWillUnmount () {
-    clearInterval(this.mobileSyncTimer)
     window.removeEventListener('mobile-sync-changed', this.reloadAfterMobileSync)
     window.removeEventListener('mobile-sync-before', this.flushBeforeMobileSync)
     window.removeEventListener('focus', this.runMobileSync)
+    window.removeEventListener('online', this.runMobileSync)
     window.removeEventListener('keydown', this.handleSearchShortcut)
     const { group2Accounts, sortedGroup } = this.state
     if (sortedGroup.length > 0) {
@@ -195,7 +195,7 @@ class Home extends React.Component {
     this.setState({ snackbarMessage: { key: Date.now(), body, type } })
   }
 
-  runMobileSync = () => window.services?.mobileSync?.sync?.().catch?.(() => {})
+  runMobileSync = () => window.services?.mobileSync?.sync?.({ automatic: true }).catch?.(() => {})
 
   flushBeforeMobileSync = () => {
     const area = this.accountAreaRef || this.searchAreaRef

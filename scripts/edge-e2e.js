@@ -609,7 +609,7 @@ const run = async () => {
     const firstCycle = await browserAction('FILL_NEXT_ACCOUNT')
     const secondCycle = await browserAction('FILL_NEXT_ACCOUNT')
     assert.equal(firstCycle.result.total, 2)
-    assert.equal(secondCycle.result.index, 2)
+    assert.equal(secondCycle.result.index, 2, JSON.stringify({ ok: secondCycle.ok, requiresUnlock: secondCycle.result?.requiresUnlock, error: secondCycle.error }))
     assert.equal(await manualPage.locator('#username').inputValue(), 'cycle@example.com', '重复快捷填充应循环切换匹配账号')
     await manualPage.locator('#password').fill('')
     await manualPage.locator('#password').focus()
@@ -773,7 +773,7 @@ const run = async () => {
     await windowLauncher.getByRole('menuitem', { name: '在独立窗口打开' }).click()
     const independentWindow = await independentWindowPromise
     await independentWindow.getByRole('navigation', { name: '分组筛选' }).waitFor()
-    assert.equal(await independentWindow.title(), 'uTools 密码管理器 Edge 助手')
+    assert.equal(await independentWindow.title(), '墨闸')
     const openedWindowSize = await independentWindow.evaluate(() => ({ width: outerWidth, height: outerHeight }))
     assert.ok(openedWindowSize.width >= 760 && openedWindowSize.height >= 620, '独立密码库窗口没有按可用屏幕大小打开')
     await independentWindow.screenshot({ path: path.join(artifacts, 'independent-window.png'), fullPage: true })

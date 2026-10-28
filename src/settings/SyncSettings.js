@@ -414,7 +414,7 @@ export default class SyncSettings extends React.Component {
                 <span className="setting-panel-icon setting-panel-icon-edge" aria-hidden="true">
                   <ApiOutlined />
                 </span>
-                <div className="setting-panel-title">连接 Edge 密码助手</div>
+                <div className="setting-panel-title">连接墨闸（Edge 助手）</div>
                 <div
                   className={
                     'setting-edge-status ' +

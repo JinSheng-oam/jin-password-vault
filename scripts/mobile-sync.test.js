@@ -14,8 +14,58 @@ const { seal, open, createDesktopSync } = require('../public/mobile-sync')
 const { createTransport } = require('../public/mobile-sync-transport')
 const bcrypt = require('../public/bcrypt/bcrypt')
 const { createPairing } = require('../public/mobile-pairing')
+const maintenance = require('../public/mobile-sync-maintenance')
+const { createSyncRuntime, syncError } = require('../public/mobile-sync-runtime')
+
+test('shared scheduler backs off retryable errors, pauses authentication and cancels on lock', async () => {
+  let now = 1000; let task; let enabled = true; let calls = 0; let skip = false
+  const runtime = createSyncRuntime({ run: async () => { if (skip) return; calls++; runtime.begin(); runtime.success() }, enabled: () => enabled, now: () => now, random: () => 0.5, timers: { setTimeout: (fn, delay) => { task = { fn, delay }; return task }, clearTimeout: () => { task = null } } })
+  runtime.start(); assert.equal(task.delay, 1000)
+  task.fn(); await Promise.resolve(); assert.equal(calls, 1); assert.equal(task.delay, 60000)
+  skip = true; await runtime.wake(); assert.equal(task.delay, 60000, 'coalesced requests must not consume the polling timer'); skip = false
+  runtime.failure(syncError('SYNC_NETWORK', 'fictional offline')); assert.equal(task.delay, 5000)
+  now += 5000; runtime.begin(); runtime.failure(syncError('SYNC_NETWORK', 'fictional offline')); assert.equal(task.delay, 10000)
+  runtime.failure(syncError('SYNC_AUTH', 'fictional expired access')); assert.equal(task, null); assert.equal(runtime.status().phase, 'attention')
+  runtime.schedule(); assert.equal(task, null)
+  runtime.begin(); runtime.schedule(); runtime.success(); assert.equal(task.delay, 1000, 'an edit during upload must upload promptly')
+  const stale = task.fn; enabled = false; runtime.stop(); stale(); await Promise.resolve(); assert.equal(calls, 1); assert.equal(runtime.status().retryAt, 0)
+})
+
+test('conditional GET reuses only the matching endpoint cache and errors retain actionable categories', async () => {
+  const calls = []; const cache = {}
+  const request = async (method, url, headers) => {
+    calls.push({ method, url, headers })
+    if (url.includes('forbidden')) return { status: 401, headers: {}, body: '' }
+    if (headers['If-None-Match'] === '"fixture-1"') return { status: 304, headers: { etag: '"fixture-1"' }, body: '' }
+    return { status: 200, headers: { etag: '"fixture-1"' }, body: '{"fixture":true}' }
+  }
+  const first = createTransport(request, 'https://example.invalid/one/', () => 'fixture', { cache })
+  assert.deepEqual((await first.read()).envelope, { fixture: true })
+  assert.deepEqual((await first.read()).envelope, { fixture: true })
+  assert.equal(calls[1].headers['If-None-Match'], '"fixture-1"')
+  await createTransport(request, 'https://example.invalid/two/', () => 'fixture', { cache }).read()
+  assert.equal(calls[2].headers['If-None-Match'], undefined)
+  await assert.rejects(createTransport(request, 'https://example.invalid/forbidden/', () => 'fixture').read(), error => error.code === 'SYNC_AUTH')
+})
 
 const deviceA = 'desktop-12345678'
+test('short lock leases are refreshed before upload and insufficient renewed leases reject writing', async () => {
+  let refreshed = false; let validLease = true; let writes = 0
+  const request = async (method, url, headers, body) => {
+    if (method === 'LOCK') {
+      if (!body) refreshed = true
+      return { status: 200, headers: { 'lock-token': '<urn:uuid:fixture-lock>', timeout: !body && validLease ? 'Second-60' : 'Second-5' }, body: '' }
+    }
+    if (method === 'GET') return { status: 200, headers: { etag: '"fixture-1"' }, body: '{}' }
+    if (method === 'PUT') { assert.equal(refreshed, true); writes++; return { status: 204, headers: {}, body: '' } }
+    return { status: 204, headers: {}, body: '' }
+  }
+  const transport = createTransport(request, 'https://fixture.example.invalid/dav/', () => 'fixture', { writeMode: 'lock' })
+  assert.equal(await transport.put({ fixture: true }, '"fixture-1"'), true)
+  validLease = false; refreshed = false
+  await assert.rejects(transport.put({ fixture: true }, '"fixture-1"'), error => error.code === 'SYNC_BUSY')
+  assert.equal(writes, 1)
+})
 const deviceB = 'android-12345678'
 const config = { salt: '00112233445566778899aabbccddeeff' }
 const password = '测试主密码!中文🔐'
@@ -296,3 +346,115 @@ test('locking during a pending GET prevents remote application and upload', asyn
     assert.equal((await server.transport.read()).etag, remote.etag)
   } finally { controller.stop(); await server.close() }
 })
+
+test('protocol 2 preserves cross-device recovery and safely merges disjoint fields while protecting credentials', () => {
+  const doc = {_id: 'account/shared', groupId: 'group/default', title: field('Fictional title'), username: field('fictional-user'), password: field('fictional-password'), remark: field('Fictional note'), templateType: 'login', tags: ['fixture'], futureMetadata: {retained: true}};
+  const original = maintenance.upgrade(core.createState('fixture-vault-1234', 'fixture-epoch-1234', deviceA, [{_id: 'group/default', name: 'Fixture'}, doc]));
+  const a = core.write(original, deviceA, doc._id, {...doc, title: field('Changed title')});
+  const b = core.write(original, deviceB, doc._id, {...doc, remark: field('Changed note')});
+  const merged = core.merge(a, b);
+  const c = core.write(original, 'third-device-1234', doc._id, {...doc, favorite: true});
+  assert.deepEqual(core.merge(core.merge(a,b), c), core.merge(a, core.merge(b,c)), 'field merge must remain associative across three devices');
+  assert.deepEqual(core.merge(merged, merged), merged, 'field merge must be idempotent');
+  assert.equal(core.conflicts(merged).length, 0);
+  assert.equal(core.materialize(merged).find(row => row._id === doc._id).title, a.records[doc._id][0].doc.title);
+  assert.equal(core.materialize(merged).find(row => row._id === doc._id).remark, b.records[doc._id][0].doc.remark);
+  const username = core.write(original, deviceA, doc._id, {...doc, username: field('changed-user')});
+  const passwordChange = core.write(original, deviceB, doc._id, {...doc, password: field('changed-password')});
+  assert.equal(core.conflicts(core.merge(username, passwordChange)).length, 1);
+  const deleted = core.write(merged, deviceA, doc._id, null);
+  const remote = core.merge(original, deleted);
+  const [recovery] = maintenance.rows(remote, 'recovery/');
+  assert.deepEqual(recovery.original.futureMetadata, {retained: true});
+  const purged = core.write(remote, deviceA, recovery._id, null);
+  const fromSnapshot = maintenance.restore(purged, deviceB, remote, [recovery._id]);
+  assert.deepEqual(core.materialize(fromSnapshot).find(row => row._id === doc._id), recovery.original);
+
+  const restored = maintenance.recoveryRestore(remote, deviceB, recovery._id);
+  assert.equal(maintenance.rows(restored, 'recovery/').length, 0);
+  assert.deepEqual(core.materialize(restored).find(row => row._id === doc._id), recovery.original);
+  assert.throws(() => maintenance.recoveryRestore(restored, deviceB, recovery._id));
+  const checkpoint = maintenance.checkpoint(remote, deviceA, 'fixture-next-epoch');
+  assert.equal(maintenance.stats(checkpoint).tombstones, 0);
+  assert.equal(maintenance.stats(checkpoint).recovery, 1);
+  assert.throws(() => core.merge(checkpoint, original), /代次/);
+  assert.throws(() => core.validateState({...original, protocol: 3}), /协议/);
+});
+
+test('selective snapshot restore preserves unrelated edits and requires a fresh explicit confirmation', () => {
+  const initial = core.createState('fixture-vault-1234', 'fixture-epoch-1234', deviceA, [{_id: 'group/default', name: 'Fixture'}, {_id: 'account/one', groupId: 'group/default', title: field('One')}, {_id: 'account/two', groupId: 'group/default', title: field('Two')}]);
+  const snapshots = maintenance.snapshot([], initial, 'fixture snapshot', 'fixture-snapshot');
+  let state = core.write(initial, deviceA, 'account/one', {...core.materialize(initial)[1], title: field('Changed one')});
+  state = core.write(state, deviceA, 'account/two', {...core.materialize(initial)[2], title: field('Changed two')});
+  const local = {state, snapshots, managementRevision: 3, pending: 2};
+  assert.throws(() => maintenance.apply(local, deviceA, {action: 'restore', snapshotId: 'fixture-snapshot', ids: ['account/one']}), /确认/);
+  assert.throws(() => maintenance.apply(local, deviceA, {action: 'restore', snapshotId: 'fixture-snapshot', ids: ['account/one'], confirmed: true, revision: 2}), /变化/);
+  const restored = maintenance.apply(local, deviceA, {action: 'restore', snapshotId: 'fixture-snapshot', ids: ['account/one'], confirmed: true, revision: 3});
+  assert.equal(restored.state.records['account/one'][0].doc.title, initial.records['account/one'][0].doc.title);
+  assert.equal(restored.state.records['account/two'][0].doc.title, state.records['account/two'][0].doc.title);
+  assert.equal(restored.pending, 3);
+  const upgraded = maintenance.apply({...local, pending: 0}, deviceA, {action: 'upgrade', revision: 3, confirmed: true});
+  const renamed = maintenance.apply(upgraded, deviceA, {action: 'device.rename', id: 'device/' + deviceA, name: 'Fixture desktop', revision: 3, confirmed: true});
+  const heartbeat = maintenance.heartbeat(renamed.state, deviceA, 'uTools', Date.now() + 20 * 60000);
+  assert.equal(maintenance.rows(heartbeat, 'device/')[0].name, 'Fixture desktop');
+  assert.throws(() => maintenance.apply(renamed, deviceA, {action: 'device.retire', id: 'device/' + deviceA, revision: 3, confirmed: true}), /当前设备/);
+});
+test('uTools management encrypts local snapshots, exports compatible backups and restores selected records after restart', async () => {
+  const server = await serverFixture();
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-managed-sync-'));
+  const values = new Map(); const settings = {getItem: key => values.get(key), setItem: (key, value) => values.set(key, value)};
+  const db = makeDb([group, account]);
+  let activeKey = key; let activeHash = hash;
+  const make = () => createDesktopSync({db, getKey: () => activeKey, getConfig: () => config, getHash: () => activeHash, storageDirectory: directory, settings});
+  let controller = make();
+  try {
+    await controller.enable({url: server.url, allowHttp: true});
+    const initial = controller.manage({action: 'status'});
+    controller.manage({action: 'upgrade', revision: initial.revision, confirmed: true});
+    await controller.sync();
+    assert.equal(open((await server.transport.read()).envelope, key, config, hash).protocol, 2);
+    assert.equal(controller.db.remove(db.get(account._id)).error, undefined);
+    await controller.sync();
+    let info = controller.manage({action: 'status'});
+    assert.equal(info.recovery.length, 1);
+    controller.manage({action: 'recovery.restore', id: info.recovery[0].id, revision: info.revision, confirmed: true});
+    const backup = JSON.parse(controller.manage({action: 'export'}).content);
+    assert.equal(controller.manage({action: 'file.preview', envelope: backup}).accounts, 1);
+    assert.ok(!JSON.stringify(backup).includes(group.name));
+    const disk = JSON.parse(fs.readFileSync(path.join(directory, 'mobile-sync-state.json'), 'utf8'));
+    assert.ok(disk.snapshots.length);
+    assert.ok(disk.snapshots.every(row => row.envelope && !row.state));
+    controller.stop(); controller = make();
+    info = controller.manage({action: 'status'});
+    const item = info.snapshots.find(row => row.accounts === 1);
+    const preview = controller.manage({action: 'preview', snapshotId: item.id});
+    assert.ok(preview.items.some(row => row.id === account._id));
+    assert.ok(!JSON.stringify(preview).includes('keyV2'));
+    controller.manage({action: 'restore', snapshotId: item.id, ids: [account._id], revision: info.revision, confirmed: true});
+    assert.equal(db.get(account._id).password, account.password);
+    await controller.sync(); controller.disable();
+    const saved = controller.readRaw(); const oldDocs = db.allDocs();
+    const latest = JSON.parse(controller.manage({action: 'export'}).content);
+    const nextKey = {keyV2: crypto.scryptSync('fictional-next-root-master', Buffer.from(config.salt, 'hex'), 32).toString('hex')};
+    const nextHash = bcrypt.hashSync('fictional-next-root-master', 10);
+    const codec = require('../public/preload/crypto').createCrypto({getDb: () => db});
+    const migrateDoc = (doc, oldKey, newKey) => {
+      const result = core.clone(doc);
+      core.FIELDS.forEach(name => {if(result[name]) result[name] = codec.encryptValue(newKey, codec.decryptValue(oldKey, result[name]));});
+      if(result.passwordHistory) result.passwordHistory = result.passwordHistory.map(row => ({...row, value: codec.encryptValue(newKey, codec.decryptValue(oldKey, row.value))}));
+      return result;
+    };
+    assert.throws(() => controller.prepareMasterPasswordChange({oldKey:key, newKey:nextKey, newHash:nextHash, migrateDoc}), /最新同步加密备份/);
+    const migrated = controller.prepareMasterPasswordChange({oldKey:key, newKey:nextKey, newHash:nextHash, migrateDoc, backup:latest});
+    for(const doc of core.materialize(migrated.state)) db.put({...doc, _rev:db.get(doc._id)?._rev});
+    controller.restoreRaw(migrated); activeKey=nextKey; activeHash=nextHash;
+    const migratedInfo = controller.manage({action:'status'});
+    assert.equal(migratedInfo.protocol, 2);
+    for(const snapshot of migratedInfo.snapshots) controller.manage({action:'preview', snapshotId:snapshot.id});
+    assert.equal(codec.decryptValue(nextKey, db.get(account._id).password), codec.decryptValue(key, account.password));
+    await assert.rejects(controller.enable({url:server.url, allowHttp:true}), /新的空/);
+    for(const doc of oldDocs) db.put({...doc, _rev:db.get(doc._id)?._rev});
+    controller.restoreRaw(saved); activeKey=key; activeHash=hash;
+    assert.equal(controller.manage({action:'status'}).protocol, 2);
+  } finally {controller.stop(); await server.close(); fs.rmSync(directory, {recursive: true, force: true});}
+});

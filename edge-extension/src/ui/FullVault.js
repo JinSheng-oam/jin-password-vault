@@ -1,15 +1,20 @@
-import React from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShellHeader } from './ShellHeader'
 import { Alert, Button, Dropdown, Empty, Input, Modal, Select } from 'antd'
 import { PendingCapture } from './PendingCapture'
 import { AccountMatchList } from './AccountMatchList'
 import {
-  MoreOutlined,
+  AppstoreOutlined,
+  CheckOutlined,
   DeleteOutlined,
   EditOutlined,
   ExportOutlined,
+  FolderOutlined,
   KeyOutlined,
+  LeftOutlined,
+  MoreOutlined,
   PlusOutlined,
+  RightOutlined,
   SearchOutlined,
   StarFilled,
   UploadOutlined
@@ -92,6 +97,178 @@ export function FullVault({ model, actions }) {
     commitImport,
     setImportGroupId
   } = actions
+
+  const groupTabsRef = useRef(null)
+  const [scrollState, setScrollState] = useState({ canScrollLeft: false, canScrollRight: false })
+
+  const checkScroll = useCallback(() => {
+    const el = groupTabsRef.current
+    if (!el) return
+    const canScrollLeft = el.scrollLeft > 2
+    const canScrollRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+    setScrollState((prev) =>
+      prev.canScrollLeft !== canScrollLeft || prev.canScrollRight !== canScrollRight
+        ? { canScrollLeft, canScrollRight }
+        : prev
+    )
+  }, [])
+
+  useEffect(() => {
+    checkScroll()
+    const onResize = () => checkScroll()
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [checkScroll, snapshot.groups])
+
+  useEffect(() => {
+    const activeEl = groupTabsRef.current?.querySelector('button.is-active')
+    if (activeEl) {
+      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+    }
+    checkScroll()
+  }, [groupFilter, snapshot.groups, checkScroll])
+
+  const groupDescendantMap = useMemo(() => {
+    const map = new Map()
+    for (const group of snapshot.groups) {
+      const ids = new Set([group.id])
+      const collect = (id) => {
+        for (const g of snapshot.groups) {
+          if (g.parentId === id && !ids.has(g.id)) {
+            ids.add(g.id)
+            collect(g.id)
+          }
+        }
+      }
+      collect(group.id)
+      map.set(group.id, ids)
+    }
+    return map
+  }, [snapshot.groups])
+
+  const getGroupAccountCount = useCallback(
+    (groupId) => {
+      if (!groupId) return snapshot.accounts.length
+      const ids = groupDescendantMap.get(groupId)
+      if (!ids) return snapshot.accounts.filter((a) => a.groupId === groupId).length
+      return snapshot.accounts.filter((a) => ids.has(a.groupId)).length
+    },
+    [groupDescendantMap, snapshot.accounts]
+  )
+
+  const flattenedGroupList = useMemo(() => {
+    const byId = new Map()
+    const roots = []
+    for (const group of snapshot.groups) {
+      byId.set(group.id, { ...group, children: [] })
+    }
+    for (const group of snapshot.groups) {
+      const item = byId.get(group.id)
+      if (group.parentId && byId.has(group.parentId)) {
+        byId.get(group.parentId).children.push(item)
+      } else {
+        roots.push(item)
+      }
+    }
+    const list = []
+    const traverse = (items, depth = 0) => {
+      for (const item of items) {
+        list.push({ ...item, depth })
+        if (item.children && item.children.length > 0) {
+          traverse(item.children, depth + 1)
+        }
+      }
+    }
+    traverse(roots)
+    return list
+  }, [snapshot.groups])
+
+  const groupMenuItems = useMemo(() => {
+    const items = [
+      {
+        key: 'group:all',
+        label: (
+          <div className={'group-dropdown-item' + (!groupFilter ? ' is-active' : '')}>
+            <span className="group-dropdown-label">
+              <AppstoreOutlined style={{ fontSize: 13 }} />
+              全部账号
+            </span>
+            <span className="group-dropdown-count">{snapshot.accounts.length}</span>
+            {!groupFilter && <CheckOutlined style={{ fontSize: 11, marginLeft: 4 }} />}
+          </div>
+        ),
+        onClick: () => setGroupFilter('')
+      }
+    ]
+
+    if (flattenedGroupList.length > 0) {
+      items.push({ type: 'divider' })
+      for (const g of flattenedGroupList) {
+        const isCurrent = groupFilter === g.id
+        const count = getGroupAccountCount(g.id)
+        items.push({
+          key: 'group:' + g.id,
+          label: (
+            <div
+              className={'group-dropdown-item' + (isCurrent ? ' is-active' : '')}
+              style={{ paddingLeft: g.depth > 0 ? g.depth * 14 : undefined }}
+            >
+              <span className="group-dropdown-label" title={g.name}>
+                <FolderOutlined style={{ fontSize: 13, color: isCurrent ? 'var(--vault-primary)' : undefined }} />
+                <span>{g.depth > 0 ? `└ ${g.name}` : g.name}</span>
+              </span>
+              <span className="group-dropdown-count">{count}</span>
+              {isCurrent && <CheckOutlined style={{ fontSize: 11, marginLeft: 4 }} />}
+            </div>
+          ),
+          onClick: () => setGroupFilter(g.id)
+        })
+      }
+    }
+
+    items.push(
+      { type: 'divider' },
+      {
+        key: 'action:create',
+        label: '新建分组',
+        icon: <PlusOutlined />,
+        onClick: () => {
+          setGroupDialog({})
+          setGroupName('')
+        }
+      },
+      {
+        key: 'action:edit',
+        label: '编辑当前分组',
+        icon: <EditOutlined />,
+        disabled: !currentGroup,
+        onClick: () => {
+          setGroupDialog(currentGroup)
+          setGroupName(currentGroup.name)
+        }
+      },
+      {
+        key: 'action:delete',
+        label: '删除当前分组',
+        icon: <DeleteOutlined />,
+        danger: true,
+        disabled: !currentGroup,
+        onClick: () => setGroupDelete(currentGroup)
+      }
+    )
+
+    return items
+  }, [
+    groupFilter,
+    snapshot.accounts.length,
+    flattenedGroupList,
+    getGroupAccountCount,
+    setGroupFilter,
+    setGroupDialog,
+    setGroupName,
+    setGroupDelete,
+    currentGroup
+  ])
   return (
     <div className={'vault-shell vault-shell-sidepanel theme-' + themeStyle} data-theme-style={themeStyle}>
       <ShellHeader
@@ -180,63 +357,77 @@ export function FullVault({ model, actions }) {
           </div>
         </div>
         <div className="group-navigation">
-          <nav className="group-tabs" aria-label="分组筛选">
-            <button
-              type="button"
-              aria-pressed={!groupFilter}
-              className={!groupFilter ? 'is-active' : ''}
-              onClick={() => setGroupFilter('')}
-            >
-              全部账号 <span>{snapshot.accounts.length}</span>
-            </button>
-            {snapshot.groups.map((group) => (
+          <div
+            className={
+              'group-tabs-shell' +
+              (scrollState.canScrollLeft ? ' has-left' : '') +
+              (scrollState.canScrollRight ? ' has-right' : '')
+            }
+          >
+            {scrollState.canScrollLeft && (
               <button
                 type="button"
-                key={group.id}
-                aria-pressed={groupFilter === group.id}
-                className={groupFilter === group.id ? 'is-active' : ''}
-                onClick={() => setGroupFilter(group.id)}
+                className="group-tab-scroll-btn left"
+                aria-label="向左滚动分组"
+                onClick={() => groupTabsRef.current?.scrollBy({ left: -140, behavior: 'smooth' })}
               >
-                {group.name}
-                <span>{snapshot.accounts.filter((account) => account.groupId === group.id).length}</span>
+                <LeftOutlined />
               </button>
-            ))}
-          </nav>
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                {
-                  key: 'create',
-                  label: '新建分组',
-                  icon: <PlusOutlined />,
-                  onClick: () => {
-                    setGroupDialog({})
-                    setGroupName('')
-                  }
-                },
-                {
-                  key: 'edit',
-                  label: '编辑当前分组',
-                  icon: <EditOutlined />,
-                  disabled: !currentGroup,
-                  onClick: () => {
-                    setGroupDialog(currentGroup)
-                    setGroupName(currentGroup.name)
-                  }
-                },
-                {
-                  key: 'delete',
-                  label: '删除当前分组',
-                  icon: <DeleteOutlined />,
-                  danger: true,
-                  disabled: !currentGroup,
-                  onClick: () => setGroupDelete(currentGroup)
+            )}
+            <nav
+              ref={groupTabsRef}
+              className="group-tabs"
+              aria-label="分组筛选"
+              onScroll={checkScroll}
+              onWheel={(e) => {
+                if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                  e.currentTarget.scrollLeft += e.deltaY
                 }
-              ]
-            }}
-          >
-            <Button className="group-manage" aria-label="管理分组" icon={<MoreOutlined />} />
+              }}
+            >
+              <button
+                type="button"
+                aria-pressed={!groupFilter}
+                className={!groupFilter ? 'is-active' : ''}
+                onClick={() => setGroupFilter('')}
+              >
+                全部账号 <span>{snapshot.accounts.length}</span>
+              </button>
+              {snapshot.groups.map((group) => {
+                const count = getGroupAccountCount(group.id)
+                return (
+                  <button
+                    type="button"
+                    key={group.id}
+                    aria-pressed={groupFilter === group.id}
+                    className={groupFilter === group.id ? 'is-active' : ''}
+                    onClick={() => setGroupFilter(group.id)}
+                    title={group.name}
+                  >
+                    {group.name}
+                    <span>{count}</span>
+                  </button>
+                )
+              })}
+            </nav>
+            {scrollState.canScrollRight && (
+              <button
+                type="button"
+                className="group-tab-scroll-btn right"
+                aria-label="向右滚动分组"
+                onClick={() => groupTabsRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+              >
+                <RightOutlined />
+              </button>
+            )}
+          </div>
+          <Dropdown trigger={['click']} menu={{ items: groupMenuItems }} placement="bottomRight">
+            <Button
+              className={'group-manage' + (groupFilter ? ' is-filtered' : '')}
+              aria-label="管理分组"
+              title={currentGroup ? `当前分组：${currentGroup.name}（点击切换或管理）` : '全部分组与管理'}
+              icon={<MoreOutlined />}
+            />
           </Dropdown>
         </div>
         <div className="vault-workspace">

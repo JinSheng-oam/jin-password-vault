@@ -9,6 +9,8 @@ import type {
 } from '../../public/mobile-sync-core';
 
 const { createTransport } = require('../../public/mobile-sync-transport');
+const { createSyncRuntime } = require('../../public/mobile-sync-runtime');
+const maintenance = require('../../public/mobile-sync-maintenance');
 export const native = NativeModules.VaultNative as {
   getConnection(): Promise<string | null>;
   configure(config: string): Promise<boolean>;
@@ -57,12 +59,16 @@ interface LocalVault {
   deviceId: string;
   pending: number;
   lastSuccess: number;
+  managementRevision?: number;
+  snapshots?: {id: string; createdAt: number; reason: string; state: SyncState}[];
+  protocolUpgradePending?: boolean;
 }
 interface Remote {
   envelope: Envelope;
   etag: string;
 }
 interface Transport {
+  invalidateCache?(): void;
   read(): Promise<Remote | null>;
   put(envelope: Envelope, etag?: string): Promise<boolean>;
   probe(): Promise<{writeMode: 'conditional' | 'lock'; warning: string}>;
@@ -79,6 +85,10 @@ export interface VaultView {
   reconnectRequired: boolean;
   warning: string;
   revision: number;
+  phase?: string;
+  action?: string;
+  retryAt?: number;
+  lastCheck?: number;
 }
 
 class VaultController {
@@ -93,10 +103,10 @@ class VaultController {
   private error = '';
   private reconnectRequired = false;
   private summaries = new Map<string, {fingerprint: string; value: Promise<VaultDoc>}>();
-  private debounce: ReturnType<typeof setTimeout> | null = null;
-  private retry: ReturnType<typeof setTimeout> | null = null;
+  private runtime = createSyncRuntime({ run: () => this.sync(), enabled: () => !!this.local && !!this.transport && !this.reconnectRequired, onChange: () => this.emit() });
   view(): VaultView {
     return {
+      ...this.runtime.status(),
       unlocked: !!this.local,
       docs: this.local ? core.materialize(this.local.state) : [],
       conflicts: this.local ? core.conflicts(this.local.state) : [],
@@ -272,14 +282,7 @@ class VaultController {
     this.transport = null;
     this.error = '';
     this.reconnectRequired = false;
-    if (this.debounce) {
-      clearTimeout(this.debounce);
-    }
-    if (this.retry) {
-      clearTimeout(this.retry);
-    }
-    this.debounce = null;
-    this.retry = null;
+    this.runtime.stop();
     this.emit();
     await native.lock();
   }
@@ -290,12 +293,7 @@ class VaultController {
     this.connecting = null;
     this.transport = null;
     this.reconnectRequired = false;
-    if (this.debounce) {
-      clearTimeout(this.debounce);
-    }
-    if (this.retry) {
-      clearTimeout(this.retry);
-    }
+    this.runtime.stop();
     this.emit();
   }
   private queue<T>(action: () => Promise<T>): Promise<T> {
@@ -308,10 +306,38 @@ class VaultController {
   }
   private async persist(local: LocalVault, generation: number) {
     this.assert(generation);
+    if (this.local && core.stable(this.local.state) !== core.stable(local.state)) {
+      local = {...local, managementRevision: (this.local.managementRevision || 0) + 1, snapshots: maintenance.changed(this.local.state, local.state) ? maintenance.snapshot(local.snapshots || this.local.snapshots, this.local.state, '修改或同步前', await native.randomId(), Date.now(), {nextState: local.state}) : local.snapshots || this.local.snapshots};
+      this.assert(generation);
+    }
     await native.saveLocal(JSON.stringify(local));
     this.assert(generation);
     this.local = local;
     this.emit();
+  }
+  async manage(params: {action: string; snapshotId?: string; ids?: string[]; id?: string; name?: string; revision?: number; confirmed?: boolean; groupId?: string; offset?: number}) {
+    const generation = this.generation;
+    return this.queue(async () => {
+      this.assert(generation);
+      if (!this.local) { throw new Error('密码库已锁定'); }
+      if (params.action === 'status') {
+        const result = maintenance.inspect(this.local);
+        const rows: { _id: string; original: VaultDoc }[] = maintenance.rows(this.local.state, 'recovery/');
+        for (const row of result.recovery) { const doc = rows.find(item => item._id === row.id)!.original; row.title = doc.name || (await this.summary(doc)).title || ''; }
+        this.assert(generation);
+        return result;
+      }
+      if (params.action === 'preview') {
+        const result = maintenance.preview(this.local, params);
+        const items = await Promise.all((result.rows as {id: string; doc: VaultDoc}[]).map(async row => ({id: row.id, title: row.doc.name || (await this.summary(row.doc)).title || '', type: row.doc.templateType || 'login'})));
+        this.assert(generation);
+        return {revision: result.revision, offset: result.offset, total: result.total, items};
+      }
+      if (params.action === 'upgrade' && (this.local.pending || core.conflicts(this.local.state).length)) { throw new Error('请先同步并处理冲突后升级协议'); }
+      await this.persist(maintenance.apply(this.local, this.local.deviceId, params), generation);
+      this.schedule();
+      return maintenance.inspect(this.local);
+    });
   }
   async decrypt(doc: VaultDoc): Promise<VaultDoc> {
     const generation = this.generation;
@@ -434,6 +460,7 @@ class VaultController {
       localContent.state = core.merge(current.state, localContent.state);
       localContent.deviceId = current.deviceId;
       localContent.pending = (Number(current.pending) || 0) + 1;
+      localContent.snapshots = maintenance.snapshot(maintenance.mergeSnapshots(current.snapshots, localContent.snapshots), current.state, '文件恢复前', await native.randomId());
       localContent.lastSuccess = Number(current.lastSuccess) || 0;
     }
     await native.saveLocal(JSON.stringify(localContent));
@@ -637,14 +664,10 @@ class VaultController {
     if (!this.local || !this.transport) {
       return;
     }
-    if (this.debounce) {
-      clearTimeout(this.debounce);
-    }
-    this.debounce = setTimeout(() => {
-      this.debounce = null;
-      this.sync().catch(() => {});
-    }, 1000);
+    this.runtime.start();
+    this.runtime.schedule();
   }
+  wake() { this.runtime.wake(); }
   async sync() {
     if (!this.local || !this.transport || this.busy || this.reconnectRequired) {
       return;
@@ -653,6 +676,7 @@ class VaultController {
     const transport = this.transport;
     this.busy = true;
     this.error = '';
+    this.runtime.begin();
     this.emit();
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -661,6 +685,9 @@ class VaultController {
         if (!remote) {
           throw new Error('云端同步文件已删除，请在电脑重新建立同步');
         }
+        if (this.local && remote.envelope.protocol < this.local.state.protocol && !this.local.protocolUpgradePending) {
+          throw Object.assign(new Error('云端协议已回退，请保留本机数据并核对备份'), {code: 'SYNC_GENERATION_CHANGED'});
+        }
         const remoteState: SyncState = JSON.parse(
           await native.decryptEnvelope(JSON.stringify(remote.envelope)),
         );
@@ -668,7 +695,7 @@ class VaultController {
         core.validateState(remoteState);
         if (
           remoteState.vaultId !== remote.envelope.vaultId ||
-          remoteState.epoch !== remote.envelope.epoch
+          remoteState.epoch !== remote.envelope.epoch || remoteState.protocol !== remote.envelope.protocol
         ) {
           throw new Error('云端密码库标识不一致');
         }
@@ -678,7 +705,7 @@ class VaultController {
           if (!this.local) {
             throw new Error('密码库已锁定');
           }
-          merged = core.merge(this.local.state, remoteState);
+          merged = maintenance.heartbeat(core.merge(this.local.state, remoteState), this.local.deviceId, 'Android');
           await this.persist({ ...this.local, state: merged }, generation);
         });
         const envelope = JSON.parse(
@@ -702,6 +729,7 @@ class VaultController {
               ...this.local,
               pending: unchanged ? 0 : this.local.pending,
               lastSuccess: Date.now(),
+              protocolUpgradePending: false,
             },
             generation,
           );
@@ -709,19 +737,16 @@ class VaultController {
             this.schedule();
           }
         });
+        this.runtime.success();
         return;
       }
       throw new Error('其他设备正在修改密码库，请稍后重试');
     } catch (error) {
       if (this.generation === generation) {
+        transport.invalidateCache?.();
         this.error = error instanceof Error ? error.message : '同步失败';
         this.reconnectRequired = (error as {code?: string})?.code === 'SYNC_GENERATION_CHANGED';
-        if (!this.reconnectRequired) {
-          this.retry = setTimeout(() => {
-            this.retry = null;
-            this.sync().catch(() => {});
-          }, 30000);
-        }
+        this.runtime.failure(error);
       }
       throw error;
     } finally {

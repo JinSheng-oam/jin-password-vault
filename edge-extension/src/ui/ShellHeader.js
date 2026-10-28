@@ -7,12 +7,12 @@ import { StatusBadge } from './StatusBadge'
 export const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, onSettings, compact }) => (
   <header className="vault-header">
     <div className="vault-brand">
-      <div className="brand-seal" title="墨匣 密码管理器">
+      <div className="brand-seal" title="墨闸 密码管理器">
         <span>墨</span>
       </div>
       <div className="vault-brand-text">
         <div className="vault-brand-title">
-          <strong className="brand-name">墨匣</strong>
+          <strong className="brand-name">墨闸</strong>
           <span className="brand-sub-title">密码管理器</span>
         </div>
         {!compact && (

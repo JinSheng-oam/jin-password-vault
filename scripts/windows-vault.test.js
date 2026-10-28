@@ -13,6 +13,27 @@ new Function('module', 'exports', 'require', transformFileSync(filename, { prese
 const { createStandaloneVault } = moduleForTest.exports
 const { totpCode } = require('../public/totp-web')
 
+test('Windows session keys stay in memory and legacy disk keys are retired without restoring a session', async () => {
+  const fs = require('node:fs')
+  const files = new Map([['session.json', {standaloneSession: {key: 'fictional-session-key'}, standaloneFailures: {count: 1, until: 0}}]])
+  const loaded = {exports: {}}
+  new Function('module', 'exports', 'require', fs.readFileSync(path.resolve(__dirname, '../windows/main/storage.js'), 'utf8'))(loaded, loaded.exports, name => name === './files' ? {
+    readJson: (file, fallback) => structuredClone(files.get(file) || fallback),
+    writeJsonAtomic: (file, value) => files.set(file, structuredClone(value)), secureAvailable: () => false
+  } : name === 'electron' ? {safeStorage: {}} : require(name))
+  const create = () => loaded.exports.createStorage({dataPath: name => name, VAULT_FILE: 'fixture-vault.dat', CREDENTIAL_FILE: 'fixture-credentials.dat'}).sessionStorage
+  const session = create()
+  assert.equal((await session.get('standaloneSession')).standaloneSession, undefined)
+  assert.equal(files.get('session.json').standaloneSession, undefined)
+  await session.set({standaloneSession: {key: 'fictional-next-session-key'}})
+  assert.equal((await session.get('standaloneSession')).standaloneSession.key, 'fictional-next-session-key')
+  assert.ok(!JSON.stringify([...files.values()]).includes('fictional-next-session-key'))
+  assert.equal((await create().get('standaloneSession')).standaloneSession, undefined)
+  assert.equal((await session.get('standaloneFailures')).standaloneFailures.count, 1)
+  await session.remove('standaloneSession')
+  assert.equal((await session.get('standaloneSession')).standaloneSession, undefined)
+})
+
 const memoryStore = () => {
   let data = {}
   return {
@@ -350,3 +371,49 @@ test('Windows vault enforces session timeout policy, immediate lock, system lock
   assert.ok(lockCallCount >= 2)
 })
 
+
+test('two independent clients upgrade, sync full recovery and preserve encrypted snapshots through rekey', async t => {
+  const files = new Map(); let revision = 0;
+  const request = async (url, options) => {
+    const current = files.get(url); const headers = options.headers || {};
+    const reply = (status, body = '', etag) => new Response(status === 204 || status === 304 ? null : body, {status, headers: etag ? {etag} : {}});
+    if (options.method === 'MKCOL') return reply(201);
+    if (options.method === 'GET') return current ? reply(headers['If-None-Match'] === current.etag ? 304 : 200, current.body, current.etag) : reply(404);
+    if (options.method === 'DELETE') {files.delete(url); return reply(204);}
+    if (options.method === 'PUT') {
+      if ((headers['If-Match'] && headers['If-Match'] !== current?.etag) || (headers['If-None-Match'] === '*' && current)) return reply(412);
+      files.set(url, {body: options.body, etag: '"' + (++revision) + '"'}); return reply(204);
+    }
+    return reply(405);
+  };
+  const first = createStandaloneVault(memoryStore(), memoryStore(), request);
+  const second = createStandaloneVault(memoryStore(), memoryStore(), request);
+  t.after(async () => {await first.lock(); await second.lock();});
+  await first.createLocal('fictional-protocol-master');
+  const connection = {url: 'https://fixture.example.invalid/dav/', username: 'fixture', password: 'fictional-dav'};
+  await first.call('sync.enable', connection);
+  let info = await first.call('sync.manage', {action: 'status'});
+  await first.call('sync.manage', {action: 'upgrade', revision: info.revision, confirmed: true});
+  await first.call('sync.run');
+  await second.connect({...connection, masterPassword: 'fictional-protocol-master'});
+  const account = await first.call('accounts.create', {groupId: 'group/default', title: 'Fictional shared', username: 'fixture', password: 'fictional-before', totp: 'JBSWY3DPEHPK3PXP'});
+  await first.call('accounts.update', {id: account.id, password: 'fictional-after', tags: ['fixture-tag']});
+  await first.call('sync.run'); await second.call('sync.run');
+  await first.call('accounts.delete', {id: account.id});
+  await first.call('sync.run'); await second.call('sync.run');
+  info = await second.call('sync.manage', {action: 'status'});
+  assert.equal(info.protocol, 2); assert.equal(info.recovery.length, 1); assert.ok(info.snapshots.length);
+  await assert.rejects(second.call('sync.manage', {action: 'recovery.restore', id: info.recovery[0].id, revision: -1, confirmed: true}), /变化/);
+  await second.call('sync.manage', {action: 'recovery.restore', id: info.recovery[0].id, revision: info.revision, confirmed: true});
+  await second.call('sync.run'); await first.call('sync.run');
+  assert.equal((await first.call('accounts.get', {id: account.id})).password, 'fictional-after');
+  const backup = JSON.parse((await first.call('backup.exportEncrypted')).content);
+  assert.ok(!JSON.stringify(backup).includes('Fictional shared'));
+  await first.call('maintenance.changePassword', {currentPassword: 'fictional-protocol-master', newPassword: 'fictional-next-protocol-master', confirmed: true, confirmedAddress: connection.url, backup});
+  await first.call('session.unlock', {password: 'fictional-next-protocol-master'});
+  info = await first.call('sync.manage', {action: 'status'});
+  assert.equal(info.protocol, 2); assert.equal(info.tombstones, 0);
+  assert.ok(info.snapshots.length);
+  for (const item of info.snapshots) await first.call('sync.manage', {action: 'preview', snapshotId: item.id});
+  assert.equal((await first.call('accounts.get', {id: account.id})).password, 'fictional-after');
+});

@@ -1,0 +1,608 @@
+import React, {useState} from 'react';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {vault} from '../vault';
+import {Button, Field, SectionHeading} from '../ui/controls';
+import {s} from '../ui/appStyles';
+import {colors as C} from '../ui/theme';
+
+type Management = {
+  protocol: number;
+  revision: number;
+  accounts: number;
+  tombstones: number;
+  bytes: number;
+  snapshots: {id: string; createdAt: number; accounts: number; reason: string}[];
+  recovery: {id: string; sourceId: string; title?: string; type: string; deletedAt: number}[];
+  devices: {_id: string; name: string; lastSeen: number; retired: boolean}[];
+};
+
+type Preview = {
+  id: string;
+  revision: number;
+  offset: number;
+  total: number;
+  items: {id: string; title: string; type: string}[];
+};
+
+export function SyncManagement() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<Management | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '同步维护失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = async () => {
+    setData(await vault.manage({action: 'status'}));
+  };
+
+  const previewPage = (id: string, offset = 0) =>
+    run(async () => {
+      const result = await vault.manage({action: 'preview', snapshotId: id, offset});
+      setPreview({...result, id});
+      setData(current => (current ? {...current, revision: result.revision} : current));
+      setSelected([]);
+    });
+
+  const close = () => {
+    if (!busy) {
+      setOpen(false);
+      setData(null);
+      setPreview(null);
+      setSelected([]);
+      setNames({});
+      setError('');
+    }
+  };
+
+  const change = (params: Parameters<typeof vault.manage>[0], title: string, message: string) => {
+    Alert.alert(title, message, [
+      {text: '取消', style: 'cancel'},
+      {
+        text: '确认',
+        onPress: () =>
+          run(async () => {
+            await vault.manage({...params, revision: data?.revision, confirmed: true});
+            setPreview(null);
+            setSelected([]);
+            await refresh();
+          }),
+      },
+    ]);
+  };
+
+  const toggleSelectAllCurrentPage = () => {
+    if (!preview?.items.length) return;
+    const pageIds = preview.items.map(item => item.id);
+    const allSelected = pageIds.every(id => selected.includes(id));
+    if (allSelected) {
+      setSelected(selected.filter(id => !pageIds.includes(id)));
+    } else {
+      setSelected(Array.from(new Set([...selected, ...pageIds])));
+    }
+  };
+
+  return (
+    <>
+      <Button secondary title="同步与恢复管理" onPress={() => {setOpen(true); run(refresh);}} />
+
+      <Modal visible={open} onRequestClose={close} animationType="slide">
+        <ScrollView contentContainerStyle={[s.content, styles.container]}>
+          {/* 顶部操作条 */}
+          <View style={styles.headerRow}>
+            <View style={styles.headerTitleWrap}>
+              <SectionHeading title="同步与恢复管理" icon="cloud" />
+            </View>
+            <Button secondary title="关闭" disabled={busy} onPress={close} />
+          </View>
+
+          {error ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
+          <Button title="刷新维护状态" disabled={busy} onPress={() => run(refresh)} />
+
+          {data ? (
+            <>
+              {/* 指标卡片 2x2 网格 */}
+              <View style={styles.statsGrid}>
+                <View style={styles.statCard}>
+                  <Text style={styles.statLabel}>协议版本</Text>
+                  <Text style={styles.statValue}>协议 {data.protocol}</Text>
+                </View>
+                <View style={styles.statCard}>
+                  <Text style={styles.statLabel}>登录条目</Text>
+                  <Text style={styles.statValue}>{data.accounts} 条</Text>
+                </View>
+                <View style={styles.statCard}>
+                  <Text style={styles.statLabel}>删除标记</Text>
+                  <Text style={styles.statValue}>{data.tombstones} 个</Text>
+                </View>
+                <View style={[styles.statCard, data.bytes > 4 * 1024 * 1024 ? styles.statCardWarning : null]}>
+                  <Text style={styles.statLabel}>状态体积</Text>
+                  <Text style={[styles.statValue, data.bytes > 4 * 1024 * 1024 ? styles.statValueWarning : null]}>
+                    约 {(data.bytes / 1024).toFixed(0)} KiB
+                  </Text>
+                </View>
+              </View>
+
+              {data.bytes > 4 * 1024 * 1024 ? (
+                <View style={styles.warningBox}>
+                  <Text style={styles.warningText}>
+                    状态文件正在增大。请先导出加密备份，再到电脑维护同步代次，避免直接清除标记。
+                  </Text>
+                </View>
+              ) : null}
+
+              {data.protocol === 1 ? (
+                <View style={styles.upgradeCard}>
+                  <Text style={styles.upgradeTitle}>可升级到协议 2</Text>
+                  <Text style={styles.upgradeDesc}>
+                    跨端回收、设备记录及安全字段合并需要协议 2。升级前请备份并更新所有设备。
+                  </Text>
+                  <Button
+                    secondary
+                    title="升级同步协议"
+                    disabled={busy}
+                    onPress={() =>
+                      change(
+                        {action: 'upgrade'},
+                        '升级到协议 2？',
+                        '请先导出加密备份并更新所有设备。旧客户端将不能读写此库；跨端回收仅覆盖升级后的删除。待上传和冲突须先处理。'
+                      )
+                    }
+                  />
+                </View>
+              ) : null}
+
+              {/* 本机恢复快照 */}
+              <View style={styles.sectionWrap}>
+                <SectionHeading title="本机恢复快照" icon="cloud" />
+                <Text style={s.muted}>
+                  自动保留最近 12 份、总计约 8 MiB。快照只保存在本机；恢复按原 ID 写入新版本，不影响其他记录。
+                </Text>
+
+                {!data.snapshots.length ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={s.muted}>暂无可用快照</Text>
+                  </View>
+                ) : (
+                  data.snapshots.map(row => (
+                    <View key={row.id} style={[s.card, styles.snapshotCard]}>
+                      <View style={styles.snapshotInfo}>
+                        <Text style={styles.snapshotDate}>{new Date(row.createdAt).toLocaleString()}</Text>
+                        <Text style={styles.snapshotReason}>
+                          {row.accounts} 条记录 · {row.reason}
+                        </Text>
+                      </View>
+                      <Button secondary title="预览恢复" disabled={busy} onPress={() => previewPage(row.id)} />
+                    </View>
+                  ))
+                )}
+
+                {preview ? (
+                  <View style={[s.card, styles.previewPanel]}>
+                    <View style={styles.previewHeader}>
+                      <Text style={styles.previewPagerText}>
+                        {(preview.offset || 0) + 1}–{(preview.offset || 0) + preview.items.length} / {preview.total}
+                      </Text>
+                      <View style={styles.previewNavRow}>
+                        <Button
+                          secondary
+                          title="上一页"
+                          disabled={busy || preview.offset === 0}
+                          onPress={() => previewPage(preview.id, preview.offset - 1000)}
+                        />
+                        <Button
+                          secondary
+                          title="下一页"
+                          disabled={busy || preview.offset + preview.items.length >= preview.total}
+                          onPress={() => previewPage(preview.id, preview.offset + 1000)}
+                        />
+                        <Button
+                          secondary
+                          title={
+                            preview.items.length > 0 && preview.items.every(item => selected.includes(item.id))
+                              ? '取消全选'
+                              : '全选本页'
+                          }
+                          disabled={busy || !preview.items.length}
+                          onPress={toggleSelectAllCurrentPage}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.checkboxList}>
+                      {preview.items.map(row => {
+                        const isChecked = selected.includes(row.id);
+                        return (
+                          <Pressable
+                            key={row.id}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{checked: isChecked}}
+                            style={[styles.checkboxRow, isChecked ? styles.checkboxRowChecked : null]}
+                            onPress={() =>
+                              setSelected(isChecked ? selected.filter(id => id !== row.id) : [...selected, row.id])
+                            }
+                          >
+                            <View style={[styles.checkboxBox, isChecked ? styles.checkboxBoxChecked : null]}>
+                              {isChecked ? <Text style={styles.checkboxCheckmark}>✓</Text> : null}
+                            </View>
+                            <View style={styles.checkboxLabelWrap}>
+                              <Text style={styles.checkboxTitle}>{row.title || '未命名'}</Text>
+                              <Text style={styles.checkboxType}>{row.type}</Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    <Button
+                      title={`恢复所选 ${selected.length} 条`}
+                      disabled={busy || !selected.length}
+                      onPress={() =>
+                        change(
+                          {action: 'restore', snapshotId: preview.id, ids: selected},
+                          '恢复所选记录？',
+                          '当前记录会写入快照版本，其他条目保留。冲突需先处理；最多每次 1000 条。'
+                        )
+                      }
+                    />
+                  </View>
+                ) : null}
+              </View>
+
+              {/* 跨端回收 */}
+              <View style={styles.sectionWrap}>
+                <SectionHeading title="跨端回收" icon="cloud" />
+                <Text style={s.muted}>
+                  {data.protocol === 1
+                    ? '当前仅同步删除标记。'
+                    : '仅协议升级后的删除生成跨端回收；永久删除也会同步，请先备份。'}
+                </Text>
+
+                {!data.recovery.length ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={s.muted}>暂无回收记录</Text>
+                  </View>
+                ) : (
+                  data.recovery.map(row => (
+                    <View key={row.id} style={[s.card, styles.recoveryCard]}>
+                      <View style={styles.recoveryInfo}>
+                        <Text style={styles.recoveryTitle}>{row.title || row.sourceId}</Text>
+                        <Text style={styles.recoveryMeta}>
+                          {row.type} · {new Date(row.deletedAt).toLocaleString()}
+                        </Text>
+                      </View>
+                      <View style={styles.recoveryActions}>
+                        <Button
+                          secondary
+                          title="恢复"
+                          disabled={busy}
+                          onPress={() =>
+                            change(
+                              {action: 'recovery.restore', id: row.id},
+                              '恢复此记录？',
+                              '已有记录或冲突不会被覆盖。缺少原分组时请先恢复分组。'
+                            )
+                          }
+                        />
+                        <Button
+                          danger
+                          title="永久删除"
+                          disabled={busy}
+                          onPress={() =>
+                            change(
+                              {action: 'recovery.purge', id: row.id},
+                              '永久删除此回收记录？',
+                              '此操作会同步到其他设备，请先保留加密备份。'
+                            )
+                          }
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              {/* 设备记录 */}
+              <View style={styles.sectionWrap}>
+                <SectionHeading title="设备记录" icon="cloud" />
+                <Text style={s.muted}>
+                  标记退役不会撤销凭据或密钥。遗失设备时，请更换 WebDAV 凭据，并到电脑维护主密码和代次、重新配对。
+                </Text>
+
+                {!data.devices.length ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={s.muted}>暂无设备记录</Text>
+                  </View>
+                ) : (
+                  data.devices.map(row => (
+                    <View key={row._id} style={[s.card, styles.deviceCard, row.retired ? styles.deviceCardRetired : null]}>
+                      <Field
+                        label="设备名称"
+                        value={names[row._id] ?? row.name}
+                        onChange={name => setNames({...names, [row._id]: name})}
+                      />
+                      <Text style={styles.deviceStatus}>
+                        {row.retired ? '已退役' : `活跃 · 最近于 ${new Date(row.lastSeen).toLocaleString()}`}
+                      </Text>
+                      <View style={styles.deviceActionsRow}>
+                        <Button
+                          secondary
+                          title="保存名称"
+                          disabled={busy}
+                          onPress={() =>
+                            change(
+                              {action: 'device.rename', id: row._id, name: names[row._id] ?? row.name},
+                              '保存设备名称？',
+                              '仅修改显示名称。'
+                            )
+                          }
+                        />
+                        <Button
+                          secondary
+                          title="标记退役"
+                          disabled={busy || row.retired}
+                          onPress={() =>
+                            change(
+                              {action: 'device.retire', id: row._id},
+                              '标记设备退役？',
+                              '不会吊销访问。该设备再次连接仍可能恢复活跃状态。'
+                            )
+                          }
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            </>
+          ) : null}
+        </ScrollView>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    paddingTop: 40,
+    paddingBottom: 48,
+    gap: 16,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  headerTitleWrap: {
+    flex: 1,
+  },
+  errorBox: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  errorText: {
+    color: '#b91c1c',
+    fontSize: 13,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  statCard: {
+    flex: 1,
+    minWidth: '46%',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  statCardWarning: {
+    borderColor: '#fde68a',
+    backgroundColor: '#fffbeb',
+  },
+  statLabel: {
+    fontSize: 11,
+    color: C.muted,
+    marginBottom: 4,
+  },
+  statValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  statValueWarning: {
+    color: '#d97706',
+  },
+  warningBox: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#fffbeb',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+  },
+  warningText: {
+    color: '#b45309',
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  upgradeCard: {
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    gap: 8,
+  },
+  upgradeTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1e40af',
+  },
+  upgradeDesc: {
+    fontSize: 12.5,
+    color: '#2563eb',
+    lineHeight: 18,
+  },
+  sectionWrap: {
+    gap: 10,
+    marginTop: 6,
+  },
+  emptyCard: {
+    padding: 20,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  snapshotCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 14,
+  },
+  snapshotInfo: {
+    flex: 1,
+    marginRight: 10,
+    gap: 4,
+  },
+  snapshotDate: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.ink,
+  },
+  snapshotReason: {
+    fontSize: 12,
+    color: C.muted,
+  },
+  previewPanel: {
+    padding: 14,
+    backgroundColor: C.surface,
+    borderColor: C.primary,
+    gap: 12,
+  },
+  previewHeader: {
+    flexDirection: 'column',
+    gap: 8,
+  },
+  previewPagerText: {
+    fontSize: 12,
+    color: C.muted,
+  },
+  previewNavRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  checkboxList: {
+    maxHeight: 220,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: C.line,
+    padding: 6,
+    gap: 4,
+  },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 8,
+    borderRadius: 6,
+    gap: 10,
+  },
+  checkboxRowChecked: {
+    backgroundColor: '#eff6ff',
+  },
+  checkboxBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxBoxChecked: {
+    backgroundColor: C.primary,
+    borderColor: C.primary,
+  },
+  checkboxCheckmark: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  checkboxLabelWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  checkboxTitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: C.ink,
+  },
+  checkboxType: {
+    fontSize: 11,
+    color: C.muted,
+  },
+  recoveryCard: {
+    gap: 10,
+    padding: 14,
+  },
+  recoveryInfo: {
+    gap: 4,
+  },
+  recoveryTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.ink,
+  },
+  recoveryMeta: {
+    fontSize: 12,
+    color: C.muted,
+  },
+  recoveryActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  deviceCard: {
+    gap: 10,
+    padding: 14,
+  },
+  deviceCardRetired: {
+    opacity: 0.7,
+  },
+  deviceStatus: {
+    fontSize: 12,
+    color: C.muted,
+  },
+  deviceActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+});

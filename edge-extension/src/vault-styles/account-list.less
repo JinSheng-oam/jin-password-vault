@@ -176,22 +176,59 @@
   }
 }
 
-// 分组导航横向胶囊栏（对齐 Windows 版横向 Tab）
+// 分组导航横向胶囊栏
 .group-navigation {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   border-bottom: 1px solid var(--vault-border);
-  padding-bottom: 4px;
+  padding: 4px 0 8px;
+}
+
+.group-tabs-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  min-height: 38px;
+  overflow: hidden;
+
+  &.has-left::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 24px;
+    content: '';
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(90deg, var(--vault-bg, #ffffff) 20%, transparent);
+  }
+
+  &.has-right::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 28px;
+    content: '';
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(270deg, var(--vault-bg, #ffffff) 20%, transparent);
+  }
 }
 
 .group-tabs {
   display: flex;
+  align-items: center;
   min-width: 0;
   flex: 1;
   overflow-x: auto;
+  overflow-y: hidden;
   gap: 6px;
-  padding: 2px 0;
+  padding: 4px 4px 6px;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -204,35 +241,39 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 30px;
-    padding: 0 11px;
-    border: 1px solid transparent;
-    border-radius: 15px;
-    background: transparent;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--vault-border);
+    border-radius: 14px;
+    background: var(--vault-surface);
     color: var(--vault-text);
     font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
+    cursor: pointer;
     transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 
     span {
       padding: 1px 6px;
-      border-radius: 9px;
-      background: rgba(0, 0, 0, 0.05);
+      border-radius: 8px;
+      background: var(--vault-surface-soft);
       color: var(--vault-muted);
       font-size: 10px;
       font-weight: 600;
       line-height: 1.2;
+      transition: all 0.16s ease;
     }
 
     &:hover {
       color: var(--vault-primary);
+      border-color: var(--vault-primary);
       background: var(--vault-surface-soft);
     }
 
     &.is-active {
       color: #fff;
       background: var(--vault-primary);
+      border-color: var(--vault-primary);
       font-weight: 600;
       box-shadow: 0 1px 3px var(--vault-ring-glow);
 
@@ -244,20 +285,100 @@
   }
 }
 
-.group-manage {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 30px;
+.group-tab-scroll-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 0;
+  border-radius: 50%;
+  border: 1px solid var(--vault-border);
+  background: var(--vault-surface);
+  color: var(--vault-muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  font-size: 10px;
+  transition: all 0.15s ease;
+
+  &:hover {
+    color: var(--vault-primary);
+    border-color: var(--vault-primary);
+    background: var(--vault-surface-soft);
+  }
+
+  &.left {
+    left: 2px;
+  }
+
+  &.right {
+    right: 2px;
+  }
+}
+
+.group-manage {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--vault-border);
   border-radius: 6px;
+  background: var(--vault-surface);
   color: var(--vault-muted);
   transition: all 0.15s ease;
 
   &:hover {
     color: var(--vault-primary) !important;
-    background: rgba(0, 0, 0, 0.05) !important;
+    border-color: var(--vault-primary) !important;
+    background: var(--vault-surface-soft) !important;
+  }
+
+  &.is-filtered {
+    color: var(--vault-primary);
+    border-color: var(--vault-primary);
+    background: var(--vault-surface-soft);
+  }
+}
+
+.group-dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 140px;
+
+  .group-dropdown-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-dropdown-count {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--vault-surface-soft);
+    color: var(--vault-muted);
+    font-weight: 600;
+  }
+
+  &.is-active {
+    color: var(--vault-primary);
+    font-weight: 600;
+
+    .group-dropdown-count {
+      background: var(--vault-primary);
+      color: #fff;
+    }
   }
 }
 

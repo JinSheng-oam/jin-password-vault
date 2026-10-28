@@ -499,6 +499,166 @@
   .setting-init-subtitle {
     color: #b6bcc6;
   }
+
+  // 暗色模式下的同步与恢复管理
+  .sync-mgmt-modal-wrap {
+    overflow: hidden !important;
+  }
+
+  .sync-mgmt-modal {
+    .ant-modal-content {
+      background: #23272e;
+      border: 1px solid #374151;
+      color: #e5e7eb;
+    }
+
+    .sync-mgmt-modal-title {
+      color: #f3f4f6;
+    }
+
+    .sync-mgmt-content-scroll {
+      scrollbar-color: #4b5563 transparent !important;
+      &::-webkit-scrollbar-thumb {
+        background: #4b5563 !important;
+      }
+      &::-webkit-scrollbar-thumb:hover {
+        background: #6b7280 !important;
+      }
+    }
+
+    .sync-mgmt-tabs {
+      .ant-tabs-nav::before {
+        border-bottom-color: #374151 !important;
+      }
+      .ant-tabs-tab {
+        color: #9ca3af !important;
+        &.ant-tabs-tab-active .ant-tabs-tab-btn {
+          color: #60a5fa !important;
+        }
+        &:hover {
+          color: #93c5fd !important;
+        }
+      }
+      .ant-tabs-ink-bar {
+        background: #3b82f6 !important;
+      }
+    }
+
+    .sync-mgmt-tab-pane {
+      scrollbar-color: #4b5563 transparent !important;
+      &::-webkit-scrollbar-thumb {
+        background: #4b5563 !important;
+      }
+      &::-webkit-scrollbar-thumb:hover {
+        background: #6b7280 !important;
+      }
+    }
+
+    .sync-mgmt-unlock-card {
+      background: #1e293b;
+      border-color: #3b82f6;
+
+      .sync-mgmt-unlock-icon { color: #60a5fa; }
+      .sync-mgmt-unlock-title { color: #f3f4f6; }
+      .sync-mgmt-unlock-desc { color: #9ca3af; }
+      .sync-mgmt-unlock-error { color: #f87171; }
+    }
+
+    .sync-mgmt-status-bar {
+      background: #1e222a;
+      border-color: #374151;
+
+      .sync-mgmt-status-meta {
+        color: #9ca3af;
+      }
+    }
+
+    .sync-mgmt-stats-grid {
+      .sync-mgmt-stat-card {
+        background: #1e222a;
+        border-color: #374151;
+
+        .sync-mgmt-stat-label {
+          color: #9ca3af;
+        }
+
+        .sync-mgmt-stat-val {
+          color: #f3f4f6;
+        }
+
+        &.is-warning {
+          background: #422006;
+          border-color: #78350f;
+          .sync-mgmt-stat-val {
+            color: #fcd34d;
+          }
+        }
+      }
+    }
+
+    .sync-mgmt-section-card {
+      background: #1e222a;
+      border-color: #374151;
+
+      .sync-mgmt-section-title {
+        color: #f3f4f6;
+      }
+
+      .sync-mgmt-section-desc {
+        color: #9ca3af;
+      }
+    }
+
+    .sync-mgmt-list-item {
+      background: #282c34;
+      border-color: #374151;
+
+      &:hover {
+        background: #323842;
+      }
+
+      .sync-mgmt-item-time {
+        color: #9ca3af;
+      }
+
+      .sync-mgmt-item-title {
+        color: #f3f4f6;
+      }
+    }
+
+    .sync-mgmt-preview-panel {
+      background: #181b20;
+      border-color: #4b5563;
+
+      .sync-mgmt-checkbox-container {
+        background: #23272e;
+        border-color: #374151;
+      }
+
+      .sync-mgmt-checkbox-group .ant-checkbox-wrapper {
+        color: #e5e7eb;
+        &:hover {
+          background: #2d333b;
+        }
+        &.ant-checkbox-wrapper-checked {
+          background: #1e3a5f;
+        }
+      }
+
+      .sync-mgmt-selected-count {
+        color: #9ca3af;
+      }
+    }
+
+    .sync-mgmt-device-item {
+      background: #282c34;
+      border-color: #374151;
+
+      &.is-retired {
+        background: #1e222a;
+      }
+    }
+  }
   }
 }
 

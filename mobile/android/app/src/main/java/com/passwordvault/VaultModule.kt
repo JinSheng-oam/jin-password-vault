@@ -30,6 +30,8 @@ import org.bouncycastle.crypto.generators.SCrypt
 import org.json.JSONObject
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 import java.net.URI
+import android.net.ConnectivityManager
+import android.net.Network
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.concurrent.Executors
@@ -105,7 +107,16 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE vault (id TEXT PRIMARY KEY, envelope TEXT NOT NULL)") }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
   }
-  init { ctx.addLifecycleEventListener(this); ctx.addActivityEventListener(scanListener) }
+  private val connectivity = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+  private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) {
+      if (ctx.hasActiveReactInstance()) ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("VaultNetworkAvailable", null)
+    }
+  }
+  init {
+    ctx.addLifecycleEventListener(this); ctx.addActivityEventListener(scanListener)
+    connectivity.registerDefaultNetworkCallback(networkCallback)
+  }
   override fun getName() = "VaultNative"
   private fun task(promise: Promise, network: Boolean = false, action: () -> Any?) {
     val generation = synchronized(this) { sessionGeneration }
@@ -116,6 +127,9 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         if (generation != synchronized(this) { sessionGeneration }) throw VaultFailure("VAULT_LOCKED", "密码库已锁定，请重新解锁")
         promise.resolve(result)
       } catch (error: VaultFailure) { promise.reject(error.code, error.message) }
+      catch (_: javax.net.ssl.SSLException) { promise.reject("SYNC_TLS", "服务器证书或 TLS 连接异常，请检查证书配置") }
+      catch (_: java.net.SocketTimeoutException) { promise.reject("SYNC_TIMEOUT", "WebDAV 连接超时，将自动重试") }
+      catch (_: java.io.IOException) { promise.reject(if (network) "SYNC_NETWORK" else "LOCAL_STORAGE_FAILED", if (network) "WebDAV 网络连接中断，将自动重试" else "本地文件读写失败，请检查存储空间") }
       catch (_: javax.crypto.AEADBadTagException) { promise.reject("AUTH_FAILED", "密文认证失败：数据被修改或加密格式不兼容，请更新两端并重新下载") }
       catch (_: java.security.GeneralSecurityException) { promise.reject("SECURITY_STORE_FAILED", "设备安全存储或加密操作失败，请重试；仍失败时检查设备密钥状态") }
       catch (_: org.json.JSONException) { promise.reject("FORMAT_INVALID", "密码库或连接数据格式异常") }
@@ -250,20 +264,30 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val envelope = JSONObject(envelopeJson)
     val remoteHeader = header(envelope)
     val activeHeader = synchronized(this) { sessionHeader ?: throw IllegalStateException() }
-    if (canonical(remoteHeader) != canonical(activeHeader)) {
+    val comparable = JSONObject(remoteHeader.toString()).put("protocol", activeHeader.getInt("protocol"))
+    if (canonical(comparable) != canonical(activeHeader)) {
       throw VaultFailure("SYNC_GENERATION_CHANGED", "电脑端已重新建立同步代次，请在手机点击“重新连接 WebDAV”后再同步")
     }
     val current = key()
-    try { val result = decrypt(envelope, current); key().fill(0); result } finally { current.fill(0) }
+    try { val result = decrypt(envelope, current); key().fill(0); synchronized(this) { if (remoteHeader.getInt("protocol") > activeHeader.getInt("protocol")) sessionHeader = remoteHeader }; result } finally { current.fill(0) }
   }
   @ReactMethod fun encryptEnvelope(content: String, promise: Promise) = task(promise) {
     val current = key()
-    try { encrypt(content, current, sessionHeader ?: throw IllegalStateException()) } finally { current.fill(0) }
+    try { encrypt(content, current, encryptionHeader(content)) } finally { current.fill(0) }
+  }
+  private fun encryptionHeader(content: String): JSONObject = synchronized(this) {
+    val meta = sessionHeader ?: throw IllegalStateException()
+    val parsed = JSONObject(content)
+    val state = parsed.optJSONObject("state") ?: parsed
+    require(state.optString("vaultId") == meta.getString("vaultId") && state.optString("epoch") == meta.getString("epoch"))
+    val protocol = state.getInt("protocol")
+    require(protocol in meta.getInt("protocol")..2)
+    JSONObject(meta.toString()).put("protocol", protocol).also { sessionHeader = it }
   }
   @ReactMethod fun saveLocal(content: String, promise: Promise) = task(promise) {
     val current = key()
     try {
-      val sealed = encrypt(content, current, sessionHeader ?: throw IllegalStateException())
+      val sealed = encrypt(content, current, encryptionHeader(content))
       key().fill(0)
       val db = store.writableDatabase
       val connectionCipher = pendingConnection?.let { encryptedConnection(it) }
@@ -461,5 +485,5 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   override fun onHostResume() {}
   override fun onHostPause() { biometricPrompt?.cancelAuthentication(); clearSession() }
   override fun onHostDestroy() { clearSession() }
-  override fun invalidate() { clearSession(); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
+  override fun invalidate() { clearSession(); connectivity.unregisterNetworkCallback(networkCallback); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
 }

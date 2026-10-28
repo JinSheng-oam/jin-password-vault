@@ -292,10 +292,11 @@ window.services = {
   checkLocalCli,
   callLocalCli,
   mobileSync: {
+    manage: params => mobileSync.manage(params),
     getStatus: mobileSync.getStatus,
     enable: mobileSync.enable,
     disable: mobileSync.disable,
-    sync: mobileSync.sync,
+    sync: options => mobileSync.sync(options),
     listConflicts: mobileSync.listConflicts,
     resolveConflict: mobileSync.resolveConflict,
     pairing: mobileSync.pairing
@@ -329,7 +330,7 @@ window.services = {
     expiresAt: edgeVaultSession.expiresAt
   }),
   lockVaultSession: lockEdgeVaultSession,
-  changeMasterPassword: ({ oldPassword, newPassword }) => {
+  changeMasterPassword: ({ oldPassword, newPassword, syncBackup }) => {
     if (mobileSync.getStatus().enabled) throw new Error('双向同步启用期间不能修改主密码，请先停用同步')
     if (!oldPassword || !newPassword) throw new Error('请输入当前密码和新密码')
     recoverInterruptedOperations()
@@ -338,6 +339,9 @@ window.services = {
     const oldKeyIV = getKeyIv(oldPassword)
     aiVault.recover(oldKeyIV)
     const newKeyIV = getKeyIv(newPassword)
+    const newHash = bcrypt.hashSync(newPassword, 10)
+    const originalSyncState = mobileSync.readRaw()
+    const migratedSyncState = mobileSync.prepareMasterPasswordChange({ oldKey: oldKeyIV, newKey: newKeyIV, newHash, migrateDoc: migrateAccountDoc, backup: syncBackup })
     const originalAccounts = window.utools.db.allDocs('account/')
     let migratedAccounts = null
     try {
@@ -350,7 +354,8 @@ window.services = {
         _id: MASTER_PASSWORD_MIGRATION_ID,
         createdAt: Date.now(),
         originalPassDoc: passDoc,
-        originalAiHistory: aiVault.readRaw()
+        originalAiHistory: aiVault.readRaw(),
+        originalSyncState
       }),
       '创建主密码修改安全快照失败'
     )
@@ -367,8 +372,9 @@ window.services = {
       assertBulkDocsResult(result, migratedAccounts.length, '账号数据重新加密失败')
       aiVault.migrate(oldKeyIV, newKeyIV)
       const latestPassDoc = window.utools.db.get('bcryptpass')
-      latestPassDoc.value = bcrypt.hashSync(newPassword, 10)
+      latestPassDoc.value = newHash
       assertDbResult(vaultDb.put(latestPassDoc), '更新开门密码失败')
+      if (migratedSyncState) mobileSync.restoreRaw(migratedSyncState)
       try {
         if (readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled') === '1') {
           writeSecureSetting(secureSettingKeys.dangerousKeyIV, JSON.stringify(newKeyIV))

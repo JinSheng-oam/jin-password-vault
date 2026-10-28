@@ -135,9 +135,16 @@ async function main () {
       assert.ok(overflow <= 1, 'Markdown must not widen the message area: ' + overflow)
       await page.screenshot({ path: path.join(out, 'markdown-' + viewport.width + 'x' + viewport.height + '.png') })
       if (viewport.width === 800) {
+        const previousTheme = await page.evaluate(() => ({ html: document.documentElement.dataset.themeStyle, body: document.body.dataset.themeStyle }))
+        await page.evaluate(() => { document.documentElement.dataset.themeStyle = 'extension'; document.body.dataset.themeStyle = 'extension' })
         await page.emulateMedia({ colorScheme: 'dark' })
         assert.equal(await markdown.evaluate(el => getComputedStyle(el).getPropertyValue('--md-link').trim()), '#93c5fd')
         await page.screenshot({ path: path.join(out, 'markdown-dark.png') })
+        await page.evaluate(previous => {
+          if (previous.html === undefined) delete document.documentElement.dataset.themeStyle; else document.documentElement.dataset.themeStyle = previous.html
+          if (previous.body === undefined) delete document.body.dataset.themeStyle; else document.body.dataset.themeStyle = previous.body
+        }, previousTheme)
+        assert.equal(await markdown.evaluate(el => getComputedStyle(el).getPropertyValue('--md-link').trim()), '#2563eb', 'classic theme must remain independent from the OS color scheme')
         await page.emulateMedia({ colorScheme: 'light' })
       }
       assert.equal(await page.evaluate(() => window.appliedCount), 0)
@@ -206,7 +213,7 @@ async function main () {
             { _id: 'account/work', groupId: 'group/work', title: '工作邮箱', username: 'test@example.com', remark: '原说明', sort: 0 }
           ]
           window.uiDocs = values
-          window.utools = { isMacOs: () => false, setSubInput: () => {}, db: {
+          window.utools = { isMacOs: () => false, setSubInput: (callback, placeholder) => { window.hostSearch = { callback, placeholder } }, db: {
             allDocs: prefix => JSON.parse(JSON.stringify(values.filter(d => d._id.startsWith(prefix)))),
             get: id => values.find(d => d._id === id), put: doc => ({ ok: true, rev: 'test' })
           } }
@@ -215,7 +222,11 @@ async function main () {
           window.services.getVaultSessionStatus = () => ({ unlocked: true, expiresAt: Date.now() + 600000 })
           window.mountHome()
         })
-        await page.getByRole('textbox', { name: '搜索账号或分组' }).waitFor()
+        await page.waitForFunction(() => window.hostSearch?.placeholder === '搜索账号或分组')
+        await page.evaluate(() => window.hostSearch.callback({ text: '工作' }))
+        await page.waitForFunction(() => window.homeRef.state.searchKey === '工作')
+        await page.evaluate(() => window.hostSearch.callback({ text: '' }))
+        await page.waitForFunction(() => window.homeRef.state.searchKey === '')
         assert.equal(await page.getByRole('button', { name: 'AI 管理', exact: true }).count(), 1)
         await page.waitForFunction(() => window.homeRef.state.selectedGroupId === 'group/work')
         await page.evaluate(() => {

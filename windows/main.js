@@ -19,6 +19,7 @@ const CREDENTIAL_FILE = 'webdav-credentials.dat'
 const AI_SETTINGS_FILE = 'ai-settings.dat'
 
 const ALLOWED_RPC = new Set([
+  'sync.manage',
   'trash.list', 'trash.restore', 'trash.purge', 'trash.importLegacy',
   'accounts.totp', 'accounts.history', 'tools.health',
   'backup.preview', 'session.clearLocal',
@@ -645,6 +646,8 @@ app.whenReady().then(() => {
     }
   }
   createWindow()
+  getWindow().on('focus', () => vault?.wake?.())
+  powerMonitor.on('resume', () => vault?.wake?.())
   app.on('second-instance', showWindow)
   if (process.argv.includes('--hidden')) getWindow().hide()
   powerMonitor.on('lock-screen', () => {

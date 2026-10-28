@@ -116,7 +116,7 @@ export const configureContextMenus = () => {
   const task = menuTail.then(async () => {
     await chrome.contextMenus.removeAll()
     if (!(await getPreferences()).contextMenu) return
-    await createMenu({ id: 'utpm-root', title: '密码助手', contexts: ['editable', 'action'] })
+    await createMenu({ id: 'utpm-root', title: '墨闸', contexts: ['editable', 'action'] })
     for (const [id, title] of [
       ['fill-login', '填充登录账号（再次使用切换账号）'],
       ['generate-password', '生成并填入新密码'],

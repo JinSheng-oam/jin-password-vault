@@ -19,10 +19,12 @@
 - `public/preload/cli-runtime.js` 统一处理 CLI 安装定位、进程启动、超时和错误分类；`cli-ai.js` 按实际帮助信息选择调用参数。这两处同时供 uTools 和 Windows AI 使用。
 - preload 中的运行时 Module 通过工厂接受依赖。`getDb`、`getSync` 和 `getAiVault` 延迟获取已组装的实例，保持初始化顺序，避免循环加载。
 - Windows 的 IPC 来源校验和操作白名单仍在主进程入口；安全存储降级策略、剪贴板延迟清除及锁定回调由对应 Module 维护。
+- Windows `standaloneSession` 只允许存在内存，不得落入 `session.json`；浏览器宿主的会话 Adapter 与 Windows 文件 Adapter 的持久化语义不同。
 - Edge 各后台 Module 共用同一密码库实例和临时状态串行队列。填充来源、当前网页和表单校验随填充流程集中维护。
 - Android 填充认证、密钥、会话代次、过期检查、生命周期清理和最终 Dataset 返回仍归 Activity；展示 Module 不接收解密密钥。
 - 四个 Less 入口只组织 `*-styles/` 中的文件，顺序保持为基础、布局、弹窗、主题覆盖。不要随意重排导入。
 - Windows 与 Edge 独立模式共用 `edge-extension/src/standalone-vault.js`，Android 使用 `mobile/src/vault.ts`；共享协议和 WebDAV 写入保护位于 `public/mobile-sync-*.js`，修改时需覆盖所有调用端。
+- `public/mobile-sync-runtime.js` 统一调度、退避和错误动作；`mobile-sync-maintenance.js` 统一快照、选择性恢复、设备、回收与代次检查点。协议 2 的业务记录、设备和共享回收由 `mobile-sync-core.js` 维护；界面不可自行裁剪删除标记。
 
 ## 验证
 

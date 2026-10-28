@@ -290,10 +290,26 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       }
     })
 
+  const descendantGroupIds = useMemo(() => {
+    if (!groupFilter) return null
+    const ids = new Set([groupFilter])
+    let added = true
+    while (added) {
+      added = false
+      for (const g of snapshot.groups) {
+        if (g.parentId && ids.has(g.parentId) && !ids.has(g.id)) {
+          ids.add(g.id)
+          added = true
+        }
+      }
+    }
+    return ids
+  }, [groupFilter, snapshot.groups])
+
   const filteredAccounts = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
     const matched = snapshot.accounts.filter((account) => {
-      if (groupFilter && account.groupId !== groupFilter) return false
+      if (descendantGroupIds && !descendantGroupIds.has(account.groupId)) return false
       if (!normalized) return true
       return [account.title, account.username, account.link, ...(account.groupPath || [])]
         .join('\n')
@@ -301,7 +317,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         .includes(normalized)
     })
     return sortAccountList(matched, accountSort)
-  }, [snapshot.accounts, query, groupFilter, accountSort])
+  }, [snapshot.accounts, query, descendantGroupIds, accountSort])
 
   const sortedMatchedAccounts = useMemo(
     () =>

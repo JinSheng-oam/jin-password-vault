@@ -18,12 +18,13 @@ export interface VaultDoc {
   [key: string]: unknown;
 }
 export interface Version {clock: Record<string, number>; doc: VaultDoc | null}
-export interface SyncState {protocol: 1; vaultId: string; epoch: string; records: Record<string, Version[]>}
+export interface SyncState {protocol: 1 | 2; minWriter?: number; vaultId: string; epoch: string; records: Record<string, Version[]>}
 export interface Conflict {id: string; entries: Version[]}
 export interface Envelope {app: string; protocol: number; vaultId: string; epoch: string; salt: string; passwordHash: string; iv: string; tag: string; ciphertext: string}
 export const FIELDS: string[];
 export function stable(value: unknown): string;
 export function cleanDoc(doc: VaultDoc): VaultDoc;
+export function isBusinessRecord(id: string): boolean;
 export function validateState(state: SyncState): SyncState;
 export function materialize(state: SyncState): VaultDoc[];
 export function merge(a: SyncState, b: SyncState): SyncState;

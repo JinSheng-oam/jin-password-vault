@@ -21,7 +21,8 @@ jest.mock('react-native', () => {
   const encrypt = (text: string) => {
     if (!state.key) { throw new Error('locked'); }
     const iv = crypto.randomBytes(12); const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const header = core.envelopeHeader(fixture.envelope); cipher.setAAD(Buffer.from(core.stable(header)));
+    const parsed = JSON.parse(text);
+    const header = {...core.envelopeHeader(fixture.envelope), protocol: (parsed.state || parsed).protocol}; cipher.setAAD(Buffer.from(core.stable(header)));
     const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
     return {...header, iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), ciphertext: encrypted.toString('hex')};
   };
@@ -273,3 +274,25 @@ test('editing and backup roundtrips preserve tags, type and unknown fields witho
   expect(bridge.__test.local).toBe(before);
 });
 
+
+test('protocol upgrade and shared recovery survive native persistence and a second sync', async () => {
+  await setup();
+  await vault.sync();
+  let info = await vault.manage({action: 'status'});
+  await vault.manage({action: 'upgrade', revision: info.revision, confirmed: true});
+  await vault.sync();
+  expect(bridge.__test.remote.protocol).toBe(2);
+  const doc = vault.view().docs.find(row => row._id.startsWith('account/'))!;
+  await vault.remove(doc);
+  await vault.sync();
+  info = await vault.manage({action: 'status'});
+  expect(info.recovery).toHaveLength(1);
+  expect(info.snapshots.length).toBeGreaterThan(0);
+  await vault.manage({action: 'recovery.restore', id: info.recovery[0].id, revision: info.revision, confirmed: true});
+  await vault.sync();
+  expect(vault.view().docs.some(row => row._id === doc._id)).toBe(true);
+  await vault.lock();
+  await vault.unlock(fixture.password);
+  expect((await vault.manage({action: 'status'})).protocol).toBe(2);
+  expect(vault.view().docs.some(row => row._id === doc._id)).toBe(true);
+});

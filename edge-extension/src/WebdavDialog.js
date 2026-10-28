@@ -1,6 +1,7 @@
 import { ClientBackupActions } from '../../src/ClientBackupActions'
+import SyncManagement from '../../src/SyncManagement'
 import React, { useEffect, useState } from 'react'
-import { Alert, Button, Checkbox, Input, Modal, Radio } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, Radio, Tag } from 'antd'
 import { SyncOutlined } from '@ant-design/icons'
 import { callVault, sendUiMessage } from './ui-api'
 
@@ -50,9 +51,9 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
   })
   const switchMode = mode => run(async () => { onSnapshot(await sendUiMessage('USE_VAULT_MODE', { mode })); onClose() })
   const showConflicts = () => run(async () => setConflicts(await callVault('sync.conflicts')))
-  const resolve = (conflict, index) => Modal.confirm({
-    title: '保留此版本？', content: '该记录的其他冲突版本将不再作为当前版本。请先核对标题、用户名和修改时间。', okText: '保留此版本', cancelText: '取消',
-    onOk: () => run(async () => { setStatus(await callVault('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index })); setConflicts(await callVault('sync.conflicts')); onSnapshot(await sendUiMessage('GET_STATE')) })
+  const resolve = (conflict, index, copyIndex) => Modal.confirm({
+    title: copyIndex === undefined ? '保留此版本？' : '另存并保留两版？', content: copyIndex === undefined ? '该记录的其他冲突版本将不再作为当前版本。请先核对标题、用户名和修改时间。' : '所选版本另存为新账号，另一版保留原 ID。', okText: '保留此版本', cancelText: '取消',
+    onOk: () => run(async () => { setStatus(await callVault('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index, copyIndex })); setConflicts(await callVault('sync.conflicts')); onSnapshot(await sendUiMessage('GET_STATE')) })
   })
   const connectionFields = <>
     <label className='modal-field-label' htmlFor='dav-url'>WebDAV 目录</label>
@@ -87,6 +88,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         </dl>
         {status.error && <Alert type='error' showIcon message={status.error} />}
         {status.warning && <Alert type='warning' showIcon message={status.warning} />}
+        <SyncManagement manage={params => callVault('sync.manage', params)} status={status} onChanged={async () => onSnapshot(await sendUiMessage('GET_STATE'))} />
         <div className='webdav-actions'>
           <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); setNotice(result.conflicts ? '同步完成，请处理冲突' : '同步完成') })}>立即同步</Button>
           <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
@@ -95,7 +97,40 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         </div>
         <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
         {editing && <section>{connectionFields}<Button type='primary' loading={busy} disabled={!url.trim()} onClick={configure}>验证并保存连接</Button></section>}
-        {conflicts.map(conflict => <section className='webdav-conflict' key={conflict.id}><strong>{conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}</strong>{conflict.versions.map((version, index) => <div key={index}><span>{version.deleted ? '删除此记录' : version.title || version.name || '未命名账号'}</span><span>{version.username || ''}</span><span>{version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : '无修改时间'}</span><Button disabled={busy} onClick={() => resolve(conflict, index)}>保留版本 {index + 1}</Button></div>)}</section>)}
+        {conflicts.map(conflict => (
+          <section className='webdav-conflict' key={conflict.id}>
+            <div className='webdav-conflict-head'>
+              <Tag color={conflict.id.startsWith('group/') ? 'purple' : 'blue'}>
+                {conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}
+              </Tag>
+              <span className='webdav-conflict-diff'>
+                差异：{(conflict.fields || []).join('、') || '其他字段'}（密码与 TOTP 保持隐藏）
+              </span>
+            </div>
+            <div className='webdav-conflict-versions'>
+              {conflict.versions.map((version, index) => (
+                <div className='webdav-conflict-version' key={index}>
+                  <div className='webdav-conflict-info'>
+                    <div className='webdav-conflict-title'>
+                      <Tag>{`版本 ${index + 1}`}</Tag>
+                      <span>{version.deleted ? '删除此记录' : version.title || version.name || '未命名账号'}</span>
+                    </div>
+                    <small className='webdav-conflict-meta'>
+                      {version.username ? `${version.username} · ` : ''}
+                      {version.updateAt ? new Date(version.updateAt).toLocaleString('zh-CN') : '无修改时间'}
+                    </small>
+                  </div>
+                  <div className='webdav-conflict-actions'>
+                    <Button disabled={busy} onClick={() => resolve(conflict, index)}>保留版本 {index + 1}</Button>
+                    {conflict.id.startsWith('account/') && conflict.versions.length === 2 && conflict.versions.every(item => !item.deleted) && (
+                      <Button disabled={busy} onClick={() => resolve(conflict, 1 - index, index)}>另存此版本，保留另一版</Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
       </>}
       {independent && <Button block disabled={busy} onClick={() => switchMode('utools')}>切换到 uTools 配套模式</Button>}
     </div>
