@@ -47,8 +47,17 @@ export const savePendingLogin = async (payload) => {
       account.password = ''
     }
   } else {
+    let targetGroupId = payload.groupId === '__NEW__' ? '' : payload.groupId
+    const trimmedNewGroup = typeof payload.newGroupName === 'string' ? payload.newGroupName.trim() : ''
+    if (trimmedNewGroup) {
+      const created = await callBridge('groups.create', { name: trimmedNewGroup, parentId: '' })
+      targetGroupId = created.id
+    }
+    if (!targetGroupId) {
+      throw new Error('请选择有效的保存分组或输入新分组名称')
+    }
     result = await callBridge('accounts.create', {
-      groupId: payload.groupId,
+      groupId: targetGroupId,
       title: payload.title || pending.title || new URL(pending.url).hostname,
       username: pending.username,
       password: pending.password,
@@ -133,14 +142,20 @@ export const handleCapturePrompt = (message, sender) =>
       return dismissPendingLogin({ tabId: tab.id, captureId: pending.captureId })
     const prompt = await getCapturePrompt(sender)
     if (!prompt || prompt.connection !== 'unlocked') throw new Error('请先在扩展中解锁密码库，再确认保存')
-    if (prompt.mode === 'create' && !prompt.groups.some((group) => group.id === payload.groupId))
-      throw new Error('请选择有效的保存分组')
+    const trimmedNewGroup = typeof payload.newGroupName === 'string' ? payload.newGroupName.trim() : ''
+    const hasValidGroup =
+      payload.groupId &&
+      payload.groupId !== '__NEW__' &&
+      prompt.groups.some((group) => group.id === payload.groupId)
+    if (prompt.mode === 'create' && !hasValidGroup && !trimmedNewGroup)
+      throw new Error('请选择有效的保存分组或输入新分组名称')
     await savePendingLogin({
       tabId: tab.id,
       captureId: pending.captureId,
       mode: prompt.mode,
       accountId: prompt.existingAccountId,
-      groupId: payload.groupId
+      groupId: hasValidGroup ? payload.groupId : '',
+      newGroupName: trimmedNewGroup
     })
     // Never return an account response (which may contain a password) to a page.
     return { saved: true, mode: prompt.mode }

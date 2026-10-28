@@ -553,7 +553,12 @@ export default class AccountForm extends React.Component {
     return (
       <div className='account-form'>
         {autofillError && <div className='account-form-error'>{autofillError}</div>}
-        <div>{typeLabel(this.props.data)} · {entryTags({ ...this.props.data, remark: this.state.remarkValue }).map(tag => '#' + tag).join(' ')}</div>
+        <div className='account-form-meta-bar'>
+          <span className='account-form-meta-type'>{typeLabel(this.props.data)}</span>
+          {entryTags({ ...this.props.data, remark: this.state.remarkValue }).map(tag => (
+            <span key={tag} className='account-form-meta-tag'>#{tag}</span>
+          ))}
+        </div>
         {dataError && <div className='account-form-error'>{dataError}</div>}
         {this.renderField('标题', (
           <Input

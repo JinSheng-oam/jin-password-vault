@@ -183,6 +183,11 @@ test('save prompt isolates controls, treats site text as text, and rejects synth
     prompt.show({ ...pending, groups: [] })
     assert.equal(shadow.querySelector('button.primary').disabled, true)
     assert.match(shadow.querySelector('.status').textContent, /新建分组/)
+    const emptyGroupInput = shadow.querySelector('#utpm-new-group-name')
+    assert.ok(emptyGroupInput, '无已有分组时应直接提供新分组输入框')
+    emptyGroupInput.value = '新创建的分组'
+    emptyGroupInput.dispatchEvent(new document.defaultView.Event('input'))
+    assert.equal(shadow.querySelector('button.primary').disabled, false, '录入新分组名称后应允许保存')
     prompt.hide()
     assert.equal(document.querySelector('[data-utpm-save-prompt]'), null)
   })

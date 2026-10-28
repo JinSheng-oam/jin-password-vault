@@ -87,6 +87,14 @@
     border: 0;
     font-size: 15px;
     &:hover { color: @vermilion !important; background: rgba(0,0,0,0.05) !important; }
+
+    .star-active {
+      color: @vermilion;
+      transition: transform 0.15s ease;
+    }
+    &:hover .star-active {
+      transform: scale(1.15);
+    }
   }
 }
 

@@ -44,7 +44,31 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
         if (record.osEncrypted) {
           if (!secureAvailable())
             throw new Error('Windows 安全存储暂不可用，密码库文件未被修改。请稍后重启应用或检查当前 Windows 用户会话。')
-          return { standaloneVault: JSON.parse(safeStorage.decryptString(Buffer.from(record.data, 'base64'))) }
+          try {
+            return { standaloneVault: JSON.parse(safeStorage.decryptString(Buffer.from(record.data, 'base64'))) }
+          } catch (decryptErr) {
+            const bakCandidates = [
+              dataPath(VAULT_FILE + '.bak-dpapi'),
+              dataPath(VAULT_FILE + '.bak')
+            ]
+            for (const bak of bakCandidates) {
+              if (fs.existsSync(bak)) {
+                try {
+                  const bakRecord = JSON.parse(fs.readFileSync(bak, 'utf8'))
+                  if (bakRecord && Object.prototype.hasOwnProperty.call(bakRecord, 'data')) {
+                    const recovered = bakRecord.osEncrypted
+                      ? JSON.parse(safeStorage.decryptString(Buffer.from(bakRecord.data, 'base64')))
+                      : bakRecord.data
+                    if (recovered && recovered.vaultId) {
+                      console.warn('[密码管理] 密码库当前文件解密失败，已从可用备份中成功恢复：', bak)
+                      return { standaloneVault: recovered }
+                    }
+                  }
+                } catch (_) {}
+              }
+            }
+            throw decryptErr
+          }
         }
         return { standaloneVault: record.data }
       } catch (failure) {

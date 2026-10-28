@@ -23,7 +23,7 @@
 | 脱敏 CLI 诊断 | 程序位置、数字版本、能力、模型来源与数量；不输出凭据、提示词、整个环境和原始 stderr。agy/Codex/API 缓存隔离，agy 取消写死模型；旧 agy 可手填，迟到回复不污染配置 | [诊断](public/preload/cli-diagnostics.js)、[缓存策略](src/aiModelCache.js)、[设置](src/settings/AiSettings.js) |
 | 标签字段与迁移 | 独立 tags/tagsVersion，读取兼容旧 #标签；手动编辑、AI 改备注、导入覆盖均先保留旧标签。Windows 管理，另外三端最小展示/保留 | [协议](public/entry-tags.js)、[Windows](windows/vault/tags.js)、[类型](public/mobile-sync-core.d.ts) |
 | 限制未完成类型新建 | Android 新建只开放登录；旧卡片/便签可读、可编辑，不自动转换。控制器阻止绕过界面创建；专用字段模型/编辑器扩展仍属后续工作 | [编辑器](mobile/src/screens/AccountEditor.tsx)、[保存边界](mobile/src/vault.ts) |
-| 退役免密常用入口 | 隐藏新开通入口；已启用用户仅提供验证主密码后的退役，存储失败回滚，验证失败不移除凭据，不改账号 | [设置](src/settings/SecuritySettings.js)、[服务](public/preload.js) |
+| 免密快速进入模式保留 | 仍然保留免密快速进入模式（危险模式），允许在安全设置中验证主密码后配置开启或关闭；密钥受安全存储保护，修改主密码自动同步更新，并保留退役回滚能力 | [设置](src/settings/SecuritySettings.js)、[服务](public/preload.js) |
 | 自动提交收缩 | 普通填充保留；模拟回车仅在高级设置按本次会话显式开启，默认关闭；非登录记录由界面/服务拒绝填充，不扩散到其他端 | [界面](src/AccountForm.js)、[服务](public/preload.js) |
 | 明文 TXT 降级 | 移至分组高级菜单，保留主密码验证，明确包含明文密码并推荐日常使用加密备份 | [菜单](src/Tree.js)、[导出](src/ExportDialog.js) |
 | 合并重复规则 | 共享类型、标签、健康、模型缓存及 CLI 启动/参数处理；业务写入仍归所属端事务或串行队列 | [Module 导航](MODULE_LAYOUT.md) |

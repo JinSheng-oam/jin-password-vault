@@ -2,7 +2,7 @@
 .match-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .match-item {
@@ -11,14 +11,14 @@
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--vault-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--vault-surface);
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 
   &:hover {
     border-color: var(--vault-border-strong);
     background: var(--vault-row-hover, #ffffff);
-    box-shadow: 0 2px 6px rgba(35, 32, 26, 0.05);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   }
 }
 
@@ -40,6 +40,7 @@
     color: var(--vault-text);
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -48,6 +49,7 @@
     overflow: hidden;
     color: var(--vault-muted);
     font-size: 12px;
+    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -55,6 +57,7 @@
   .match-item-meta {
     color: var(--vault-muted);
     font-size: 11px;
+    line-height: 1.3;
   }
 }
 
@@ -63,19 +66,26 @@
   margin-right: 5px;
   color: #cf842a;
   font-size: 11px;
+  vertical-align: baseline;
 }
 
 .match-item-actions {
   display: flex;
   gap: 6px;
+  margin-top: 2px;
 
   .ant-btn {
     flex: 1;
-    height: 30px;
-    min-height: 30px;
+    height: 28px;
+    min-height: 28px;
     padding-inline: 6px;
-    border-radius: 4px;
+    border-radius: 6px;
     font-size: 12px;
+    font-weight: 500;
+  }
+
+  .ant-btn-primary {
+    font-weight: 600;
   }
 }
 
@@ -94,20 +104,24 @@
   .site-quick-access {
     padding: 10px 12px;
     border: 1px solid var(--vault-border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--vault-surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    transition: all 0.16s ease;
   }
 
   .site-quick-heading {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     strong {
       flex-shrink: 0;
       color: var(--vault-primary);
-      font-size: 12px;
+      font-size: 11.5px;
+      font-weight: 700;
       white-space: nowrap;
+      letter-spacing: 0.02em;
     }
     span {
       min-width: 0;
@@ -123,6 +137,7 @@
       margin-left: auto;
       color: var(--vault-muted);
       font-size: 11px;
+      font-weight: 500;
       white-space: nowrap;
     }
   }
@@ -142,7 +157,9 @@
 
   .ant-input-affix-wrapper {
     flex: 1;
-    height: 34px;
+    height: 36px;
+    min-height: 36px;
+    border-radius: 8px;
   }
 
   .vault-toolbar-actions {
@@ -151,8 +168,10 @@
     gap: 6px;
 
     .ant-btn {
-      height: 34px;
-      min-height: 34px;
+      height: 36px;
+      min-height: 36px;
+      border-radius: 8px;
+      font-weight: 500;
     }
   }
 }
@@ -163,7 +182,7 @@
   align-items: center;
   gap: 6px;
   border-bottom: 1px solid var(--vault-border);
-  padding-bottom: 2px;
+  padding-bottom: 4px;
 }
 
 .group-tabs {
@@ -173,47 +192,49 @@
   overflow-x: auto;
   gap: 6px;
   padding: 2px 0;
+  scrollbar-width: none;
 
   &::-webkit-scrollbar {
-    height: 3px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: var(--vault-border-strong);
-    border-radius: 2px;
+    display: none;
+    height: 0;
   }
 
   button {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 11px;
     border: 1px solid transparent;
     border-radius: 15px;
     background: transparent;
     color: var(--vault-text);
     font-size: 12px;
+    font-weight: 500;
     white-space: nowrap;
-    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 
     span {
-      padding: 0 5px;
+      padding: 1px 6px;
       border-radius: 9px;
       background: rgba(0, 0, 0, 0.05);
       color: var(--vault-muted);
       font-size: 10px;
+      font-weight: 600;
+      line-height: 1.2;
     }
 
     &:hover {
       color: var(--vault-primary);
-      background: rgba(255, 255, 255, 0.5);
+      background: var(--vault-surface-soft);
     }
 
     &.is-active {
       color: #fff;
       background: var(--vault-primary);
       font-weight: 600;
+      box-shadow: 0 1px 3px var(--vault-ring-glow);
 
       span {
         background: rgba(255, 255, 255, 0.25);
@@ -230,24 +251,26 @@
   min-height: 30px;
   padding: 0;
   border: 0;
+  border-radius: 6px;
   color: var(--vault-muted);
+  transition: all 0.15s ease;
 
   &:hover {
     color: var(--vault-primary) !important;
-    background: rgba(0, 0, 0, 0.04) !important;
+    background: rgba(0, 0, 0, 0.05) !important;
   }
 }
 
 // 工作区多栏布局
 .vault-workspace {
   display: grid;
-  grid-template-columns: minmax(260px, 0.85fr) minmax(320px, 1.15fr);
+  grid-template-columns: minmax(270px, 0.9fr) minmax(320px, 1.1fr);
   min-height: calc(100vh - 190px);
   border: 1px solid var(--vault-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--vault-surface);
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(35, 32, 26, 0.05);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .account-list-panel {
@@ -262,9 +285,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 40px;
-  height: 40px;
-  padding: 0 12px;
+  min-height: 42px;
+  height: 42px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--vault-border);
   background: var(--vault-surface-soft);
   color: var(--vault-text);
@@ -277,6 +300,7 @@
   span {
     color: var(--vault-muted);
     font-size: 11px;
+    font-weight: 500;
   }
 }
 
@@ -288,11 +312,12 @@
   }
 
   .account-sort-select {
-    max-width: 130px;
+    max-width: 135px;
     .ant-select-selector {
-      height: 26px !important;
+      height: 28px !important;
       padding: 0 8px !important;
       font-size: 11.5px !important;
+      border-radius: 6px !important;
     }
   }
 }
@@ -307,14 +332,15 @@
 .account-row {
   display: flex;
   width: 100%;
-  padding: 9px 12px;
+  padding: 10px 14px;
   border: 0;
   border-bottom: 1px solid var(--vault-border);
+  border-left: 3px solid transparent;
   background: transparent;
   color: var(--vault-text);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: all 0.15s ease;
 
   &:hover {
     background: var(--vault-row-hover, rgba(255, 255, 255, 0.6));
@@ -322,6 +348,7 @@
 
   &.is-active {
     background: var(--vault-row-selected, #fdfaf4);
+    border-left-color: var(--vault-primary) !important;
     box-shadow: inset 0 0 0 1px var(--vault-ring-glow);
   }
 }
@@ -352,6 +379,7 @@
     color: var(--vault-text);
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -362,6 +390,7 @@
   overflow: hidden;
   color: var(--vault-muted);
   font-size: 11.5px;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -372,10 +401,10 @@
 
 .account-group-tag {
   flex: none;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
   background: var(--vault-surface-soft);
-  color: var(--vault-text);
+  color: var(--vault-muted);
   font-size: 10.5px;
   font-weight: 500;
   white-space: nowrap;

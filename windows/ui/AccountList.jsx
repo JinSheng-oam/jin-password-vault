@@ -232,7 +232,7 @@ export function AccountList({ model, actions }) {
                         { key: 'copy-user', icon: <CopyOutlined />, label: '复制用户名', disabled: !account.username },
                         {
                           key: 'favorite',
-                          icon: account.favorite ? <StarFilled style={{ color: '#aa543e' }} /> : <StarOutlined />,
+                          icon: account.favorite ? <StarFilled className="star-active" /> : <StarOutlined />,
                           label: account.favorite ? '取消常用' : '设为常用'
                         },
                         { key: 'edit', icon: <EditOutlined />, label: '编辑账号' },

@@ -1,30 +1,30 @@
 // -------------------------------------------------------------
-// 主题风格定制：uTools 经典原生风格（极简灰白 · 现代无衬线）
+// 主题风格定制：极简纯粹无彩色风格（极简灰白 · 石墨碳黑）
 // -------------------------------------------------------------
 [data-theme-style="classic"],
 .theme-classic {
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
-  --vault-bg: #f6f7f9;
+  --vault-bg: #f4f4f6;
   --vault-surface: #ffffff;
-  --vault-surface-soft: #eef1f5;
-  --vault-primary: #1677ff;
-  --vault-primary-hover: #0958d9;
-  --vault-accent: #52c41a;
-  --vault-danger: #ff4d4f;
-  --vault-text: #262626;
-  --vault-muted: #595959;
-  --vault-border: #e8e8e8;
-  --vault-border-strong: #d9d9d9;
-  --vault-ring: #1677ff;
-  --vault-ring-glow: rgba(22, 119, 255, 0.16);
-  --vault-disabled-bg: #f0f0f0;
-  --vault-disabled-border: #d9d9d9;
-  --vault-disabled-text: #737373;
-  --vault-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  --vault-row-hover: #fafafa;
-  --vault-row-selected: #e6f7ff;
-  --vault-tab-selected: #1677ff;
+  --vault-surface-soft: #f4f4f5;
+  --vault-primary: #18181b;
+  --vault-primary-hover: #3f3f46;
+  --vault-accent: #27272a;
+  --vault-danger: #ef4444;
+  --vault-text: #18181b;
+  --vault-muted: #71717a;
+  --vault-border: #e4e4e7;
+  --vault-border-strong: #d4d4d8;
+  --vault-ring: #18181b;
+  --vault-ring-glow: rgba(24, 24, 27, 0.16);
+  --vault-disabled-bg: #f4f4f5;
+  --vault-disabled-border: #e4e4e7;
+  --vault-disabled-text: #a1a1aa;
+  --vault-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --vault-row-hover: #f4f4f5;
+  --vault-row-selected: #ebeef2;
+  --vault-tab-selected: #18181b;
 
   &, body {
     background: var(--vault-bg) !important;
@@ -75,13 +75,15 @@
   }
 
   .brand-seal {
-    background: var(--vault-primary) !important;
+    background: #27272a !important;
+    color: #ffffff !important;
     border-radius: 6px !important;
+    box-shadow: 0 1px 3px rgba(24, 24, 27, 0.18) !important;
   }
 
   .brand-name {
-    color: var(--vault-primary) !important;
-    font-weight: 600;
+    color: var(--vault-text) !important;
+    font-weight: 700;
   }
 
   .account-row {
@@ -91,24 +93,38 @@
     margin-bottom: 6px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     &:hover {
-      border-color: var(--vault-primary) !important;
+      border-color: #a1a1aa !important;
       background: var(--vault-row-hover) !important;
     }
     &.is-active {
       border-color: var(--vault-primary) !important;
       background: var(--vault-row-selected) !important;
+      border-left: 3px solid var(--vault-primary) !important;
     }
 
     .account-row-title strong { color: var(--vault-text); }
     .account-row-user { color: var(--vault-muted); }
   }
 
-  .account-row-link { color: #096dd9 !important; }
+  .account-row-link { color: #27272a !important; }
 
   .account-group-tag {
     border-radius: 4px !important;
     background: var(--vault-surface-soft) !important;
-    color: #434343 !important;
+    color: #52525b !important;
+  }
+
+  .account-type-badge {
+    border-radius: 4px !important;
+    background: var(--vault-surface-soft) !important;
+    color: var(--vault-text) !important;
+    border-color: var(--vault-border) !important;
+  }
+
+  .account-detail-field {
+    border-radius: 6px !important;
+    background: var(--vault-surface) !important;
+    border-color: var(--vault-border) !important;
   }
 
   .ant-modal {
@@ -147,12 +163,14 @@
   }
 
   .ant-btn-primary:not(:disabled) {
-    background: #1677ff !important;
-    border-color: #1677ff !important;
+    background: #18181b !important;
+    border-color: #18181b !important;
+    color: #ffffff !important;
     box-shadow: 0 2px 0 rgba(0, 0, 0, 0.045);
     &:hover {
-      background: #0958d9 !important;
-      border-color: #0958d9 !important;
+      background: #3f3f46 !important;
+      border-color: #3f3f46 !important;
+      color: #ffffff !important;
     }
   }
 

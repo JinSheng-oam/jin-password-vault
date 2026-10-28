@@ -12,8 +12,8 @@ import ExportDialog from './ExportDialog'
 import AIImportDialog from './AIImportDialog'
 import Reset from './Reset'
 import HealthCheckDialog from './HealthCheckDialog'
-import { Input } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+
+
 import { readThemeStyle } from './themeStyle'
 
 const getSavedWebdavSyncStatus = () => {
@@ -572,7 +572,9 @@ class Home extends React.Component {
   handleSearchShortcut = (event) => {
     if (this.state.settingOpen || !(event.ctrlKey || event.metaKey) || event.code !== 'KeyF') return
     event.preventDefault()
-    if (this.searchInputRef) this.searchInputRef.focus()
+    if (window.utools && typeof window.utools.subInputFocus === 'function') {
+      window.utools.subInputFocus()
+    }
   }
 
   handleSearchChange = (event) => {
@@ -889,21 +891,6 @@ class Home extends React.Component {
     }
     return (
       <div className={'home theme-' + themeStyle} data-theme-style={themeStyle}>
-        <header className='home-toolbar'>
-          <span className='home-toolbar-title'>{searchKey.trim() ? '搜索结果' : '密码库'}</span>
-          <div className='home-toolbar-search'>
-            <Input
-              ref={input => { this.searchInputRef = input }}
-              value={searchKey}
-              onChange={this.handleSearchChange}
-              onKeyDown={this.handleSearchKeyDown}
-              prefix={<SearchOutlined />}
-              allowClear
-              aria-label='搜索账号或分组'
-              placeholder='搜索账号或分组（Ctrl+F）'
-            />
-          </div>
-        </header>
         {
           searchKey.trim()
             ? (
@@ -928,6 +915,7 @@ class Home extends React.Component {
                         <Tree
                           key={this.state.vaultRevision}
                           restoreGroupId={selectedGroupId}
+                          webdavSyncStatus={this.state.webdavSyncStatus}
                           onUpdate={this.handleGroupUpdate}
                           onDelete={this.handleGroupDelete}
                           onCreate={this.handleGroupCreate}

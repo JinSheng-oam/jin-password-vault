@@ -7,9 +7,9 @@ import { THEME_STYLES, readThemeStyle } from './themeStyle'
 const THEME_STYLE_EVENT = 'vault-theme-style-change'
 
 const getFontFamily = (themeStyle) => {
-  if (themeStyle === 'windows') return '"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif'
+  if (themeStyle === 'windows') return '"Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif'
   if (themeStyle === 'extension') return '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
-  return 'system-ui, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
+  return 'system-ui, "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif'
 }
 
 const getThemeTokens = (themeStyle, dark) => {
@@ -39,16 +39,25 @@ const getThemeTokens = (themeStyle, dark) => {
         }
       : {
           colorPrimary: '#2563eb',
-          colorBgBase: '#f4f7fb',
+          colorBgBase: '#edf3f9',
           colorBgContainer: '#ffffff',
           colorBgElevated: '#ffffff',
-          colorBorder: '#e3e8ef',
-          colorBorderSecondary: '#e3e8ef',
-          colorText: '#172033',
+          colorBorder: '#cbd5e1',
+          colorBorderSecondary: '#e2e8f0',
+          colorText: '#0f172a',
           colorTextSecondary: '#475569'
         }
   }
-  return { colorPrimary: '#1677ff' }
+  return {
+    colorPrimary: '#18181b',
+    colorBgBase: '#f4f4f6',
+    colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
+    colorBorder: '#e4e4e7',
+    colorBorderSecondary: '#e4e4e7',
+    colorText: '#18181b',
+    colorTextSecondary: '#71717a'
+  }
 }
 
 export default class App extends React.Component {
@@ -85,12 +94,16 @@ export default class App extends React.Component {
   handleThemeStyleChange = (event) => {
     const requested = event && event.detail && event.detail.themeStyle
     const themeStyle = THEME_STYLES.includes(requested) ? requested : readThemeStyle()
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.themeStyle = themeStyle
+      document.body.dataset.themeStyle = themeStyle
+    }
     this.setState({ themeStyle })
   }
 
   render () {
     const { code, systemTheme, themeStyle } = this.state
-    const theme = themeStyle !== 'windows' && systemTheme === 'dark' ? 'dark' : 'light'
+    const theme = themeStyle === 'extension' && systemTheme === 'dark' ? 'dark' : 'light'
     const providerTheme = {
       token: {
         fontFamily: getFontFamily(themeStyle),

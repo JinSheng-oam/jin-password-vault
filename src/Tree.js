@@ -686,7 +686,18 @@ export default class Tree extends React.Component {
     return (
       <div className='tree-normal'>
         <div className='tree-header'>
-          <span>分组</span>
+          <div className='tree-header-left'>
+            <span>分组</span>
+            {this.props.webdavSyncStatus && this.props.webdavSyncStatus.text && (
+              <span
+                className={'tree-sync-badge status-' + this.props.webdavSyncStatus.status}
+                title={'WebDAV ' + this.props.webdavSyncStatus.text}
+              >
+                <span className='tree-sync-dot' />
+                <span>{this.props.webdavSyncStatus.status === 'success' ? '已同步' : (this.props.webdavSyncStatus.status === 'error' ? '同步失败' : '')}</span>
+              </span>
+            )}
+          </div>
           <span className='tree-header-right'>
             <Dropdown trigger={['click']} placement='bottomRight' menu={this.buildSortMenu()}>
               <Button

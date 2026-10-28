@@ -10,9 +10,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  height: 40px;
-  padding: 0 12px;
+  min-height: 42px;
+  height: 42px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--vault-border);
   background: var(--vault-surface-soft);
 
@@ -28,13 +28,16 @@
     min-width: 28px;
     height: 28px;
     padding: 0;
+    border-radius: 6px;
   }
 
   .detail-edit {
-    height: 26px;
-    min-height: 26px;
+    height: 28px;
+    min-height: 28px;
     padding: 0 10px;
     font-size: 12px;
+    font-weight: 500;
+    border-radius: 6px;
   }
 
   .account-editor-favorite {
@@ -43,11 +46,17 @@
     height: 28px;
     padding: 0;
     border: 0;
+    border-radius: 6px;
     color: var(--vault-muted);
+    transition: all 0.15s ease;
 
     &:hover,
     &.is-active {
       color: #cf842a;
+    }
+
+    &:active {
+      transform: scale(0.92);
     }
   }
 }
@@ -55,23 +64,31 @@
 .editor-placeholder {
   display: flex;
   flex: 1;
-  min-height: 240px;
+  min-height: 260px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 8px;
-  padding: 24px;
+  gap: 10px;
+  padding: 32px 24px;
   color: var(--vault-muted);
   text-align: center;
 
   .anticon {
-    font-size: 28px;
+    font-size: 32px;
     color: var(--vault-primary);
+    opacity: 0.85;
   }
 
   strong {
     color: var(--vault-text);
-    font-size: 14px;
+    font-size: 14.5px;
+    font-weight: 650;
+  }
+
+  span {
+    font-size: 12.5px;
+    max-width: 240px;
+    line-height: 1.45;
   }
 }
 
@@ -103,13 +120,56 @@
     color: var(--vault-text);
     font-size: 18px;
     font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
 
   .account-detail-group {
-    margin-top: 2px;
+    margin-top: 3px;
     color: var(--vault-muted);
     font-size: 11.5px;
+    font-weight: 500;
+  }
+}
+
+.account-detail-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.account-type-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--vault-surface-soft);
+  color: var(--vault-primary);
+  border: 1px solid var(--vault-border);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.account-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: var(--vault-surface-soft);
+  border: 1px solid var(--vault-border);
+  color: var(--vault-muted);
+  font-size: 11px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+
+  &:hover {
+    color: var(--vault-text);
+    border-color: var(--vault-border-strong);
   }
 }
 
@@ -117,15 +177,18 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border: 1px solid var(--vault-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--vault-surface);
+  transition: border-color 0.16s ease;
 
   label {
     color: var(--vault-muted);
     font-size: 11px;
     font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.2;
   }
 
   & > div {
@@ -144,21 +207,28 @@
     overflow-wrap: anywhere;
     color: var(--vault-text);
     font-size: 13px;
+    line-height: 1.4;
   }
 
   .account-detail-password.masked-password {
-    letter-spacing: 0.12em;
-    font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+    letter-spacing: 0.14em;
+    font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+    font-size: 14px;
   }
 
   .account-detail-password.plain-password {
     color: var(--vault-primary);
-    font-family: ui-monospace, "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+    font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
     font-weight: 600;
+    font-size: 13.5px;
   }
 
   .account-detail-url {
     color: var(--vault-link, #245e8f);
+    text-decoration: none;
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   .field-tools {
@@ -174,23 +244,82 @@
     min-height: 26px;
     padding: 0;
     border: 0;
+    border-radius: 5px;
     color: var(--vault-muted);
+    transition: all 0.15s ease;
 
     &:hover {
       color: var(--vault-primary) !important;
-      background: rgba(0, 0, 0, 0.04) !important;
+      background: rgba(0, 0, 0, 0.05) !important;
     }
+
+    &:active {
+      transform: scale(0.92);
+    }
+  }
+}
+
+// TOTP 动态码专属卡片
+.account-detail-totp {
+  .totp-display-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .totp-code-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .totp-code {
+    font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--vault-primary);
+  }
+
+  .totp-countdown {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--vault-surface-soft);
+    border: 1px solid var(--vault-border);
+    color: var(--vault-muted);
+    font-size: 11px;
+    font-family: ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .totp-copy-btn {
+    height: 26px;
+    min-height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .totp-empty {
+    color: var(--vault-muted);
+    font-size: 12px;
   }
 }
 
 .account-detail-remark {
   .remark-box {
-    margin-top: 2px;
+    margin-top: 3px;
     p {
       margin: 0;
       color: var(--vault-text);
       font-size: 12.5px;
-      line-height: 1.5;
+      line-height: 1.55;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
@@ -207,7 +336,7 @@
 
   strong {
     color: var(--vault-text);
-    font-weight: 500;
+    font-weight: 600;
   }
 }
 
@@ -219,6 +348,7 @@
 
   .ant-btn-primary {
     margin-right: auto;
+    font-weight: 600;
   }
 }
 
@@ -236,6 +366,42 @@
     font-size: 12px;
     font-weight: 600;
   }
+
+  .editor-group-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 6px;
+
+    label {
+      margin-top: 0 !important;
+    }
+
+    .ant-btn-link {
+      padding: 0;
+      height: auto;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--vault-primary);
+    }
+  }
+
+  .editor-inline-new-group {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+
+    .ant-input {
+      flex: 1;
+      height: 28px;
+    }
+
+    .ant-btn {
+      height: 28px;
+      font-size: 12px;
+      padding: 0 8px;
+    }
+  }
 }
 
 .editor-actions {
@@ -245,7 +411,18 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
-  padding-top: 10px;
+  padding: 10px 0 0;
   background: var(--vault-surface);
+  border-top: 1px solid var(--vault-border);
+
+  .ant-btn {
+    height: 34px;
+    min-height: 34px;
+    font-weight: 500;
+  }
+
+  .ant-btn-primary {
+    font-weight: 600;
+  }
 }
 

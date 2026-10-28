@@ -48,9 +48,9 @@ export function AccountInspector({ model, actions }) {
                 <div className="inspector-top-actions">
                   <Button
                     type="text"
-                    className="favorite-button"
+                    className={'favorite-button' + (selectedAccount.favorite ? ' is-favorite' : '')}
                     aria-label={selectedAccount.favorite ? '取消常用' : '设为常用'}
-                    icon={selectedAccount.favorite ? <StarFilled style={{ color: '#aa543e' }} /> : <StarOutlined />}
+                    icon={selectedAccount.favorite ? <StarFilled className="star-active" /> : <StarOutlined />}
                     title={selectedAccount.favorite ? '取消常用' : '设为常用'}
                     onClick={() => toggleFavorite(selectedAccount)}
                   />

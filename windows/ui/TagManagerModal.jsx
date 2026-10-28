@@ -86,7 +86,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
         <div style={{ marginBottom: 14 }}>
           <Input
             aria-label="搜索标签名称"
-            prefix={<SearchOutlined style={{ color: '#8c8273' }} />}
+            prefix={<SearchOutlined className="search-prefix-icon" />}
             placeholder="搜索标签名称..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}

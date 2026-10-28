@@ -1,9 +1,11 @@
 import React from 'react'
 import { useState } from 'react'
-import { Alert, Button, Input, Modal, Select } from 'antd'
+import { Alert, Button, Input, Modal, Select, Tooltip, message } from 'antd'
+import { KeyOutlined } from '@ant-design/icons'
 import { extractTags, getPureRemark } from '../vault/tags'
 import { desk } from './desktop'
 import { isLoginEntry } from '../../public/entry-policy'
+import { generatePassword } from '../../edge-extension/src/ui-api'
 
 export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSaved }) {
   const [draft, setDraft] = useState(value)
@@ -12,6 +14,15 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (key, next) => setDraft((current) => ({ ...current, [key]: next }))
+  const handleGenerate = () => {
+    try {
+      const generated = generatePassword(20)
+      set('password', generated)
+      message.success('已生成 20 位高强度随机密码')
+    } catch (f) {
+      setError(f.message || '生成密码失败')
+    }
+  }
   const save = async () => {
     setBusy(true)
     setError('')
@@ -71,13 +82,37 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
           placeholder="邮箱、手机号或用户名"
         />
         <label>密码</label>
-        <Input.Password
-          autoComplete="new-password"
-          value={draft.password}
-          onChange={(event) => set('password', event.target.value)}
-          placeholder="请输入密码"
-        />
-        {isLoginEntry(draft) && <><label>TOTP 密钥</label><Input.Password autoComplete="new-password" placeholder="留空保留；输入新密钥或 otpauth URI" value={draft.totp || ''} onChange={event => set('totp', event.target.value)} /><Button onClick={() => set('totp', '')}>移除 TOTP</Button></>}
+        <div className="editor-input-with-action">
+          <Input.Password
+            autoComplete="new-password"
+            value={draft.password}
+            onChange={(event) => set('password', event.target.value)}
+            placeholder="请输入密码"
+          />
+          <Tooltip title="生成 20 位高强度密码">
+            <Button icon={<KeyOutlined />} onClick={handleGenerate}>
+              生成
+            </Button>
+          </Tooltip>
+        </div>
+        {isLoginEntry(draft) && (
+          <>
+            <label>TOTP 密钥</label>
+            <div className="editor-input-with-action">
+              <Input.Password
+                autoComplete="new-password"
+                placeholder="留空保留；输入新密钥或 otpauth URI"
+                value={draft.totp || ''}
+                onChange={(event) => set('totp', event.target.value)}
+              />
+              {draft.totp && (
+                <Button danger onClick={() => set('totp', '')}>
+                  移除
+                </Button>
+              )}
+            </div>
+          </>
+        )}
         <label>网址</label>
         <Input value={draft.link} onChange={(event) => set('link', event.target.value)} placeholder="https://" />
         <label>标签</label>

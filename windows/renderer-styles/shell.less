@@ -202,9 +202,9 @@
 // 左侧边栏
 .sidebar {
   display: flex;
-  width: 240px;
+  width: 260px;
   min-width: 0;
-  flex: 0 0 240px;
+  flex: 0 0 260px;
   flex-direction: column;
   overflow: hidden;
   padding: 16px 10px 12px;
@@ -481,8 +481,9 @@
   padding: 12px 0;
   overflow: hidden !important;
 
-  .sidebar-heading {
-    display: none;
+  .sidebar-heading,
+  .drop-to-root-zone {
+    display: none !important;
   }
 
   .sidebar-navigation {

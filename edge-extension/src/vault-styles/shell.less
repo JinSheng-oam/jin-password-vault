@@ -16,33 +16,40 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 12px;
+  padding: 0 14px;
   background: var(--vault-surface);
   border-bottom: 1px solid var(--vault-border);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .vault-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .brand-seal {
   display: grid;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
   place-items: center;
   background: var(--vault-primary);
-  border-radius: 4px;
-  box-shadow: 0 1px 3px var(--vault-ring-glow);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px var(--vault-ring-glow);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  &:hover {
+    transform: scale(1.05);
+  }
 
   span {
     color: #fff;
     font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 700;
     line-height: 1;
   }
@@ -65,7 +72,7 @@
   color: var(--vault-text);
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: -0.01em;
 }
 
 .brand-sub-title {
@@ -77,7 +84,7 @@
 .vault-mode-caption {
   overflow: hidden;
   color: var(--vault-muted);
-  font-size: 10.5px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -94,12 +101,18 @@
     min-height: 28px;
     padding: 0;
     border: 0;
+    border-radius: 6px;
     color: var(--vault-text);
     font-size: 13.5px;
+    transition: all 0.15s ease;
 
     &:hover {
       color: var(--vault-primary) !important;
       background: rgba(0, 0, 0, 0.05) !important;
+    }
+
+    &:active {
+      transform: scale(0.94);
     }
   }
 }
@@ -111,49 +124,62 @@
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid #d8cfbc;
+  border: 1px solid var(--vault-border);
   border-radius: 11px;
-  background: #e6dfce;
-  color: @ink-secondary;
+  background: var(--vault-surface-soft);
+  color: var(--vault-muted);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+  letter-spacing: 0.01em;
+  transition: all 0.2s ease;
 
   .vault-status-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: @muted;
+    background: var(--vault-muted);
+    transition: all 0.2s ease;
   }
 
   &.vault-status-unlocked {
     background: #e7efe4;
     border-color: #bad3b4;
-    color: #3b6b44;
+    color: #2b5c32;
     .vault-status-dot {
-      background: #3b6b44;
-      box-shadow: 0 0 4px rgba(59, 107, 68, 0.35);
+      background: #3b7d44;
+      box-shadow: 0 0 6px rgba(59, 125, 68, 0.5);
+      animation: vault-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     }
   }
 
   &.vault-status-locked {
     background: #fdf2e8;
-    border-color: #e8d0b5;
-    color: #9c5821;
-    .vault-status-dot { background: #9c5821; }
+    border-color: #eedeb5;
+    color: #8c601e;
+    .vault-status-dot {
+      background: #ad7827;
+      box-shadow: 0 0 4px rgba(173, 120, 39, 0.35);
+    }
   }
 
   &.vault-status-offline {
-    background: #fbeae8;
-    border-color: #e5b7b1;
-    color: #a82315;
-    .vault-status-dot { background: #a82315; }
+    background: #fbeeeb;
+    border-color: #ebd0ca;
+    color: #943029;
+    .vault-status-dot {
+      background: #b83a31;
+      box-shadow: 0 0 4px rgba(184, 58, 49, 0.35);
+    }
   }
 
   &.vault-status-unpaired {
-    background: #e6dfce;
-    border-color: #d8cfbc;
-    color: @muted;
+    background: var(--vault-surface-soft);
+    border-color: var(--vault-border);
+    color: var(--vault-muted);
+    .vault-status-dot {
+      background: var(--vault-muted);
+    }
   }
 }
 
@@ -166,28 +192,32 @@
   flex-direction: column;
   gap: 14px;
   color: var(--vault-muted);
+  font-size: 13px;
+  animation: vault-fade-in 0.3s ease;
 }
 
-// 解锁/配对 闸门卡片（温润宣纸卡片质感）
+// 解锁/配对 闸门卡片（温润卡片质感）
 .vault-gate {
   width: min(390px, calc(100% - 28px));
-  margin: 32px auto;
-  padding: 24px 20px;
+  margin: 36px auto;
+  padding: 28px 24px;
   border: 1px solid var(--vault-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--vault-surface);
   box-shadow: var(--vault-shadow);
+  animation: vault-fade-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 
   h1 {
-    margin: 12px 0 6px;
+    margin: 14px 0 6px;
     color: var(--vault-text);
     text-align: center;
     font-size: 18px;
     font-weight: 700;
+    letter-spacing: -0.01em;
   }
 
   p {
-    margin: 0 0 16px;
+    margin: 0 0 18px;
     color: var(--vault-muted);
     text-align: center;
     font-size: 12.5px;
@@ -198,7 +228,7 @@
     display: block;
     margin: 0 0 6px;
     color: var(--vault-text);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
   }
 
@@ -206,18 +236,26 @@
   .ant-btn {
     margin-top: 14px;
   }
+
+  .ant-btn {
+    height: 36px;
+    min-height: 36px;
+    font-size: 13px;
+    font-weight: 600;
+  }
 }
 
 .vault-gate-icon {
   display: grid;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   place-items: center;
   margin: 0 auto;
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--vault-surface-soft);
   color: var(--vault-primary);
-  font-size: 22px;
+  font-size: 24px;
+  box-shadow: 0 2px 8px var(--vault-ring-glow);
 }
 
 .vault-gate-note {

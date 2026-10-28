@@ -19,27 +19,46 @@
   .health-check-stats {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid #e5e7eb;
-    border-radius: 10px;
-    background-color: #f8fafc;
+    gap: 10px;
+    padding: 0;
+    border: none;
+    background: transparent;
 
     & > div {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 4px;
+      padding: 12px 14px;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      background-color: #f8fafc;
+      transition: all 0.16s ease;
+      &:hover {
+        background-color: #f1f5f9;
+        border-color: #cbd5e1;
+      }
+      &:nth-child(2) strong {
+        color: #d97706;
+      }
+      &:nth-child(3) strong {
+        color: #dc2626;
+      }
+      &:nth-child(4) strong {
+        color: #64748b;
+      }
     }
 
     span {
-      color: #6b7280;
+      color: #64748b;
       font-size: 12px;
+      font-weight: 500;
     }
 
     strong {
-      color: #111827;
-      font-size: 18px;
+      color: #0f172a;
+      font-size: 20px;
       font-weight: 700;
+      font-variant-numeric: tabular-nums;
     }
   }
 
@@ -60,9 +79,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 10px 14px;
     border-bottom: 1px solid #f1f5f9;
-
+    transition: background-color 0.16s ease;
+    &:hover {
+      background-color: #f8fafc;
+    }
     &:last-child {
       border-bottom: 0;
     }
@@ -104,7 +126,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  html:not([data-theme-style="windows"]) {
+  html[data-theme-style="extension"] {
   .health-check {
     .health-check-stats {
       border-color: #4b5563;

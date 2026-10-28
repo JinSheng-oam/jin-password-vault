@@ -80,9 +80,9 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all: initial; color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; --surface:#ffffff; --surface-soft:#eff6ff; --text:#0f172a; --muted:#475569; --line:#cbd5e1; --primary:#2563eb; --primary-soft:#eff6ff; --shadow:0 8px 24px #0f172a30; }
+      :host { all: initial; color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; --surface:#ffffff; --surface-soft:#edf3f9; --text:#0f172a; --muted:#475569; --line:#cbd5e1; --primary:#2563eb; --primary-soft:#eff6ff; --shadow:0 8px 24px #0f172a30; }
       :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-soft:#efe4d6; --shadow:0 8px 24px #38261f24; }
-      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1677ff; --primary-soft:#e6f7ff; --shadow:0 4px 16px #0002; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f4f4f6; --text:#18181b; --muted:#71717a; --line:#e4e4e7; --primary:#18181b; --primary-soft:#f4f4f5; --shadow:0 4px 16px #0002; }
       * { box-sizing: border-box; }
       button { font-family: inherit; font-size: 13px; line-height: 1.5; cursor: pointer; }
       .trigger { min-width: 48px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 15px; color: var(--primary); background: var(--surface-soft); box-shadow: 0 2px 8px #0002; font-size: 12px; }

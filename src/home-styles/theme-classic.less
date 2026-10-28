@@ -1,0 +1,213 @@
+// -------------------------------------------------------------
+// 主题风格：经典极简灰白（极简灰白 · 石墨碳黑 · 纯粹无彩色）
+// -------------------------------------------------------------
+[data-theme-style="classic"],
+.home.theme-classic {
+  --home-theme-bg: #f4f4f6;
+  --home-theme-surface: #ffffff;
+  --home-theme-sidebar: #ffffff;
+  --home-theme-text: #18181b;
+  --home-theme-border: #e4e4e7;
+  --home-theme-primary: #18181b;
+  --home-theme-primary-hover: #3f3f46;
+  --home-theme-selected: #ebeef2;
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+  background-color: #f4f4f6 !important;
+  color: #18181b !important;
+
+  .home-toolbar {
+    background-color: #ffffff !important;
+    border-bottom: 1px solid #e4e4e7 !important;
+    .home-toolbar-title {
+      font-weight: 700;
+      color: #18181b;
+    }
+    .home-toolbar-search {
+      .ant-input-affix-wrapper,
+      .ant-input {
+        background-color: #f4f4f5 !important;
+        border: 1px solid #e4e4e7 !important;
+        border-radius: 6px !important;
+        color: #18181b !important;
+        &:hover {
+          border-color: #a1a1aa !important;
+          background-color: #ffffff !important;
+        }
+        &:focus,
+        &-focused {
+          border-color: #18181b !important;
+          background-color: #ffffff !important;
+          box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.15) !important;
+        }
+      }
+    }
+  }
+
+  .home-body {
+    background-color: #f4f4f6 !important;
+  }
+
+  .tree-normal {
+    background-color: #ffffff !important;
+    border: 1px solid #e4e4e7 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+
+    .tree-header {
+      background-color: #ffffff !important;
+      border-bottom: 1px solid #e4e4e7 !important;
+      color: #18181b !important;
+    }
+
+    .tree-body {
+      background-color: #ffffff !important;
+    }
+
+    .tree-footer {
+      background-color: #ffffff !important;
+      border-top: 1px solid #e4e4e7 !important;
+    }
+
+    .tree-node-body {
+      border-radius: 6px !important;
+      transition: background-color 0.14s ease, color 0.14s ease !important;
+      &.tree-node-selected {
+        background-color: #f1f1f4 !important;
+        box-shadow: none !important;
+
+        .tree-node-title {
+          color: #18181b !important;
+          font-weight: 600;
+        }
+
+        .tree-node-badge > span {
+          background-color: #e4e4e7 !important;
+          color: #18181b !important;
+          font-weight: 600;
+        }
+      }
+    }
+  }
+
+  .account-area {
+    background-color: #ffffff !important;
+    border: 1px solid #e4e4e7 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+
+    .account-list-header,
+    .account-list-footer,
+    .account-form-header {
+      background-color: #ffffff !important;
+      border-color: #e4e4e7 !important;
+    }
+
+    & > div:first-child {
+      border-color: #e4e4e7 !important;
+    }
+
+    .account-list-entry {
+      border-radius: 8px !important;
+      margin: 2px 6px !important;
+      background: transparent !important;
+      border: 1px solid transparent !important;
+      box-shadow: none !important;
+      transition: background-color 0.14s ease !important;
+
+      &:hover:not([aria-pressed="true"]) {
+        background-color: #f4f4f5 !important;
+      }
+
+      &[aria-pressed="true"] {
+        background-color: #f1f1f4 !important;
+        border-color: transparent !important;
+        box-shadow: inset 3px 0 0 #18181b !important;
+      }
+    }
+
+    .account-item {
+      padding: 0 !important;
+
+      .account-item-body {
+        background-color: transparent !important;
+        border: none !important;
+        border-radius: 8px !important;
+        min-height: 52px !important;
+        padding: 7px 10px !important;
+        box-shadow: none !important;
+
+        &.account-item-selected {
+          background-color: transparent !important;
+          border-color: transparent !important;
+          box-shadow: none !important;
+
+          .account-item-title {
+            color: #18181b !important;
+            font-weight: 600;
+          }
+
+          .account-item-username {
+            color: #71717a !important;
+          }
+
+          .account-item-mark {
+            background-color: #e4e4e7 !important;
+            color: #18181b !important;
+          }
+        }
+      }
+    }
+
+    .account-item-mark {
+      background-color: #f4f4f5 !important;
+      color: #27272a !important;
+    }
+  }
+
+  .ant-btn {
+    border-radius: 6px;
+    &:hover {
+      color: #18181b !important;
+      border-color: #18181b !important;
+    }
+  }
+
+  .ant-btn-primary:not(.ant-btn-background-ghost) {
+    background: #18181b !important;
+    border-color: #18181b !important;
+    color: #ffffff !important;
+    border-radius: 6px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    &:hover {
+      background: #3f3f46 !important;
+      border-color: #3f3f46 !important;
+      color: #ffffff !important;
+    }
+  }
+
+  .ant-btn-primary.ant-btn-background-ghost {
+    background: transparent !important;
+    border-color: #18181b !important;
+    color: #18181b !important;
+    &:hover {
+      background: rgba(24, 24, 27, 0.08) !important;
+      border-color: #3f3f46 !important;
+      color: #3f3f46 !important;
+    }
+  }
+
+  .ant-input {
+    border-radius: 6px;
+  }
+
+  .setting-body-wide {
+    background-color: #f4f4f6 !important;
+  }
+
+  .setting-panel {
+    background-color: #ffffff !important;
+    border-radius: 8px !important;
+    border-color: #e4e4e7 !important;
+  }
+}

@@ -15,7 +15,7 @@ export const EDGE_THEME_TOKENS = {
   extension: {
     light: {
       colorPrimary: '#2563eb',
-      colorBgBase: '#f8fafc',
+      colorBgBase: '#edf3f9',
       colorBgContainer: '#ffffff',
       colorBgElevated: '#ffffff',
       colorText: '#0f172a',
@@ -48,13 +48,13 @@ export const EDGE_THEME_TOKENS = {
   },
   classic: {
     light: {
-      colorPrimary: '#1890ff',
-      colorBgBase: '#f6f7f9',
+      colorPrimary: '#18181b',
+      colorBgBase: '#f4f4f6',
       colorBgContainer: '#ffffff',
       colorBgElevated: '#ffffff',
-      colorText: '#262626',
-      colorTextSecondary: '#595959',
-      colorBorder: '#d9d9d9',
+      colorText: '#18181b',
+      colorTextSecondary: '#71717a',
+      colorBorder: '#e4e4e7',
       borderRadius: 6
     }
   }

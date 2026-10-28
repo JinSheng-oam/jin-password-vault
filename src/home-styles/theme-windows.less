@@ -16,11 +16,22 @@
 .home.theme-windows {
   .home-theme-palette(#f7f2e8; #f9f6ed);
   color-scheme: light;
-  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif !important;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif !important;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
   background-color: #f7f2e8 !important;
-  color: #23201a !important;
+  color: #1f1e1c !important;
+
+  input,
+  textarea,
+  button,
+  select,
+  .ant-input,
+  .ant-btn {
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif !important;
+  }
 
   // 1. 顶栏 Toolbar
   .home-toolbar {
@@ -31,7 +42,7 @@
     border-bottom: 1px solid #ded1bf !important;
 
     .home-toolbar-title {
-      font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif !important;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
       font-size: 18px !important;
       font-weight: 700 !important;
       color: #1f1e1c !important;
@@ -47,7 +58,7 @@
         border: 1px solid #dcd2bf !important;
         border-radius: 4px !important;
         color: #23201a !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         height: 32px !important;
         min-height: 32px !important;
         padding: 0 10px !important;
@@ -103,9 +114,8 @@
 
     // 左列侧边栏
     & > div:first-child {
-      flex: 0 0 189px !important;
-      width: 189px !important;
-      max-width: 189px !important;
+      flex: 0 0 clamp(205px, 25%, 235px) !important;
+      min-width: 200px !important;
       padding: 0 !important;
       background-color: #f7f2e8 !important;
       border-right: 1px solid #ded1bf !important;
@@ -138,10 +148,25 @@
       background-color: #f6f1e7 !important;
       border-bottom: 1px solid #ded1bf !important;
       color: #1f1e1c !important;
-      font-family: inherit !important;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
       font-size: 15px !important;
       line-height: 42px !important;
       font-weight: 700 !important;
+
+      .tree-sync-badge {
+        background-color: #ede6d8 !important;
+        color: #5c5549 !important;
+        &.status-success {
+          background-color: #e6f3ea !important;
+          color: #226b3e !important;
+          .tree-sync-dot { background-color: #16a34a !important; }
+        }
+        &.status-error {
+          background-color: #fceceb !important;
+          color: #9e3a34 !important;
+          .tree-sync-dot { background-color: #dc2626 !important; }
+        }
+      }
 
       .tree-header-sort {
         color: #797163 !important;
@@ -155,7 +180,7 @@
 
     .tree-body {
       background-color: #f7f2e8 !important;
-      padding: 6px 0 0 !important;
+      padding: 8px 6px 12px !important;
       scrollbar-width: none;
 
       &::-webkit-scrollbar {
@@ -183,52 +208,63 @@
 
     .tree-node {
       position: relative !important;
-      height: 28px !important;
-      min-height: 28px !important;
+      height: 34px !important;
+      min-height: 34px !important;
+      margin-bottom: 2px !important;
 
       .tree-node-body {
         position: relative !important;
-        top: 0 !important;
-        left: 0 !important;
-        width: 100% !important;
-        height: 28px !important;
+        top: 1px !important;
+        left: 4px !important;
+        width: calc(100% - 8px) !important;
+        height: 32px !important;
         background-color: transparent !important;
-        border-radius: 0 !important;
-        padding-right: 12px !important;
-        line-height: 28px !important;
+        border-radius: 6px !important;
+        padding-right: 8px !important;
+        line-height: 32px !important;
         transition: background-color 0.12s ease, color 0.12s ease;
 
         &:hover {
-          background-color: rgba(255, 255, 255, 0.45) !important;
+          background-color: rgba(222, 209, 191, 0.45) !important;
         }
 
         &.tree-node-selected {
-          background-color: #faede9 !important;
-          box-shadow: inset 0 0 0 1px rgba(158, 58, 52, 0.25) !important;
+          background-color: #f7e6e0 !important;
+          box-shadow: inset 3px 0 0 #9e3a34 !important;
 
           .tree-node-title {
             color: #9e3a34 !important;
-            font-weight: 700 !important;
+            font-weight: 600 !important;
           }
           .tree-node-badge > span {
             background-color: #f2dbd6 !important;
             color: #9e3a34 !important;
+            font-weight: 600 !important;
           }
         }
+
+        &.tree-node-root {
+          margin-top: 8px !important;
+        }
+      }
+
+      &:first-child .tree-node-body.tree-node-root {
+        margin-top: 0 !important;
       }
 
       .tree-node-title {
         color: #23201a !important;
-        font-family: inherit !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif !important;
         font-size: 13.5px !important;
-        font-weight: 400 !important;
-        line-height: 28px !important;
+        font-weight: 450 !important;
+        line-height: 32px !important;
       }
 
       .tree-node-parent .tree-node-title {
-        font-size: 14.5px !important;
-        font-weight: 700 !important;
-        line-height: 28px !important;
+        font-size: 14px !important;
+        font-weight: 650 !important;
+        line-height: 32px !important;
+        color: #1a1815 !important;
       }
 
       .tree-node-badge {
@@ -237,7 +273,7 @@
         color: #797163 !important;
         font-size: 11px !important;
         margin-left: auto !important;
-        margin-right: 8px !important;
+        margin-right: 6px !important;
 
         & > span {
           display: inline-flex !important;
@@ -248,9 +284,10 @@
           padding: 0 5px !important;
           border-radius: 9px !important;
           background-color: #ede6d8 !important;
-          color: #797163 !important;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
-          font-weight: 500 !important;
+          color: #5c5549 !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+          font-variant-numeric: tabular-nums !important;
+          font-weight: 600 !important;
           font-size: 11px !important;
           line-height: 1 !important;
         }
@@ -303,15 +340,16 @@
         background-color: #f6f2e8 !important;
         border-bottom: 1px solid #ded1bf !important;
         color: #1f1e1c !important;
-        font-family: inherit !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         font-size: 15px !important;
         line-height: 42px !important;
         font-weight: 700 !important;
 
         .account-list-count {
           color: #797163 !important;
-          font-family: inherit !important;
-          font-weight: 400 !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+          font-variant-numeric: tabular-nums !important;
+          font-weight: 500 !important;
           font-size: 13px !important;
           margin-left: 6px !important;
         }
@@ -386,10 +424,10 @@
           }
 
           &.account-item-selected {
-            background-color: #f7e3dc !important;
-            border: 1px solid #9e3a34 !important;
+            background-color: #f7e6e0 !important;
+            border: 1px solid transparent !important;
             border-radius: 4px !important;
-            box-shadow: none !important;
+            box-shadow: inset 3px 0 0 #9e3a34 !important;
 
             .account-item-mark {
               color: #9e3a34 !important;
@@ -426,7 +464,7 @@
 
         .account-item-title {
           color: #1f1e1c !important;
-          font-family: inherit !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif !important;
           font-size: 13.5px !important;
           font-weight: 600 !important;
           line-height: 19px !important;
@@ -436,9 +474,10 @@
         }
 
         .account-item-username {
-          color: #797163 !important;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
-          font-size: 11.5px !important;
+          color: #5c5346 !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif !important;
+          font-size: 12px !important;
+          font-weight: 450 !important;
           line-height: 16px !important;
           padding-top: 1px !important;
           overflow: hidden;
@@ -474,7 +513,7 @@
       background-color: #f9f6ed !important;
       border-bottom: 1px solid #ded1bf !important;
       color: #1f1e1c !important;
-      font-family: inherit !important;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
       font-size: 15px !important;
       line-height: 42px !important;
       font-weight: 700 !important;
@@ -491,11 +530,11 @@
 
       label,
       .account-form-field-label {
-        color: #383228 !important;
-        font-weight: 500 !important;
-        font-size: 12.5px !important;
-        font-family: inherit !important;
-        line-height: 17px !important;
+        color: #26211a !important;
+        font-weight: 600 !important;
+        font-size: 13px !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        line-height: 18px !important;
         margin-bottom: 3px !important;
         padding-bottom: 2px !important;
       }
@@ -517,7 +556,7 @@
         border-radius: 4px !important;
         color: #23201a !important;
         -webkit-text-fill-color: #23201a !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         font-size: 13px !important;
         line-height: 18px !important;
         caret-color: #9e3a34;
@@ -525,7 +564,7 @@
         &::placeholder {
           color: #8b8070 !important;
           opacity: 1 !important;
-          font-family: inherit !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         }
 
         &:hover {
@@ -561,6 +600,8 @@
           background: transparent !important;
           background-color: transparent !important;
           vertical-align: middle !important;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+          font-size: 13px !important;
         }
       }
 
@@ -570,7 +611,28 @@
         min-height: 112px !important;
         padding: 8px 10px !important;
         resize: none !important;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+      }
+
+      .account-form-totp {
+        background-color: #ffffff !important;
+        border: 1px solid #dcd2bf !important;
+        border-radius: 4px !important;
+
+        .account-form-totp-code {
+          font-family: "Cascadia Mono", Consolas, "SFMono-Regular", monospace !important;
+          font-variant-numeric: tabular-nums !important;
+          color: #1f1e1c !important;
+          letter-spacing: 1px !important;
+          font-weight: 600 !important;
+        }
+
+        .account-form-totp-timer {
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif !important;
+          font-variant-numeric: tabular-nums !important;
+          color: #797163 !important;
+          font-weight: 500 !important;
+        }
       }
 
       .account-form-totp-add {
@@ -579,7 +641,7 @@
         border: 1px dashed #dcd2bf !important;
         border-radius: 4px !important;
         color: #383228 !important;
-        font-family: inherit !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         font-size: 13px !important;
         box-shadow: none !important;
         &:hover {
@@ -588,8 +650,14 @@
         }
       }
 
+      .account-form-meta-tag,
+      .account-form-meta-type {
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif !important;
+      }
+
       .ant-btn.ant-btn-text {
         color: #6e6456 !important;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
         &:hover {
           color: #9e3a34 !important;
           background: rgba(158, 58, 52, 0.08) !important;
@@ -598,7 +666,7 @@
     }
   }
 
-  .ant-btn-primary {
+  .ant-btn-primary:not(.ant-btn-background-ghost) {
     background: #9e3a34 !important;
     border-color: #9e3a34 !important;
     border-radius: 4px !important;
@@ -607,6 +675,18 @@
     &:hover {
       background: #832b26 !important;
       border-color: #832b26 !important;
+      color: #ffffff !important;
+    }
+  }
+
+  .ant-btn-primary.ant-btn-background-ghost {
+    background: transparent !important;
+    border-color: #9e3a34 !important;
+    color: #9e3a34 !important;
+    &:hover {
+      background: rgba(158, 58, 52, 0.08) !important;
+      border-color: #832b26 !important;
+      color: #832b26 !important;
     }
   }
 

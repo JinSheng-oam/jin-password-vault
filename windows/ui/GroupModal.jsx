@@ -75,7 +75,7 @@ export function GroupModal({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
             <label style={{ fontSize: 13, fontWeight: 600 }}>分组图标（可选）</label>
-            <span style={{ fontSize: 12, color: '#8c8273' }}>当前：{activeIconLabel}</span>
+            <span className="group-active-icon-indicator">当前：{activeIconLabel}</span>
           </div>
           <div className="group-icon-selector">
             {GROUP_ICON_OPTIONS.map((opt) => {

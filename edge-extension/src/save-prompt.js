@@ -25,23 +25,24 @@ export const createSavePrompt = request => {
     const shadow = host.attachShadow({ mode: 'closed' })
     const style = document.createElement('style')
     style.textContent = `
-      :host { all:initial; color-scheme:light; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; --surface:#ffffff; --surface-soft:#f1f5f9; --text:#0f172a; --muted:#475569; --line:#dbe3ed; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#2563eb; --shadow:0 8px 32px #0f172a30; color:var(--text); }
+      :host { all:initial; color-scheme:light; font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif; --surface:#ffffff; --surface-soft:#edf3f9; --text:#0f172a; --muted:#475569; --line:#cbd5e1; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#2563eb; --shadow:0 8px 32px #0f172a30; color:var(--text); }
       :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-hover:#832b26; --focus:#9e3a34; --shadow:0 8px 32px #38261f24; }
-      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f6f7f9; --text:#262626; --muted:#595959; --line:#d9d9d9; --primary:#1677ff; --primary-hover:#0958d9; --focus:#1677ff; --shadow:0 4px 16px #0002; }
+      :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f4f4f6; --text:#18181b; --muted:#71717a; --line:#e4e4e7; --primary:#18181b; --primary-hover:#3f3f46; --focus:#18181b; --shadow:0 4px 16px #0002; }
       * { box-sizing:border-box; }
-      section { font:inherit; color:var(--text); color-scheme:inherit; padding:18px; border-radius:12px; background:var(--surface); box-shadow:var(--shadow); max-height:calc(100dvh - 32px); overflow:auto; }
-      h2 { margin:0 0 12px; font-size:17px; line-height:1.5; font-weight:650; }
+      section { font:inherit; color:var(--text); color-scheme:inherit; padding:18px 20px; border-radius:12px; background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); max-height:calc(100dvh - 32px); overflow:auto; }
+      h2 { margin:0 0 12px; font-size:17px; line-height:1.4; font-weight:700; letter-spacing:-0.01em; }
       p { margin:0; overflow-wrap:anywhere; }
-      .site { color:var(--muted); font-size:12px; margin-bottom:4px; }
-      .user { font-size:14px; font-weight:600; }
-      label { display:block; font-size:12px; margin:14px 0 4px; color:var(--muted); }
-      select { width:100%; min-height:36px; padding:6px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); }
+      .site { color:var(--muted); font-size:12px; font-weight:500; margin-bottom:4px; }
+      .user { font-size:14px; font-weight:650; line-height:1.4; }
+      label { display:block; font-size:12px; font-weight:600; margin:14px 0 4px; color:var(--muted); }
+      select { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); }
+      input.new-group-input { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); margin-top:8px; }
       .status { margin-top:12px; font-size:12px; color:var(--muted); }
       .error { color:#b91c1c; }
       .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
-      button { min-height:36px; padding:6px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); cursor:pointer; }
+      button { min-height:34px; padding:6px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; font-weight:500; color:inherit; background:var(--surface); cursor:pointer; transition:all 0.15s ease; }
       button:hover { background:var(--surface-soft); }
-      button.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+      button.primary { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600; }
       button.primary:hover { background:var(--primary-hover); }
       button:disabled { opacity:.55; cursor:default; }
       :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
@@ -63,27 +64,45 @@ export const createSavePrompt = request => {
     user.textContent = pending.username || '未识别用户名'
     card.append(title, site, user)
     const select = document.createElement('select')
-    if (pending.mode !== 'update' && pending.connection === 'unlocked' && pending.groups.length) {
+    const newGroupInput = document.createElement('input')
+    newGroupInput.type = 'text'
+    newGroupInput.className = 'new-group-input'
+    newGroupInput.id = 'utpm-new-group-name'
+    newGroupInput.placeholder = '输入新分组名称'
+    newGroupInput.setAttribute('aria-label', '新分组名称')
+
+    const hasExistingGroups = Array.isArray(pending.groups) && pending.groups.length > 0
+    if (pending.mode !== 'update' && pending.connection === 'unlocked') {
       const label = document.createElement('label')
-      label.htmlFor = 'utpm-save-group'
-      label.textContent = '保存到分组'
-      select.id = label.htmlFor
-      for (const group of pending.groups) {
-        const option = document.createElement('option')
-        option.value = group.id
-        option.textContent = group.name
-        select.append(option)
+      label.htmlFor = hasExistingGroups ? 'utpm-save-group' : 'utpm-new-group-name'
+      label.textContent = hasExistingGroups ? '保存到分组' : '新建分组并保存'
+      card.append(label)
+
+      if (hasExistingGroups) {
+        select.id = 'utpm-save-group'
+        for (const group of pending.groups) {
+          const option = document.createElement('option')
+          option.value = group.id
+          option.textContent = group.name
+          select.append(option)
+        }
+        const newOption = document.createElement('option')
+        newOption.value = '__NEW__'
+        newOption.textContent = '+ 新建分组...'
+        select.append(newOption)
+        card.append(select)
+
+        newGroupInput.style.display = 'none'
+        card.append(newGroupInput)
+      } else {
+        newGroupInput.style.display = 'block'
+        card.append(newGroupInput)
       }
-      card.append(label, select)
     }
     const status = document.createElement('p')
     status.className = 'status'
     status.setAttribute('role', 'status')
-    status.textContent = pending.connection !== 'unlocked'
-      ? '请先在扩展中连接并解锁密码库，再确认保存。'
-      : pending.mode !== 'update' && !pending.groups.length
-        ? '请先在扩展中新建分组，再确认保存。'
-        : '确认后才会写入密码库。'
+
     const actions = document.createElement('div')
     actions.className = 'actions'
     const dismiss = document.createElement('button')
@@ -93,27 +112,83 @@ export const createSavePrompt = request => {
     save.type = 'button'
     save.className = 'primary'
     save.textContent = pending.mode === 'update' ? '更新密码' : '保存密码'
-    save.disabled = pending.connection !== 'unlocked' || (pending.mode !== 'update' && !pending.groups.length)
+
+    const updateControlsState = () => {
+      if (pending.connection !== 'unlocked') {
+        status.textContent = '请先在扩展中连接并解锁密码库，再确认保存。'
+        save.disabled = true
+        return
+      }
+      if (pending.mode === 'update') {
+        status.textContent = '确认后才会写入密码库。'
+        save.disabled = false
+        return
+      }
+      if (!hasExistingGroups) {
+        const hasText = Boolean(newGroupInput.value.trim())
+        status.textContent = hasText
+          ? '确认后将新建该分组并保存账号。'
+          : '请输入新分组名称，确认后将自动新建分组并保存。'
+        save.disabled = !hasText
+        return
+      }
+      if (select.value === '__NEW__') {
+        const hasText = Boolean(newGroupInput.value.trim())
+        status.textContent = hasText
+          ? '确认后将新建该分组并保存账号。'
+          : '请输入新分组名称，确认后将自动新建分组并保存。'
+        save.disabled = !hasText
+        return
+      }
+      status.textContent = '确认后才会写入密码库。'
+      save.disabled = false
+    }
+
+    if (hasExistingGroups) {
+      select.addEventListener('change', () => {
+        if (select.value === '__NEW__') {
+          newGroupInput.style.display = 'block'
+          newGroupInput.focus()
+        } else {
+          newGroupInput.style.display = 'none'
+        }
+        updateControlsState()
+      })
+    }
+
+    newGroupInput.addEventListener('input', () => {
+      updateControlsState()
+    })
+
     const act = async (event, type) => {
       if (!event.isTrusted || busy) return
       busy = true
       dismiss.disabled = true
       save.disabled = true
       select.disabled = true
+      newGroupInput.disabled = true
       const id = pending.captureId
       try {
-        await request(type, { captureId: id, groupId: select.value })
+        const isNew = pending.mode !== 'update' && (!hasExistingGroups || select.value === '__NEW__')
+        const newGroupName = isNew ? newGroupInput.value.trim() : ''
+        const groupId = isNew ? '' : select.value
+        await request(type, { captureId: id, groupId, newGroupName })
         hide()
       } catch (error) {
         status.className = 'status error'
         status.textContent = error.message || '操作失败，请重试'
         dismiss.disabled = false
-        save.disabled = pending.connection !== 'unlocked' || (pending.mode !== 'update' && !pending.groups.length)
         select.disabled = false
+        newGroupInput.disabled = false
+        updateControlsState()
       } finally {
         busy = false
       }
     }
+    newGroupInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !save.disabled) act(event, 'SAVE_CAPTURE_PROMPT')
+    })
+    updateControlsState()
     dismiss.addEventListener('click', event => act(event, 'DISMISS_CAPTURE_PROMPT'))
     save.addEventListener('click', event => act(event, 'SAVE_CAPTURE_PROMPT'))
     shadow.addEventListener('keydown', event => {

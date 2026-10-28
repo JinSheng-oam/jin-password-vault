@@ -1,6 +1,6 @@
 import React from 'react'
-import { Button, Input, Modal, Select, Spin, Switch, Tooltip } from 'antd'
-import { ClockCircleOutlined, ExclamationCircleOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import { Button, Input, Modal, Select, Spin, Switch, Tag } from 'antd'
+import { ClockCircleOutlined, SafetyCertificateOutlined, UnlockOutlined } from '@ant-design/icons'
 import zxcvbn from 'zxcvbn'
 import { getSecureValue, getAutoLockValue } from './settingsDefaults'
 
@@ -76,11 +76,23 @@ export default class SecuritySettings extends React.Component {
     })
   }
 
+  handleDisableDangerousNoPassword = () => {
+    window.services.removeSecureSetting('dangerousEnabled')
+    window.services.removeSecureSetting('dangerousKeyIV')
+    this.setState({ dangerousNoPasswordEnabled: false })
+  }
+
   handleEnableDangerousNoPassword = () => {
-    try {
-      window.services.retirePasswordFree(this.state.dangerousNoPasswordPassword)
-      this.setState({ dangerousNoPasswordEnabled: false, dangerousNoPasswordOpen: false, dangerousNoPasswordPassword: '', dangerousNoPasswordVerifyFail: false })
-    } catch (_) { this.setState({ dangerousNoPasswordVerifyFail: true }) }
+    const keyIV = window.services.verifyPassword(this.state.dangerousNoPasswordPassword)
+    if (!keyIV) return this.setState({ dangerousNoPasswordVerifyFail: true })
+    window.services.setSecureSetting('dangerousEnabled', '1')
+    window.services.setSecureSetting('dangerousKeyIV', JSON.stringify(keyIV))
+    this.setState({
+      dangerousNoPasswordEnabled: true,
+      dangerousNoPasswordOpen: false,
+      dangerousNoPasswordPassword: '',
+      dangerousNoPasswordVerifyFail: false
+    })
   }
 
   handleAutoLockChange = (value) => {
@@ -216,15 +228,19 @@ export default class SecuritySettings extends React.Component {
                   <ClockCircleOutlined />
                 </span>
                 <div className="setting-panel-title">安全与进入控制</div>
-
               </div>
-              <div className="setting-field">
-                <div className="setting-sync-interval">
-                  <span>自动锁定时间</span>
+
+              <div className="setting-security-rows">
+                <div className="setting-security-row">
+                  <div className="setting-security-row-info">
+                    <div className="setting-security-row-title">自动锁定时间</div>
+                    <div className="setting-security-row-desc">闲置超时后自动锁定密码库，同时作用于 Edge 扩展</div>
+                  </div>
                   <Select
                     value={autoLockMinutes}
                     onChange={this.handleAutoLockChange}
                     className="setting-auto-lock-select"
+                    popupMatchSelectWidth={false}
                     options={[
                       { value: 1, label: '1 分钟' },
                       { value: 5, label: '5 分钟' },
@@ -236,38 +252,98 @@ export default class SecuritySettings extends React.Component {
                     ]}
                   />
                 </div>
-                <div className="setting-field-help">
-                  同时作用于 uTools 和配套 Edge 扩展。
-                </div>
-              </div>
 
-              <div className="setting-field" style={{ marginTop: 16 }}>
-                <div className="setting-field-label">密码健康度检测</div>
-                <div className="setting-edge-actions">
-                  <Button type="primary" ghost onClick={this.props.onOpenHealthCheck}>
+                <div className="setting-security-feature-card">
+                  <div className="setting-security-feature-icon is-blue">
+                    <SafetyCertificateOutlined />
+                  </div>
+                  <div className="setting-security-feature-info">
+                    <div className="setting-security-feature-title">密码健康度检测</div>
+                    <div className="setting-security-feature-desc">分析弱密码、重复使用凭证与缺少双重认证 (TOTP) 的账号</div>
+                  </div>
+                  <Button
+                    type="primary"
+                    className="setting-security-feature-btn"
+                    onClick={this.props.onOpenHealthCheck}
+                  >
                     运行健康检查
                   </Button>
                 </div>
-              </div>
 
-              {dangerousNoPasswordEnabled && <div className="setting-field"><Button danger onClick={this.handleOpenDangerousNoPassword}>验证主密码并退役免密模式</Button></div>}
+                <div className={'setting-security-feature-card' + (dangerousNoPasswordEnabled ? ' is-warning' : '')}>
+                  <div className={'setting-security-feature-icon ' + (dangerousNoPasswordEnabled ? 'is-danger' : 'is-gray')}>
+                    <UnlockOutlined />
+                  </div>
+                  <div className="setting-security-feature-info">
+                    <div className="setting-security-feature-title">
+                      免密快速进入模式
+                      {dangerousNoPasswordEnabled && (
+                        <Tag color="error" style={{ marginLeft: 8 }}>
+                          已开启
+                        </Tag>
+                      )}
+                    </div>
+                    <div className="setting-security-feature-desc">
+                      {dangerousNoPasswordEnabled
+                        ? '已开启免密。在个人独享设备上进入无需输入主密码'
+                        : '开启后进入无需输入开门密码（仅适合个人独享的高安全设备）'}
+                    </div>
+                  </div>
+                  <Button
+                    danger={dangerousNoPasswordEnabled}
+                    onClick={this.handleOpenDangerousNoPassword}
+                  >
+                    {dangerousNoPasswordEnabled ? '管理 / 关闭' : '配置免密'}
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
         )}
         <Modal
           open={dangerousNoPasswordOpen}
-          title="迁移到主密码解锁"
-          okText="验证并退役免密模式"
+          title="无密码危险模式"
+          okText={dangerousNoPasswordEnabled ? '我知道了' : '确认开启'}
           cancelText="取消"
           okButtonProps={{ danger: !dangerousNoPasswordEnabled }}
           onCancel={this.handleCloseDangerousNoPassword}
-          onOk={this.handleEnableDangerousNoPassword}
+          onOk={dangerousNoPasswordEnabled ? this.handleCloseDangerousNoPassword : this.handleEnableDangerousNoPassword}
         >
           <div className="setting-danger-mode">
             <div className="setting-danger-mode-warning">
-              当前免密模式会让本机使用者直接访问密码库。验证主密码后可退役此模式；验证失败时保留原解锁方式。
+              开启后，本机进入插件将不再要求输入开门密码。任何能使用这台电脑和当前 uTools
+              数据的人，都可能直接查看密码记录。
             </div>
-            <div className="setting-field"><div className="setting-field-label">验证当前主密码后关闭免密，不改写账号</div><Input.Password autoFocus status={dangerousNoPasswordVerifyFail ? 'error' : ''} placeholder="当前开门密码" value={dangerousNoPasswordPassword} onChange={this.handleDangerousNoPasswordChange} /><div className="setting-field-help">{dangerousNoPasswordVerifyFail ? '主密码验证或安全存储操作失败，原解锁方式已保留' : ''}</div></div>
+            <div className="setting-danger-mode-row">
+              <span>当前状态</span>
+              <Switch
+                checked={dangerousNoPasswordEnabled}
+                onChange={(checked) => {
+                  if (!checked) this.handleDisableDangerousNoPassword()
+                }}
+              />
+            </div>
+            {!dangerousNoPasswordEnabled && (
+              <div className="setting-field">
+                <div className="setting-field-label">输入当前开门密码确认开启</div>
+                <Input.Password
+                  autoFocus
+                  status={dangerousNoPasswordVerifyFail ? 'error' : ''}
+                  placeholder="当前开门密码"
+                  value={dangerousNoPasswordPassword}
+                  onChange={this.handleDangerousNoPasswordChange}
+                  onPressEnter={this.handleEnableDangerousNoPassword}
+                />
+                <div className="setting-field-help">
+                  {dangerousNoPasswordVerifyFail ? '密码错误，无法开启危险模式' : '开启后会在本机保存免密解密密钥。'}
+                </div>
+              </div>
+            )}
+            {dangerousNoPasswordEnabled && (
+              <Button danger block onClick={this.handleDisableDangerousNoPassword}>
+                关闭无密码危险模式
+              </Button>
+            )}
           </div>
         </Modal>
       </>

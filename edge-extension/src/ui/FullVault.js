@@ -85,6 +85,7 @@ export function FullVault({ model, actions }) {
     updateDraft,
     saveAccount,
     deleteSelectedAccount,
+    createGroup,
     saveGroup,
     deleteGroup,
     setImportPreview,
@@ -314,7 +315,8 @@ export function FullVault({ model, actions }) {
               fill,
               setDeleteAccountOpen,
               updateDraft,
-              saveAccount
+              saveAccount,
+              createGroup
             }}
           />
         </div>

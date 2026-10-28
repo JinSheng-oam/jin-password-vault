@@ -260,7 +260,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     setGeneratorOpen(true)
   }
 
-  const saveCapture = (groupId) =>
+  const saveCapture = (groupId, newGroupName) =>
     run(
       async () => {
         const pending = snapshot.pending
@@ -270,7 +270,8 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
             captureId: pending.captureId,
             mode: pending.mode,
             accountId: pending.existingAccountId,
-            groupId,
+            groupId: groupId || undefined,
+            newGroupName: newGroupName || undefined,
             title: pending.title
           })
         } finally {
@@ -432,6 +433,18 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       setAccountDraft(emptyAccount(groupFilter || (snapshot.groups[0] && snapshot.groups[0].id) || ''))
       await refresh()
     }, '账号已删除')
+
+  const createGroup = (name) =>
+    run(
+      async () => {
+        const trimmed = String(name || '').trim()
+        if (!trimmed) throw new Error('请输入分组名称')
+        const created = await callVault('groups.create', { name: trimmed, parentId: '' })
+        await refresh()
+        return created
+      },
+      '分组已创建'
+    )
 
   const saveGroup = () =>
     run(
@@ -770,6 +783,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         updateDraft,
         saveAccount,
         deleteSelectedAccount,
+        createGroup,
         saveGroup,
         deleteGroup,
         setImportPreview,

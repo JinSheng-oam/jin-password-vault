@@ -27,7 +27,7 @@ class ErrorBoundary extends React.Component {
       return (
         <GateShell>
           <div className="gate-panel" style={{ maxWidth: 520 }}>
-            <div className="gate-mark" style={{ background: '#d46859' }}>
+            <div className="gate-mark gate-mark-error">
               <SafetyCertificateOutlined />
             </div>
             <h1>界面渲染异常</h1>

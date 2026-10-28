@@ -1,6 +1,7 @@
 import React from 'react'
 import AccountForm from './AccountForm'
-import { FolderOutlined, KeyOutlined } from '@ant-design/icons'
+import { FolderOutlined } from '@ant-design/icons'
+import { getAccountServiceIcon } from './AccountItem'
 import { searchVault } from './vaultSearch'
 
 export default class Search extends React.Component {
@@ -39,7 +40,9 @@ export default class Search extends React.Component {
               <div className='search-section-title'>分组 <span>{groups.length}</span></div>
               {groups.map(item => (
                 <button type='button' className='search-result search-group-result' key={item.node._id} onClick={() => onOpenGroup(item)}>
-                  <FolderOutlined aria-hidden='true' />
+                  <span className='search-result-icon search-result-icon-group' aria-hidden='true'>
+                    <FolderOutlined />
+                  </span>
                   <span className='search-result-content'><strong>{item.node.name}</strong><small>{item.path}</small></span>
                   <span className='search-result-count'>{(group2Accounts[item.node._id] || []).length} 个账号</span>
                 </button>
@@ -57,7 +60,9 @@ export default class Search extends React.Component {
                   onClick={() => this.setState({ selectedAccountId: item.account._id })}
                   aria-current={selectedAccount && selectedAccount.account._id === item.account._id ? 'true' : undefined}
                 >
-                  <KeyOutlined aria-hidden='true' />
+                  <span className='search-result-icon' aria-hidden='true'>
+                    {getAccountServiceIcon(item.title)}
+                  </span>
                   <span className='search-result-content'><strong>{item.title || '未命名账号'}</strong><small>{item.username || item.link || '无用户名'}</small></span>
                   <span className='search-result-path'>{item.groupPath}</span>
                 </button>

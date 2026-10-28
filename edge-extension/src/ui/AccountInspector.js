@@ -1,9 +1,10 @@
 import { OneTimeCode } from '../../../src/OneTimeCode'
 import { callVault } from '../ui-api'
 import { typeLabel, isLoginEntry } from '../../../public/entry-policy'
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Button, Input, Select, Tooltip } from 'antd'
 import {
+  PlusOutlined,
   CopyOutlined,
   ArrowLeftOutlined,
   DeleteOutlined,
@@ -41,9 +42,42 @@ export function AccountInspector({ model, actions }) {
     fill,
     setDeleteAccountOpen,
     updateDraft,
-    saveAccount
+    saveAccount,
+    createGroup
   } = actions
   const canFill = requestedFill && isLoginEntry(selectedAccount || accountDraft)
+
+  const [isAddingGroup, setIsAddingGroup] = useState(false)
+  const [inlineGroupName, setInlineGroupName] = useState('')
+  const [addingGroupBusy, setAddingGroupBusy] = useState(false)
+
+  const handleInlineCreateGroup = async () => {
+    const trimmed = inlineGroupName.trim()
+    if (!trimmed || addingGroupBusy) return
+    setAddingGroupBusy(true)
+    try {
+      const created = createGroup
+        ? await createGroup(trimmed)
+        : await callVault('groups.create', { name: trimmed, parentId: '' })
+      if (created && created.id) {
+        updateDraft('groupId')(created.id)
+        setIsAddingGroup(false)
+        setInlineGroupName('')
+      }
+    } finally {
+      setAddingGroupBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (editorOpen) {
+      const timer = setTimeout(() => {
+        titleInputRef?.current?.focus?.()
+      }, 0)
+      return () => clearTimeout(timer)
+    }
+  }, [editorOpen, titleInputRef])
+
   return (
     <section
       className={'account-editor' + (editorOpen ? ' is-editing' : '')}
@@ -159,8 +193,15 @@ export function AccountInspector({ model, actions }) {
               </div>
             </div>
           )}
-          <span>{typeLabel(selectedAccount)} · {(selectedAccount.tags || []).map(tag => `#${tag}`).join(' ')}</span>
-          <OneTimeCode account={selectedAccount} call={callVault} copy={value => navigator.clipboard.writeText(value)} />
+          <div className="account-detail-tags">
+            <span className="account-type-badge">{typeLabel(selectedAccount)}</span>
+            {(selectedAccount.tags || []).map((tag) => (
+              <span key={tag} className="account-tag-chip">
+                #{tag}
+              </span>
+            ))}
+          </div>
+          <OneTimeCode account={selectedAccount} call={callVault} copy={(value) => navigator.clipboard.writeText(value)} />
           <div className="account-detail-meta">
             {selectedAccount.lastUsedAt > 0 && (
               <span>
@@ -192,14 +233,53 @@ export function AccountInspector({ model, actions }) {
         </div>
       ) : (
         <div className="account-editor-scroll">
-          <label htmlFor="account-group">分组</label>
-          <Select
-            id="account-group"
-            value={accountDraft.groupId || undefined}
-            onChange={updateDraft('groupId')}
-            placeholder="选择分组"
-            options={snapshot.groups.map((group) => ({ value: group.id, label: group.name }))}
-          />
+          <div className="editor-group-header">
+            <label htmlFor="account-group">分组</label>
+            {!isAddingGroup && (
+              <Button
+                type="link"
+                size="small"
+                icon={<PlusOutlined />}
+                onClick={() => setIsAddingGroup(true)}
+              >
+                新建分组
+              </Button>
+            )}
+          </div>
+          {isAddingGroup ? (
+            <div className="editor-inline-new-group">
+              <Input
+                size="small"
+                placeholder="输入新分组名称"
+                value={inlineGroupName}
+                onChange={(e) => setInlineGroupName(e.target.value)}
+                maxLength={50}
+                autoFocus
+                onPressEnter={handleInlineCreateGroup}
+              />
+              <Button size="small" type="primary" loading={addingGroupBusy} onClick={handleInlineCreateGroup}>
+                确定
+              </Button>
+              <Button
+                size="small"
+                disabled={addingGroupBusy}
+                onClick={() => {
+                  setIsAddingGroup(false)
+                  setInlineGroupName('')
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          ) : (
+            <Select
+              id="account-group"
+              value={accountDraft.groupId || undefined}
+              onChange={updateDraft('groupId')}
+              placeholder={snapshot.groups.length ? '选择分组' : '暂无分组，请先新建分组'}
+              options={snapshot.groups.map((group) => ({ value: group.id, label: group.name }))}
+            />
+          )}
           <label htmlFor="account-title">标题</label>
           <Input
             ref={titleInputRef}
@@ -207,6 +287,7 @@ export function AccountInspector({ model, actions }) {
             value={accountDraft.title}
             onChange={updateDraft('title')}
             placeholder="例如：公司邮箱"
+            autoFocus
           />
           <label htmlFor="account-username">用户名</label>
           <Input

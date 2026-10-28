@@ -58,16 +58,57 @@
   gap: 12px;
   padding: 8px 12px 0;
   box-sizing: border-box;
+  .home-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: 4px;
+  }
   .home-toolbar-title {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
     min-height: 32px;
-    margin-left: 13px;
-    color: #334155;
+    color: #1e293b;
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 650;
     line-height: 22px;
+  }
+  .home-toolbar-sync-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background-color: rgba(0, 0, 0, 0.035);
+    color: #64748b;
+    cursor: default;
+    user-select: none;
+    transition: all 0.16s ease;
+
+    .home-toolbar-sync-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: #94a3b8;
+    }
+
+    &.status-success {
+      background-color: #ecfdf5;
+      color: #047857;
+      .home-toolbar-sync-dot {
+        background-color: #10b981;
+      }
+    }
+
+    &.status-error {
+      background-color: #fef2f2;
+      color: #b91c1c;
+      .home-toolbar-sync-dot {
+        background-color: #ef4444;
+      }
+    }
   }
   .home-toolbar-search {
     flex: 0 1 320px;

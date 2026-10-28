@@ -246,8 +246,20 @@ handle('desktop:lock', async () => {
   return safeSnapshot()
 })
 
-handle('desktop:reset-vault', () => {
-  throw new Error('请解锁后在设置中校验最新加密备份，再删除本机库')
+handle('desktop:reset-vault', async () => {
+  const file = dataPath(VAULT_FILE)
+  if (fs.existsSync(file)) {
+    const backupFile = dataPath(VAULT_FILE + '.corrupt-' + Date.now())
+    try {
+      fs.renameSync(file, backupFile)
+    } catch (_) {
+      try { fs.unlinkSync(file) } catch (_) {}
+    }
+  }
+  if (vault) {
+    try { vault.lock() } catch (_) {}
+  }
+  return safeSnapshot()
 })
 
 handle('desktop:rpc', async (_, method, params = {}) => {

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Alert, AutoComplete, Button, Input, Select, Tag } from 'antd'
 import {
+  CodeOutlined,
   ReloadOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -333,17 +334,19 @@ export default class AiSettings extends React.Component {
                 />
               </div>
 
-              <div className="setting-cloud-row">
+              <div className="setting-cloud-row setting-ai-row-grid">
                 <div className="setting-field">
                   <div className="setting-field-label">接口协议类型</div>
                   <Select
                     value={aiApiMode}
                     onChange={this.handleAiApiModeChange}
+                    popupMatchSelectWidth={false}
+                    dropdownStyle={{ minWidth: 200 }}
                     options={[
                       { value: 'responses', label: 'Responses' },
                       { value: 'chat_completions', label: 'Chat Completions' },
-                      { value: 'cli_agy', label: 'Antigravity CLI' },
-                      { value: 'cli_codex', label: 'Codex CLI' }
+                      { value: 'cli_agy', label: 'Antigravity CLI (本地)' },
+                      { value: 'cli_codex', label: 'Codex CLI (本地)' }
                     ]}
                   />
                 </div>
@@ -381,10 +384,10 @@ export default class AiSettings extends React.Component {
 
               <div className="setting-ai-actions">
                 <Button type="primary" icon={<SaveOutlined />} onClick={this.handleSaveAiSettings}>
-                  保存 AI 配置
+                  保存配置
                 </Button>
                 <Button loading={aiTesting} icon={<ThunderboltOutlined />} onClick={this.handleTestAiConnection}>
-                  {aiApiMode.startsWith('cli_') ? '测试本地 CLI 状态与同步模型' : '测试连通性并拉取模型'}
+                  {aiApiMode.startsWith('cli_') ? '测试 CLI 并同步模型' : '测试连通性并拉取模型'}
                 </Button>
                 <Button disabled={aiApiMode.startsWith('cli_') || !aiApiKey} onClick={this.handleClearAiApiKey}>
                   清除 Key
@@ -397,8 +400,54 @@ export default class AiSettings extends React.Component {
                 <span className="setting-panel-icon setting-panel-icon-security" aria-hidden="true">
                   <SafetyCertificateOutlined />
                 </span>
-                <div className="setting-panel-title">AI 隐私与确认</div>
+                <div className="setting-panel-title">AI 工作台与安全边界</div>
               </div>
+
+              <div className="setting-ai-quick-card">
+                <div className="setting-ai-quick-body">
+                  <div className="setting-ai-quick-icon">
+                    <UploadOutlined />
+                  </div>
+                  <div className="setting-ai-quick-text">
+                    <div className="setting-ai-quick-title">AI 智能导入与管理工作台</div>
+                    <div className="setting-ai-quick-desc">
+                      智能解析多格式文本、批量归类入库与自动整理账号
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="primary"
+                  block
+                  className="setting-ai-quick-btn"
+                  onClick={() => {
+                    if (this.props.onCancel) this.props.onCancel()
+                    if (this.props.onOpenAiImport) this.props.onOpenAiImport()
+                  }}
+                >
+                  打开 AI 智能导入与管理
+                </Button>
+              </div>
+
+              {aiApiMode.startsWith('cli_') && (
+                <div className="setting-ai-cli-card">
+                  <div className="setting-ai-cli-header">
+                    <div className="setting-ai-cli-badge">
+                      <CodeOutlined />
+                      <span>{aiApiMode === 'cli_agy' ? 'Antigravity CLI (本地 agy)' : 'Codex CLI (本地 codex)'}</span>
+                    </div>
+                    <Tag color="cyan">本地免密管道</Tag>
+                  </div>
+                  <CliDiagnostics
+                    key={aiApiMode}
+                    type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'}
+                    load={window.services.getLocalCliDiagnostics}
+                    copy={(text) => {
+                      window.utools.copyText(text)
+                      this.setState({ aiSaveMessage: '脱敏诊断报告已复制' })
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="setting-ai-security-box">
                 <div className="setting-ai-sec-item">
@@ -406,9 +455,9 @@ export default class AiSettings extends React.Component {
                     <SafetyCertificateOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>敏感字段不发送</strong>
+                    <strong>敏感字段绝不外发</strong>
                     <p>
-                      主密码、账号密码、支付卡信息和 TOTP 密钥不发送给 AI。
+                      主密码、账号密码、支付卡信息与 TOTP 密钥物理隔离，绝不发送给模型。
                     </p>
                   </div>
                 </div>
@@ -417,9 +466,9 @@ export default class AiSettings extends React.Component {
                     <RobotOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>按授权发送</strong>
+                    <strong>按需传输元数据</strong>
                     <p>
-                      经授权后，发送所选账号的标题、网址、用户名和分组给配置的模型。
+                      仅发送所选账号的标题、网址、用户名和分组给配置的模型。
                     </p>
                   </div>
                 </div>
@@ -428,29 +477,11 @@ export default class AiSettings extends React.Component {
                     <ReloadOutlined />
                   </div>
                   <div className="setting-ai-sec-text">
-                    <strong>预览后应用</strong>
+                    <strong>变更透明可撤销</strong>
                     <p>
-                      确认草案后应用，可撤销最近一批变更。
+                      所有 AI 操作生成草案均由您人工确认后生效，并支持一键撤销。
                     </p>
                   </div>
-                </div>
-              </div>
-
-              {aiApiMode.startsWith('cli_') && <CliDiagnostics key={aiApiMode} type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'} load={window.services.getLocalCliDiagnostics} copy={text => window.utools.copyText(text)} />}
-              <div className="setting-ai-shortcuts">
-                <div className="setting-field-label">快速进入 AI 功能</div>
-                <div className="setting-ai-shortcut-buttons">
-                  <Button
-                    block
-                    size="large"
-                    icon={<UploadOutlined />}
-                    onClick={() => {
-                      if (this.props.onCancel) this.props.onCancel()
-                      if (this.props.onOpenAiImport) this.props.onOpenAiImport()
-                    }}
-                  >
-                    打开 AI 智能导入与管理
-                  </Button>
                 </div>
               </div>
             </div>

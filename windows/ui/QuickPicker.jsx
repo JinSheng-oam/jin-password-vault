@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button, Empty, Input, Modal, message } from 'antd'
 import { CopyOutlined, KeyOutlined, SearchOutlined } from '@ant-design/icons'
 import { desk } from './desktop'
+import { AccountMark } from './AccountMark'
 
 export function QuickPicker({ accounts, onClose }) {
   const [query, setQuery] = useState('')
@@ -29,21 +30,25 @@ export function QuickPicker({ accounts, onClose }) {
     <Modal open title="快速选择账号" footer={null} width={560} onCancel={onClose}>
       <Input
         autoFocus
-        prefix={<SearchOutlined />}
+        size="large"
+        prefix={<SearchOutlined className="search-prefix-icon" />}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="搜索账号名称、用户名或网址"
+        allowClear
       />
       <div className="quick-list">
         {rows.slice(0, 30).map((account) => (
           <div className="quick-row" key={account.id}>
+            <AccountMark account={account} />
             <div>
               <strong>{account.title}</strong>
               <span>
-                {account.username || '未填写用户名'}　{account.link}
+                {account.username || '未填写用户名'}{account.link ? ` · ${account.link}` : ''}
               </span>
             </div>
             <Button
+              size="small"
               loading={busy === account.id + 'username'}
               icon={<CopyOutlined />}
               disabled={!account.username}
@@ -52,6 +57,8 @@ export function QuickPicker({ accounts, onClose }) {
               用户名
             </Button>
             <Button
+              size="small"
+              type="primary"
               loading={busy === account.id + 'password'}
               icon={<KeyOutlined />}
               onClick={() => copy(account, 'password')}

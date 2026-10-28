@@ -12,6 +12,7 @@ import {
   DownloadOutlined,
   ExportOutlined,
   ImportOutlined,
+  KeyOutlined,
   LockOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -634,7 +635,30 @@ export function App() {
             <Button type="primary" block onClick={refresh}>
               重新检查
             </Button>
-            <Alert type="info" message="原密码库文件保持不变。请恢复原 Windows 用户会话或安全存储后重试；解锁后可在设置中校验加密备份并删除本机库。" />
+            <Button
+              danger
+              block
+              onClick={() => {
+                Modal.confirm({
+                  title: '重设本机密码库缓存？',
+                  content: '当前本机文件已损坏或无法由 Windows 安全存储解密。重设会将原文件备份，允许您重新连接 WebDAV 同步或从备份恢复。',
+                  okText: '备份并重设',
+                  okButtonProps: { danger: true },
+                  cancelText: '取消',
+                  onOk: async () => {
+                    try {
+                      await desk.resetVault()
+                      await refresh()
+                    } catch (e) {
+                      message.error(e.message || '重设失败')
+                    }
+                  }
+                })
+              }}
+            >
+              备份并重设本机缓存
+            </Button>
+            <Alert type="info" message="原密码库文件保持不变。若您拥有 WebDAV 云端同步或本地加密备份，可重设后重新连接恢复。" />
           </div>
         </section>
       </GateShell>
@@ -938,8 +962,8 @@ export function App() {
               <Dropdown
                 menu={{
                   items: [
-                    { key: 'generate', label: '生成密码' },
-                    { key: 'health', label: '密码健康检查' },
+                    { key: 'generate', icon: <KeyOutlined />, label: '生成密码' },
+                    { key: 'health', icon: <SafetyCertificateOutlined />, label: '密码健康检查' },
                     { key: 'tags', icon: <TagOutlined />, label: '标签管理' },
                     { key: 'sync', icon: <CloudSyncOutlined />, label: '同步设置' },
                     { key: 'settings', icon: <SettingOutlined />, label: '偏好设置' },
@@ -950,7 +974,8 @@ export function App() {
                     if (key === 'lock') desk.lock().then(refresh)
                     else if (key === 'generate' || key === 'health') setTools({ mode: key })
                     else if (key === 'tags') setTagModal(true)
-                    else setSettings(true)
+                    else if (key === 'sync') setSettings({ tab: 'sync' })
+                    else setSettings({ tab: 'general' })
                   }
                 }}
                 trigger={['click']}
@@ -1178,8 +1203,18 @@ export function App() {
       </div>
 
       {/* 弹窗与抽屉 */}
-      {tools && <VaultTools {...tools} onClose={() => setTools(null)} />}
-      {importKind && <ImportWorkspace kind={importKind} snapshot={snapshot} refresh={refresh} onClose={() => setImportKind('')} onSettings={() => { setImportKind(''); setSettings(true) }} />}
+      {tools && (
+        <VaultTools
+          {...tools}
+          onClose={() => setTools(null)}
+          onLocateAccount={(accountId) => {
+            setSelectedId(accountId)
+            setDetailOpen(true)
+            setTools(null)
+          }}
+        />
+      )}
+      {importKind && <ImportWorkspace kind={importKind} snapshot={snapshot} refresh={refresh} onClose={() => setImportKind('')} onSettings={() => { setImportKind(''); setSettings({ tab: 'sync' }) }} />}
       {editor && (
         <AccountEditor
           value={editor}
@@ -1192,6 +1227,7 @@ export function App() {
       {settings && (
         <Settings
           snapshot={snapshot}
+          initialTab={typeof settings === 'object' && settings?.tab ? settings.tab : 'general'}
           onClose={() => setSettings(false)}
           refresh={refresh}
           onThemeChange={setThemeStyle}

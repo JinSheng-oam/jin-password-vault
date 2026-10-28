@@ -43,6 +43,49 @@
     border-bottom: 1px solid @line-color;
     color: #111827;
     font-weight: 600;
+    .tree-header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .tree-sync-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background-color: rgba(0, 0, 0, 0.04);
+      color: #64748b;
+      cursor: default;
+      user-select: none;
+      line-height: 16px;
+
+      .tree-sync-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background-color: #94a3b8;
+      }
+
+      &.status-success {
+        background-color: #ecfdf5;
+        color: #047857;
+        .tree-sync-dot {
+          background-color: #10b981;
+        }
+      }
+
+      &.status-error {
+        background-color: #fef2f2;
+        color: #b91c1c;
+        .tree-sync-dot {
+          background-color: #ef4444;
+        }
+      }
+    }
     .tree-header-right {
       display: flex;
       align-items: center;
@@ -174,16 +217,22 @@
     }
   }
   .tree-node-icon-arrow-right, .tree-node-icon-arrow-down {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    width: 15px;
+    justify-content: center;
+    width: 16px;
     height: 100%;
     position: relative;
-    flex: 0 0 15px;
+    flex: 0 0 16px;
     padding: 0;
     border: 0;
     background: transparent;
     cursor: pointer;
+    color: #64748b;
+    transition: transform 0.16s ease, color 0.16s ease;
+    &:hover {
+      color: #1e293b;
+    }
     &:focus-visible {
       outline: 2px solid #2563eb;
       outline-offset: -2px;
@@ -191,14 +240,21 @@
   }
   .tree-node-icon-arrow-right::after {
     content: '';
-    border-top: 6px solid transparent;
-    border-bottom: 6px solid transparent;
-    border-left: 6px solid #515151;
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.16s ease;
   }
   .tree-node-icon-arrow-down::after {
     content: '';
-    border-bottom: 8px solid #515151;
-    border-left: 8px solid transparent;
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.16s ease;
   }
 }
 
@@ -383,12 +439,27 @@
     align-items: center;
     justify-content: center;
     transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-      .account-item-mark {
-        display: none;
-      }
+    .account-item-mark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      margin-right: 10px;
+      border-radius: 8px;
+      background-color: #f1f5f9;
+      color: #64748b;
+      font-size: 15px;
+      flex: 0 0 32px;
+      transition: all 0.16s ease;
+    }
     &:hover {
       background-color: #f8fafc;
       border-color: #e5e7eb;
+      .account-item-mark {
+        background-color: #e2e8f0;
+        color: #334155;
+      }
     }
     .account-item-content {
       min-width: 0;
@@ -434,12 +505,20 @@
   }
   .account-item-selected {
     background-color: @selected-color;
-    border-color: #bfdbfe;
+    border-color: transparent;
+    box-shadow: inset 3px 0 0 @selected-border-color;
+    .account-item-mark {
+      background-color: #dbeafe;
+      color: #2563eb;
+    }
   }
 }
 
 .account-list-entry {
-  border-radius: 6px;
+  border-radius: 8px;
+  margin: 2px 6px;
+  background: transparent;
+  border: 1px solid transparent;
   &:focus-visible {
     outline: 2px solid #2563eb;
     outline-offset: -2px;

@@ -61,9 +61,20 @@ export function PopupVault({ model, actions }) {
           <Alert type="warning" showIcon message="当前页面使用不安全的 HTTP 连接，请确认网站可信。" />
         )}
         <PendingCapture snapshot={snapshot} onSave={saveCapture} onDismiss={dismissCapture} busy={busy} />
-        <div className="popup-section-title">当前网站</div>
-        <div className="popup-site" title={site}>
-          {site}
+        <div className="popup-site-card">
+          <div className="popup-site-header">
+            <div className="popup-section-title">当前网站</div>
+            <span className="popup-site-badge">
+              {canFill
+                ? (sortedMatchedAccounts.length > 0
+                  ? `${sortedMatchedAccounts.length} 项匹配`
+                  : '无匹配')
+                : '非网页'}
+            </span>
+          </div>
+          <div className="popup-site" title={site}>
+            {site}
+          </div>
         </div>
         <Input
           ref={searchInputRef}

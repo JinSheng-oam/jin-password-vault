@@ -1,6 +1,6 @@
-// 暗黑模式
+// 暗黑模式（暗色模式只跟随题名检阅；纸本文册和极简灰白保留各自浅色质感）
 @media (prefers-color-scheme: dark) {
-  html:not([data-theme-style="windows"]) {
+  html[data-theme-style="extension"] {
   @darkBorderColor: #565656;
   .home,
   .search-body {
@@ -24,6 +24,23 @@
     color: #f3f4f6;
     background-color: #303133;
     border-color: @darkBorderColor;
+  }
+  .tree-normal .tree-header {
+    .tree-sync-badge {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #94a3b8;
+      .tree-sync-dot { background-color: #94a3b8; }
+      &.status-success {
+        background-color: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        .tree-sync-dot { background-color: #34d399; }
+      }
+      &.status-error {
+        background-color: rgba(239, 68, 68, 0.16);
+        color: #fca5a5;
+        .tree-sync-dot { background-color: #f87171; }
+      }
+    }
   }
   .account-area .account-list .account-list-header {
     .account-list-count {
@@ -207,7 +224,18 @@
   }
   .export-dialog-content {
     .export-dialog-text {
-      color: #ccc;
+      background-color: rgba(245, 158, 11, 0.15) !important;
+      border-color: rgba(245, 158, 11, 0.3) !important;
+      color: #fbbf24 !important;
+    }
+  }
+
+  .search-result-icon {
+    background-color: #1e293b !important;
+    color: #94a3b8 !important;
+    &.search-result-icon-group {
+      background-color: #1e3a8a !important;
+      color: #60a5fa !important;
     }
   }
   .ai-import-dialog {

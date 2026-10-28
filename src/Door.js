@@ -1,6 +1,13 @@
 import React from 'react'
 import { Button, Input } from 'antd'
-import { EnterOutlined } from '@ant-design/icons'
+import {
+  ArrowRightOutlined,
+  EnterOutlined,
+  InfoCircleOutlined,
+  LockOutlined,
+  SafetyCertificateOutlined,
+  WarningOutlined
+} from '@ant-design/icons'
 
 export default class Door extends React.Component {
   state = {
@@ -11,9 +18,9 @@ export default class Door extends React.Component {
   }
 
   handleEnter = () => {
-    if (this.state.fail) return
+    if (this.state.fail || !this.state.passwordValue) return
     this.props.onVerify(this.state.passwordValue, () => {
-      this.setState({ fail: true })
+      this.setState({ fail: true, passwordValue: '' })
       this.failResetTimer = setTimeout(() => {
         this.setState({ fail: false })
       }, 1000)
@@ -48,24 +55,58 @@ export default class Door extends React.Component {
     const { fail, passwordValue, isCapsLock, isComposition } = this.state
     return (
       <div className={'door-body' + (fail ? ' door-fail' : '')}>
-        <div>
-          <div className={'door-input' + (fail ? ' door-swing' : '')}>
-            <Input.Password
-              autoFocus
-              aria-label='开门密码'
-              bordered={false}
-              visibilityToggle={false}
-              placeholder='开门密码'
-              value={passwordValue}
-              onKeyDown={this.handleInputKeydown}
-              onChange={this.handleInputChange}
-            />
-            <div className='door-input-enter'>
-              <Button type='text' aria-label='解锁密码库' title='解锁密码库' icon={<EnterOutlined />} onClick={this.handleEnter} />
+        <div className='door-container'>
+          <div className='door-card'>
+            <div className='door-brand-badge' aria-hidden='true'>
+              <SafetyCertificateOutlined className='door-brand-icon' />
             </div>
+            <h1 className='door-title'>解锁密码库</h1>
+            <p className='door-subtitle'>请输入开门密码以访问本地安全凭据</p>
+
+            <div className={'door-input' + (fail ? ' door-swing' : '')}>
+              <span className='door-input-prefix' aria-hidden='true'>
+                <LockOutlined />
+              </span>
+              <Input.Password
+                autoFocus
+                aria-label='开门密码'
+                bordered={false}
+                visibilityToggle={false}
+                placeholder='开门密码'
+                value={passwordValue}
+                onKeyDown={this.handleInputKeydown}
+                onChange={this.handleInputChange}
+              />
+              <div className='door-input-enter'>
+                <Button
+                  type='text'
+                  aria-label='解锁密码库'
+                  title='解锁密码库 (Enter)'
+                  disabled={!passwordValue}
+                  icon={passwordValue ? <ArrowRightOutlined /> : <EnterOutlined />}
+                  onClick={this.handleEnter}
+                />
+              </div>
+            </div>
+
             <div className='door-tooltip'>
-              {isCapsLock && <div>键盘大写锁定已打开</div>}
-              {isComposition && <div>请切换到英文输入法</div>}
+              {isCapsLock && (
+                <div className='door-indicator-tag door-indicator-warn'>
+                  <WarningOutlined />
+                  <span>键盘大写锁定已打开</span>
+                </div>
+              )}
+              {isComposition && (
+                <div className='door-indicator-tag door-indicator-info'>
+                  <InfoCircleOutlined />
+                  <span>请切换到英文输入法</span>
+                </div>
+              )}
+              {fail && (
+                <div className='door-indicator-tag door-indicator-error'>
+                  <span>开门密码错误，请重试</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

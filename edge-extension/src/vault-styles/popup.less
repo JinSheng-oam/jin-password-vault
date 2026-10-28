@@ -33,59 +33,108 @@ html.edge-popup-root body.edge-popup-page #root {
   }
 }
 
+.popup-site-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--vault-border);
+  border-radius: 8px;
+  background: var(--vault-surface-soft);
+  transition: border-color 0.16s ease;
+}
+
+.popup-site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .popup-section-title {
   color: var(--vault-muted);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.popup-site-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--vault-surface);
+  border: 1px solid var(--vault-border);
+  color: var(--vault-muted);
+  font-size: 10.5px;
+  font-weight: 500;
 }
 
 .popup-site {
-  margin-top: -4px;
   color: var(--vault-text);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.popup-content > .ant-input-affix-wrapper {
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: 8px;
 }
 
 .popup-scope {
   display: flex;
+  padding: 2px;
   border: 1px solid var(--vault-border);
-  border-radius: 5px;
+  border-radius: 8px;
   background: var(--vault-surface-soft);
-  overflow: hidden;
 
   .ant-radio-button-wrapper {
     flex: 1;
-    height: 30px;
+    height: 28px;
+    line-height: 28px;
     padding: 0;
     border: 0;
+    border-radius: 6px;
     background: transparent;
     color: var(--vault-muted);
     font-size: 12px;
-    line-height: 30px;
+    font-weight: 500;
     text-align: center;
     box-shadow: none;
+    transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 
     &:before {
       display: none;
     }
 
     &:hover {
-      color: var(--vault-primary);
+      color: var(--vault-text);
     }
 
     &.ant-radio-button-wrapper-checked {
       color: #fff !important;
       background: var(--vault-primary) !important;
       font-weight: 600;
+      box-shadow: 0 1px 3px var(--vault-ring-glow);
     }
   }
 }
 
 .popup-search-summary {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--vault-surface-soft);
   color: var(--vault-muted);
-  font-size: 11.5px;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .popup-footer {
@@ -96,18 +145,23 @@ html.edge-popup-root body.edge-popup-page #root {
   padding: 8px 12px;
   border-top: 1px solid var(--vault-border);
   background: var(--vault-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 
   .ant-btn {
     height: 34px;
     min-height: 34px;
     font-size: 12.5px;
+    font-weight: 500;
   }
 
   .vault-open-menu {
     flex: 1;
+    font-weight: 600;
     .anticon-down {
-      margin-left: 4px;
+      margin-left: 5px;
       font-size: 10px;
+      transition: transform 0.18s ease;
     }
   }
 }
@@ -116,18 +170,20 @@ html.edge-popup-root body.edge-popup-page #root {
 .capture-card {
   padding: 10px 12px;
   border: 1px solid #bad3b4;
-  border-radius: 6px;
-  background: #e7efe4;
+  border-radius: 8px;
+  background: #edf5ea;
+  box-shadow: 0 1px 4px rgba(59, 107, 68, 0.08);
 }
 
 .capture-card-head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: #3b6b44;
+  color: #2b5c32;
   & > span {
     margin-top: 2px;
     font-size: 16px;
+    color: #3b7d44;
   }
   div {
     display: flex;
@@ -136,6 +192,7 @@ html.edge-popup-root body.edge-popup-page #root {
   }
   strong {
     font-size: 13px;
+    font-weight: 650;
   }
   span:last-child {
     overflow: hidden;
@@ -150,12 +207,45 @@ html.edge-popup-root body.edge-popup-page #root {
   margin: 6px 0;
   color: var(--vault-text);
   font-size: 12px;
+  font-weight: 500;
   word-break: break-all;
 }
 
 .capture-card .ant-select {
   width: 100%;
   margin-bottom: 8px;
+}
+
+.capture-group-row,
+.capture-new-group-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+
+  .ant-select {
+    flex: 1;
+    margin-bottom: 0 !important;
+  }
+
+  .ant-input {
+    flex: 1;
+    height: 32px;
+    font-size: 12.5px;
+  }
+
+  .ant-btn {
+    height: 32px;
+    font-size: 12px;
+    white-space: nowrap;
+    padding: 0 10px;
+  }
+}
+
+.capture-card-guidance {
+  margin-bottom: 8px;
+  color: var(--vault-muted);
+  font-size: 11px;
 }
 
 .capture-card-actions {

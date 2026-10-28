@@ -8,6 +8,37 @@
   & > div {
     padding-bottom: 10px;
   }
+  .account-form-meta-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+
+    .account-form-meta-type {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      background-color: #f1f5f9;
+      color: #64748b;
+    }
+
+    .account-form-meta-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      background-color: #eff6ff;
+      color: #2563eb;
+      border: 1px solid #dbeafe;
+      font-family: ui-monospace, "Cascadia Mono", monospace;
+    }
+  }
   .account-form-error {
     padding-bottom: 8px;
     color: #cf1322;
@@ -304,6 +335,31 @@
         outline-offset: -2px;
       }
     }
+    .search-result-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background-color: #f1f5f9;
+      color: #64748b;
+      font-size: 15px;
+      flex: 0 0 32px;
+      transition: all 0.16s ease;
+      &.search-result-icon-group {
+        background-color: #eff6ff;
+        color: #2563eb;
+      }
+    }
+    .search-result:hover .search-result-icon:not(.search-result-icon-group) {
+      background-color: #e2e8f0;
+      color: #1e293b;
+    }
+    .search-result.search-selected .search-result-icon:not(.search-result-icon-group) {
+      background-color: #dbeafe;
+      color: #2563eb;
+    }
     .search-result-content {
       display: flex;
       flex: 1;
@@ -406,16 +462,22 @@
 }
 
 .export-dialog-content {
-  // min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   .export-dialog-text {
-    padding-bottom: 12px;
-    color: #666;
-  }
-  & > p {
-    padding-bottom: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: #fffbeb;
+    border: 1px solid #fef3c7;
+    color: #92400e;
+    font-size: 13px;
+    line-height: 1.5;
   }
   .ant-checkbox-wrapper {
-    padding-top: 12px;
+    padding-top: 4px;
+    color: #475569;
+    font-size: 13px;
   }
 }
 
