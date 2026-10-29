@@ -1,6 +1,6 @@
 # Android 手机配套 App
 
-面向个人使用，通过 WebDAV 与 uTools 插件、Windows 独立客户端等支持 `utpm-sync-v1` 的客户端双向同步。Android 最低版本为 7.0（API 24），React Native 固定为 0.87.1。手机支持离线增删改、分组、收藏、搜索、密码历史、随机密码、TOTP、可选生物识别和扫码连接；Android 8.0（API 26）以上还支持认证后手动选择账号的系统自动填充。源码定位见 [Module 导航](MODULE_LAYOUT.md)。
+面向个人使用，通过 WebDAV 与 uTools 插件、Windows 独立客户端等支持 `utpm-sync-v1` 的客户端双向同步。Android 最低版本为 7.0（API 24），React Native 固定为 0.87.1。手机支持离线增删改、分组、收藏、搜索、密码历史、随机密码、TOTP、可选生物识别和扫码连接；Android 8.0（API 26）以上还支持认证后手动选择账号的系统自动填充。
 
 ## 安装与首次连接
 
@@ -69,7 +69,7 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 
 ## 构建
 
-手机独立工具链使用 Node.js 22.x 的 22.13+ 或 24.x 的 24.3+、JDK、Android Platform 37.0、Build Tools 37.0.0、NDK 27.1.12297006、CMake 3.22.1。手机工程的 engines 与 React Native / Metro 0.87.1 对齐，也允许 Node.js 26+；根工程完整工具链的最低版本更高，联合开发时需同时满足两份 engines，详见 [根目录说明](README.md)。依赖安装在 `mobile` 目录执行 `npm ci`。PowerShell 脚本只支持 PowerShell 7。
+手机独立工具链使用 Node.js 22.x 的 22.13+ 或 24.x 的 24.3+、JDK、Android Platform 37.0、Build Tools 37.0.0、NDK 27.1.12297006、CMake 3.22.1。手机工程的 engines 与 React Native / Metro 0.87.1 对齐，也允许 Node.js 26+；根工程完整工具链的最低版本更高，联合开发时需同时满足两份 engines，详见 [根目录说明](../../README.md)。依赖安装在 `mobile` 目录执行 `npm ci`。PowerShell 脚本只支持 PowerShell 7。
 
 **保存格式：UTF-8 with BOM | CRLF**（`scripts/build-mobile.ps1`）
 
@@ -98,4 +98,4 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 
 ## 2026-10-28 同步更新
 
-共享周期调度、错误分类和退避重试、本机加密快照与选择性恢复已接入。全部设备更新后，可在“同步与恢复管理”明确升级协议 2，启用跨端完整回收、设备记录和保守字段合并。操作顺序、版本、容量与维护边界见 [四端同步优化](SYNC_OPTIMIZATION.md)。现场验收按用户要求暂不进行。
+共享周期调度、错误分类和退避重试、本机加密快照与选择性恢复已接入。全部设备更新后，可在“同步与恢复管理”明确升级协议 2，启用跨端完整回收、设备记录和保守字段合并。现场验收按用户要求暂不进行。

@@ -2,7 +2,7 @@
 
 React Native 0.87.1 + TypeScript，Android API 24+。Android 原生模块负责密钥派生、AES-GCM、Keystore、生物识别、加密 SQLite 和 WebDAV 请求。
 
-安装、同步行为、Node.js 版本与 PowerShell 7 构建说明见 [MOBILE_APP.md](../MOBILE_APP.md)，源码职责见 [Module 导航](../MODULE_LAYOUT.md)。
+安装、同步行为、Node.js 版本与 PowerShell 7 构建说明见 [MOBILE_APP.md](../docs/clients/MOBILE_APP.md)。
 
 ```powershell
 npm ci

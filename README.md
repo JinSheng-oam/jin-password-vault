@@ -4,17 +4,13 @@
 
 支持 AI 整理导入、Edge / Chrome 密码 CSV 导入、WebDAV 云备份和历史版本恢复。数据默认保存在本机，适合个人使用和离线场景。
 
-仓库同时提供 Android 配套 App 和 Microsoft Edge Manifest V3 扩展。Android App 通过独立同步目录与电脑端共享密码库；安装、构建、WebDAV 兼容模式和真机验收请参阅 [MOBILE_APP.md](MOBILE_APP.md)。Edge 扩展支持独立 WebDAV 双向同步及离线管理，也可通过本机加密桥接访问 uTools 密码库；两种模式均支持网页填充和确认保存登录信息。安装、配对和独立同步请参阅 [EDGE_EXTENSION.md](EDGE_EXTENSION.md)。
+仓库同时提供 Android 配套 App 和 Microsoft Edge Manifest V3 扩展。Android App 通过独立同步目录与电脑端共享密码库；安装、构建、WebDAV 兼容模式和真机验收请参阅 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Edge 扩展支持独立 WebDAV 双向同步及离线管理，也可通过本机加密桥接访问 uTools 密码库；两种模式均支持网页填充和确认保存登录信息。安装、配对和独立同步请参阅 [EDGE_EXTENSION.md](docs/clients/EDGE_EXTENSION.md)。
 
-仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理与智能导入、TOTP、密码历史、本机健康检查、加密回收站、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](WINDOWS_APP.md)。
+仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理与智能导入、TOTP、密码历史、本机健康检查、加密回收站、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](docs/clients/WINDOWS_APP.md)。
 
 ## 功能特性
 
-开发时可从 [Module 导航](MODULE_LAYOUT.md) 定位各端入口、拆分目录和验证命令。
-
-四端当前功能差异见 [四端功能对照](FOUR_CLIENT_FEATURE_COMPARISON.md)，第 4–6 节的修复、增删落实与验收证据见 [整改记录](FEATURE_REMEDIATION.md)。
-
-2026-10-28 的同步调度、重试、快照恢复、跨端回收、设备及协议升级说明见 [四端同步优化](SYNC_OPTIMIZATION.md)。协议 2 需全部客户端更新后明确启用；原协议仍可使用。
+协议 2 需全部客户端更新后明确启用；原协议仍可使用。
 
 - 分组管理：支持嵌套分组、拖动排序、批量选择和批量移动
 - 安全存储：开门密码使用 BCrypt；账号字段使用带认证的 AES-256-GCM 加密
@@ -35,7 +31,7 @@
 
 ## 快速开始
 
-根工程完整开发与测试使用 Node.js 22.x 的 22.22.2+ 或 24.x 的 24.15+；engines 也允许 Node.js 26+。版本范围由当前 jsdom、Electron 等开发依赖共同决定。Windows 终端使用 `C:\Program Files\PowerShell\7\pwsh.exe`；手机工程的 Node.js 和 Android 工具链要求见 [MOBILE_APP.md](MOBILE_APP.md)。Node 16 的 CI 任务仅检查 uTools preload 语法，不是开发工具链的最低版本。
+根工程完整开发与测试使用 Node.js 22.x 的 22.22.2+ 或 24.x 的 24.15+；engines 也允许 Node.js 26+。版本范围由当前 jsdom、Electron 等开发依赖共同决定。Windows 终端使用 `C:\Program Files\PowerShell\7\pwsh.exe`；手机工程的 Node.js 和 Android 工具链要求见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Node 16 的 CI 任务仅检查 uTools preload 语法，不是开发工具链的最低版本。
 
 ```powershell
 npm install
@@ -68,7 +64,7 @@ npm run check:edge
 npm run package:edge
 ```
 
-Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](MOBILE_APP.md)。自动化检查通过不代表已经完成 Android 真机、实际 uTools、Edge 或实际 WebDAV 验收。
+Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。自动化检查通过不代表已经完成 Android 真机、实际 uTools、Edge 或实际 WebDAV 验收。
 
 ## 使用提示
 

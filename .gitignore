@@ -14,7 +14,8 @@
 /.impeccable/
 
 # local development documents and generated handoff material
-/docs/
+/docs/dev/
+/docs/design/
 **/DESIGN.md
 **/DESIGN-*.md
 **/PROJECT_STATUS.md

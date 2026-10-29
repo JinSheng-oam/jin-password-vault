@@ -15,7 +15,7 @@ npm run windows:package
 
 `windows:package` 生成 Windows x64 用户级 NSIS 安装程序到 `artifacts/windows/`。该目录与 `windows-build/` 均为本地构建产物，不提交仓库。当前工作区遵循 AGENTS.md：终端命令使用 PowerShell 7；新增 PowerShell 脚本使用 UTF-8 BOM 和 CRLF。
 
-`windows:dev` 持续编译并启动开发客户端，主进程变化会重启以重新注册 IPC，页面变化触发重载。源码职责见 [Module 导航](MODULE_LAYOUT.md)；开发数据目录与发行版分开。
+`windows:dev` 持续编译并启动开发客户端，主进程变化会重启以重新注册 IPC，页面变化触发重载。开发数据目录与发行版分开。
 
 ## 首次使用
 
@@ -58,6 +58,6 @@ npm run windows:package
 
 ## 2026-10-28 同步更新
 
-共享周期调度、错误分类和退避重试、本机加密快照与选择性恢复已接入。全部设备更新后，可在“同步与恢复管理”明确升级协议 2，启用跨端完整回收、设备记录和保守字段合并。操作顺序、版本、容量与维护边界见 [四端同步优化](SYNC_OPTIMIZATION.md)。现场验收按用户要求暂不进行。
+共享周期调度、错误分类和退避重试、本机加密快照与选择性恢复已接入。全部设备更新后，可在“同步与恢复管理”明确升级协议 2，启用跨端完整回收、设备记录和保守字段合并。现场验收按用户要求暂不进行。
 
 Windows 会话密钥仅保存在进程内存；旧 session.json 中的 standaloneSession 字段由新版本启动时退役，不恢复旧会话。修改主密码、同步代次和备份操作仍需显式确认。
