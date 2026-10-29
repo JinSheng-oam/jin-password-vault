@@ -39,6 +39,42 @@ const open = (envelope, keyIV, config, passwordHash) => {
   if (state.vaultId !== header.vaultId || state.epoch !== header.epoch || state.protocol !== header.protocol) throw new Error('同步文件标识不一致')
   return state
 }
+
+// Compare all account data in memory; authenticated plaintext never enters the sync state.
+function equivalentAccount (entries, keyIV) {
+  if (!keyIV?.keyV2 || entries.length < 2 || entries.some(entry => !entry.doc || !entry.doc._id.startsWith('account/'))) return null
+  const decrypt = value => {
+    const parts = value.split(':')
+    if (parts.length !== 4 || parts[0] !== 'v2') throw new Error('invalid ciphertext')
+    const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(keyIV.keyV2, 'hex'), Buffer.from(parts[1], 'hex'))
+    decipher.setAuthTag(Buffer.from(parts[2], 'hex'))
+    return Buffer.concat([decipher.update(Buffer.from(parts[3], 'hex')), decipher.final()]).toString('utf8')
+  }
+  try {
+    const normalize = doc => {
+      const value = core.cleanDoc(doc)
+      for (const field of ['updateAt', 'lastUsedAt']) {
+        if (value[field] !== undefined && (typeof value[field] !== 'number' || !Number.isFinite(value[field]))) throw new Error('invalid timestamp')
+        delete value[field]
+      }
+      for (const field of core.FIELDS) {
+        if (value[field] === '') delete value[field]
+        else if (value[field] !== undefined && value[field] !== null) value[field] = decrypt(value[field])
+      }
+      if (Array.isArray(value.passwordHistory)) value.passwordHistory = value.passwordHistory.map(item => ({ ...item, ...(item.value ? { value: decrypt(item.value) } : {}) }))
+      return core.stable(value)
+    }
+    const first = normalize(entries[0].doc)
+    if (entries.some(entry => normalize(entry.doc) !== first)) return null
+    const result = core.cleanDoc(entries[0].doc)
+    for (const field of ['updateAt', 'lastUsedAt']) {
+      const values = entries.map(entry => entry.doc[field]).filter(value => value !== undefined)
+      if (values.length) result[field] = Math.max(...values)
+    }
+    return result
+  } catch (_) { return null }
+}
+
 function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
   const randomId = () => crypto.randomBytes(16).toString('hex')
   let memory = null
@@ -58,6 +94,14 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
   let status = { enabled: false, busy: false, pending: 0, conflicts: 0, lastSuccess: 0, error: '' }
   let remoteCache = {}
   const currentDocs = () => db.allDocs().filter(doc => core.isBusinessRecord(doc._id)).map(core.cleanDoc)
+  const resolveEquivalent = (state, key) => {
+    let next = state
+    for (const conflict of core.conflicts(state)) {
+      const doc = equivalentAccount(conflict.entries, key)
+      if (doc) next = core.write(next, deviceId, conflict.id, doc)
+    }
+    return next
+  }
   const load = () => {
     if (!memory && statePath) memory = readFile(statePath)
     return memory
@@ -71,7 +115,13 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
     if (statePath) writeFile(statePath, next)
     memory = core.clone(next)
   }
-  const assertResult = result => { if (!result || result.error || result.ok === false) throw new Error('同步本地写入失败') }
+  const assertResult = result => {
+    if (!result || result.error || result.ok === false) {
+      const error = new Error(result?.name === 'conflict' ? '账号版本已变化' : '同步本地写入失败')
+      if (result?.name === 'conflict') error.name = 'conflict'
+      throw error
+    }
+  }
   const replace = docs => {
     const desired = new Map(docs.map(doc => [doc._id, doc]))
     db.allDocs().filter(doc => core.isRecord(doc._id)).forEach(doc => {
@@ -126,7 +176,7 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
       return result
     } catch (error) {
       status.error = error.message
-      const failure = { error: true, message: error.message }
+      const failure = { error: true, message: error.message, ...(error.name === 'conflict' ? { name: 'conflict' } : {}) }
       return Array.isArray(input) ? input.map(() => failure) : failure
     }
   }
@@ -179,7 +229,7 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
         const state = core.reconcile(current.state, deviceId, currentDocs())
         const remoteState = open(remote.envelope, key, getConfig(), getHash())
         if (remoteState.protocol < state.protocol && !current.protocolUpgradePending) throw syncError('SYNC_GENERATION_CHANGED', '云端协议已回退，请保留本机数据并核对备份')
-        const merged = maintenance.heartbeat(core.merge(state, remoteState), deviceId, 'uTools')
+        const merged = resolveEquivalent(maintenance.heartbeat(core.merge(state, remoteState), deviceId, 'uTools'), key)
         // Persist merged versions before network I/O, so local edits can build on them.
         transaction({ ...current, state: merged, pending: current.pending || 0 }, core.materialize(merged))
         onChanged()
@@ -233,7 +283,20 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
     return getStatus()
   }
   const stop = () => { cancelGeneration++; runtime.stop(); remoteCache = {} }
-  const listConflicts = () => { if (!getKey()) throw new Error('密码库已锁定'); return load() ? core.conflicts(load().state) : [] }
+  const listConflicts = () => {
+    const key = getKey()
+    if (!key) throw new Error('密码库已锁定')
+    const local = load()
+    if (!local) return []
+    if (!local.enabled || busy) return core.conflicts(local.state)
+    const next = resolveEquivalent(core.reconcile(local.state, deviceId, currentDocs()), key)
+    if (core.stable(next) !== core.stable(local.state)) {
+      transaction({ ...local, state: next, pending: (local.pending || 0) + 1 }, core.materialize(next))
+      if (!core.conflicts(next).length && /^此记录存在同步冲突/.test(status.error)) status.error = ''
+      onChanged(); schedule()
+    }
+    return core.conflicts(next)
+  }
   const resolveConflict = ({ id, index, fingerprint, copyIndex = -1 }) => {
     if (!getKey()) throw new Error('密码库已锁定')
     const local = load()
@@ -342,4 +405,4 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
   }
   return { db: trackedDb, getStatus, enable, disable, sync, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
 }
-module.exports = { seal, open, createDesktopSync }
+module.exports = { seal, open, equivalentAccount, createDesktopSync }

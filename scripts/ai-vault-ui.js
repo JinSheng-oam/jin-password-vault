@@ -238,6 +238,41 @@ async function main () {
         await page.waitForTimeout(50)
         assert.equal(await page.evaluate(() => window.homeRef.state.selectedGroupId), 'group/target')
         console.log('PASS home reload preserves moved account and restores group by ID')
+        const save = await page.evaluate(() => {
+          const originalGet = window.utools.db.get
+          const originalDb = window.services.vaultDb
+          const base = { _id: 'account/fixture', _rev: '1', title: 'before', remark: 'old', updateAt: 1 }
+          let stored = { ...base, _rev: '2', remark: 'remote', updateAt: 2 }
+          window.utools.db.get = () => ({ ...stored })
+          window.services.vaultDb = { put: doc => {
+            if (doc._rev !== stored._rev) return { error: true, name: 'conflict' }
+            stored = { ...doc, _rev: '3' }; return { ok: true, rev: '3' }
+          } }
+          const local = { ...base, title: 'local', updateAt: 3 }
+          const merged = window.homeRef.writeAccountDoc(local, base)
+          const mergedDoc = { ...stored }
+          stored = { ...base, _rev: '4', title: 'other' }
+          const blocked = window.homeRef.writeAccountDoc({ ...base, title: 'local' }, base)
+          const account = { _id: 'account/fixture', _rev: '1', title: 'before', tags: [] }
+          const form = new window.AccountForm({ data: account, keyIV: {}, decryptAccountDic: { [account._id]: {} }, onUpdate: () => false })
+          form.setState = update => Object.assign(form.state, update)
+          window.services.encryptValue = (key, value) => value
+          form.handleInputChang('title')({ target: { value: 'unsaved' } })
+          form.flushPendingChanges()
+          const retained = form.pendingFieldValues.title
+          form.props.onUpdate = () => true
+          form.flushPendingChanges()
+          const cleared = form.pendingFieldValues === null
+          window.utools.db.get = originalGet; window.services.vaultDb = originalDb
+          return { merged, mergedDoc, blocked, after: stored.title, retained, cleared }
+        })
+        assert.equal(save.merged, true)
+        assert.equal(save.mergedDoc.title, 'local')
+        assert.equal(save.mergedDoc.remark, 'remote')
+        assert.equal(save.blocked, false)
+        assert.equal(save.after, 'other')
+        assert.equal(save.retained, 'unsaved')
+        assert.equal(save.cleared, true)
         const importedToEmptyGroup = await page.evaluate(() => {
           const home = window.homeRef
           const previous = { ensure: home.ensureAiGroupPath, encrypt: window.services.encryptValue, create: window.services.createDocumentId, db: window.services.vaultDb }

@@ -3,6 +3,7 @@ const ReactDOM = require('react-dom')
 const { ConfigProvider, theme } = require('antd')
 const AIVaultDialog = require('../../src/AIVaultDialog').default
 const Home = require('../../src/Home').default
+window.AccountForm = require('../../src/AccountForm').default
 const VaultSettings = require('../../src/Reset').default
 window.AiSettings = require('../../src/settings/AiSettings').default
 window.AiImport = require('../../src/AIImportDialog').default

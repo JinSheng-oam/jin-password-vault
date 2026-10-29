@@ -1289,6 +1289,28 @@
     }
   }
 
+.sync-conflicts-modal {
+  max-width: calc(100vw - 24px);
+  .ant-modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 24px);
+    overflow: hidden;
+  }
+  .ant-modal-header { flex-shrink: 0; }
+  .ant-modal-body { min-height: 0; overflow-y: auto; }
+  .setting-conflicts-container { max-height: none; overflow: visible; }
+  .setting-conflict-header { gap: 8px; }
+  .setting-conflict-title { min-width: 0; overflow-wrap: anywhere; }
+  .setting-conflict-id { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+  .setting-conflict-details .setting-conflict-detail-row {
+    min-width: 0;
+    > :not(.setting-conflict-label) { min-width: 0; overflow-wrap: anywhere; }
+    > .ant-input-affix-wrapper { flex: 1; }
+  }
+  .setting-conflict-details .setting-conflict-label { flex: none; white-space: nowrap; }
+}
+
   .setting-conflicts-container {
     display: flex;
     flex-direction: column;

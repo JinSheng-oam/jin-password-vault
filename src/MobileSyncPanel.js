@@ -13,6 +13,7 @@ export default function MobileSyncPanel ({ keyIV }) {
   const [allowHttp, setAllowHttp] = React.useState(false)
   const [status, setStatus] = React.useState(window.services.mobileSync.getStatus())
   const [error, setError] = React.useState('')
+  const [notice, setNotice] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [conflicts, setConflicts] = React.useState([])
   const [unlockRequest, setUnlockRequest] = React.useState(null)
@@ -39,10 +40,13 @@ export default function MobileSyncPanel ({ keyIV }) {
   })
   const enable = reset => {
     if (window.services.getVaultSessionStatus().unlocked) return initializeSync(reset)
+    requestUnlock({ reset })
+  }
+  const requestUnlock = request => {
     setError('')
     setMasterPassword('')
     setUnlockError('')
-    setUnlockRequest({ reset })
+    setUnlockRequest(request)
   }
   const cancelUnlock = () => {
     setUnlockRequest(null)
@@ -58,13 +62,22 @@ export default function MobileSyncPanel ({ keyIV }) {
       setUnlockError(e.message || '主密码验证失败')
       return
     }
-    const { reset, pair } = unlockRequest
+    const { reset, pair, conflicts: show, sync } = unlockRequest
     cancelUnlock()
     if (pair) return run(() => setPairing(window.services.mobileSync.pairing()))
+    if (show) return showConflicts()
+    if (sync) return run(() => window.services.mobileSync.sync())
     return initializeSync(reset)
   }
   const showConflicts = () => {
-    try { setConflicts(window.services.mobileSync.listConflicts()) } catch (e) { setError(e.message) }
+    if (!window.services.getVaultSessionStatus().unlocked) return requestUnlock({ conflicts: true })
+    try {
+      const previous = window.services.mobileSync.getStatus().conflicts || 0
+      const remaining = window.services.mobileSync.listConflicts()
+      setStatus(window.services.mobileSync.getStatus())
+      setError(''); setConflicts(remaining)
+      setNotice(previous > remaining.length ? `已自动合并 ${previous - remaining.length} 条内容一致的冲突` : remaining.length ? '' : '当前没有待处理冲突')
+    } catch (e) { setNotice(''); setError(e.message) }
   }
   const label = doc => {
     if (!doc) return '删除此记录'
@@ -191,12 +204,15 @@ export default function MobileSyncPanel ({ keyIV }) {
           <div className='setting-edge-actions'>
             <Button disabled={busy || status.busy} onClick={() => {
               if (window.services.getVaultSessionStatus().unlocked) return run(() => setPairing(window.services.mobileSync.pairing()))
-              setMasterPassword(''); setUnlockError(''); setUnlockRequest({ pair: true })
+              requestUnlock({ pair: true })
             }}>扫码连接手机</Button>
             <Button
               type='primary'
               loading={busy || status.busy}
-              onClick={() => run(() => window.services.mobileSync.sync())}
+              onClick={() => {
+                if (!window.services.getVaultSessionStatus().unlocked) return requestUnlock({ sync: true })
+                return run(() => window.services.mobileSync.sync())
+              }}
             >
               立即同步
             </Button>
@@ -230,6 +246,7 @@ export default function MobileSyncPanel ({ keyIV }) {
           <Alert type='error' showIcon message={error || status.error} />
         </div>
       )}
+      {notice && !error && <div className='setting-mobile-alert'><Alert type='success' showIcon message={notice} /></div>}
       {status.warning && (
         <div className='setting-mobile-alert'>
           <Alert type='warning' showIcon message={status.warning} />
@@ -237,9 +254,9 @@ export default function MobileSyncPanel ({ keyIV }) {
       )}
 
       <Modal
-        title={unlockRequest?.pair ? '验证主密码以生成配对码' : '验证主密码以初始化同步'}
+        title={unlockRequest?.pair ? '验证主密码以生成配对码' : unlockRequest?.conflicts ? '验证主密码以处理冲突' : unlockRequest?.sync ? '验证主密码以同步' : '验证主密码以初始化同步'}
         open={unlockRequest !== null}
-        okText='验证并初始化'
+        okText={unlockRequest?.pair || unlockRequest?.conflicts || unlockRequest?.sync ? '验证并继续' : '验证并初始化'}
         cancelText='取消'
         onOk={unlockAndInitialize}
         onCancel={cancelUnlock}
@@ -265,6 +282,8 @@ export default function MobileSyncPanel ({ keyIV }) {
         title='选择保留的冲突版本'
         open={conflicts.length > 0}
         width={620}
+        centered
+        className='sync-conflicts-modal'
         footer={null}
         onCancel={() => setConflicts([])}
       >

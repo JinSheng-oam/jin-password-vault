@@ -155,6 +155,10 @@ export default class AccountForm extends React.Component {
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
     if (nextProps.data._id !== this.props.data._id) {
       this.flushPendingChanges()
+      this.pendingFieldValues = null
+      this.pendingDoc = null
+      this.pendingKeyIV = null
+      this.pendingBaseDoc = null
       this.handleCloseTotpEditor()
     }
     this.setState(this.readAccountState(nextProps.data, nextProps.keyIV))
@@ -162,6 +166,7 @@ export default class AccountForm extends React.Component {
 
   handleInputChang = field => e => {
     const value = e.target.value
+    if (!this.pendingFieldValues) this.pendingBaseDoc = JSON.parse(JSON.stringify(this.props.data))
     if (field === 'password' && this.passwordEditingOriginalValue === undefined) {
       this.passwordEditingOriginalValue = this.state.passwordValue
       this.passwordHistoryRecorded = false
@@ -209,10 +214,17 @@ export default class AccountForm extends React.Component {
     })
     // 记录修改时间，供帐号列表按修改时间排序
     doc.updateAt = Date.now()
-    this.pendingFieldValues = null
-    this.pendingDoc = null
-    this.pendingKeyIV = null
-    this.props.onUpdate(doc)
+    if (this.props.onUpdate(doc, this.pendingBaseDoc)) {
+      this.pendingFieldValues = null
+      this.pendingDoc = null
+      this.pendingKeyIV = null
+      this.pendingBaseDoc = null
+      this.setState({ dataError: '' })
+      return true
+    } else {
+      this.setState({ dataError: '修改尚未保存，请处理提示后重新编辑重试' })
+      return false
+    }
   }
 
   appendPasswordHistory = (doc, nextPasswordValue) => {
@@ -259,12 +271,14 @@ export default class AccountForm extends React.Component {
 
   // 收藏：直接写回当前帐号文档，和编辑字段走同一套冲突重试逻辑
   handleToggleFavorite = () => {
+    if (this.pendingFieldValues && this.flushPendingChanges() === false) return
     const doc = this.props.data
     if (!doc) return
+    const baseDoc = JSON.parse(JSON.stringify(doc))
     const nextFavorite = !doc.favorite
     if (nextFavorite) doc.favorite = true
     else delete doc.favorite
-    if (this.props.onUpdate(doc)) {
+    if (this.props.onUpdate(doc, baseDoc)) {
       this.setState({ dataError: '' })
       return
     }
@@ -274,10 +288,15 @@ export default class AccountForm extends React.Component {
   }
 
   markAccountUsed = () => {
+    if (this.pendingFieldValues && this.flushPendingChanges() === false) return
     const doc = this.props.data
     if (!doc || !doc._id) return
+    const baseDoc = JSON.parse(JSON.stringify(doc))
     doc.lastUsedAt = Date.now()
-    this.props.onUpdate(doc)
+    if (!this.props.onUpdate(doc, baseDoc)) {
+      if (Object.prototype.hasOwnProperty.call(baseDoc, 'lastUsedAt')) doc.lastUsedAt = baseDoc.lastUsedAt
+      else delete doc.lastUsedAt
+    }
   }
 
   handleAutofill = async (submit = false) => {
@@ -392,10 +411,12 @@ export default class AccountForm extends React.Component {
   }
 
   handleDeletePasswordHistory = (rawIndex) => {
+    if (this.pendingFieldValues && this.flushPendingChanges() === false) return
     const doc = this.props.data
     if (!Array.isArray(doc.passwordHistory)) return
+    const baseDoc = JSON.parse(JSON.stringify(doc))
     doc.passwordHistory = doc.passwordHistory.filter((item, index) => index !== rawIndex)
-    this.props.onUpdate(doc)
+    if (!this.props.onUpdate(doc, baseDoc)) doc.passwordHistory = baseDoc.passwordHistory
     this.forceUpdate()
   }
 
@@ -468,6 +489,7 @@ export default class AccountForm extends React.Component {
   }
 
   handleSaveTotp = () => {
+    if (this.pendingFieldValues && this.flushPendingChanges() === false) return
     const doc = this.props.data
     if (!doc) return
     let parsed = null
@@ -476,9 +498,10 @@ export default class AccountForm extends React.Component {
     } catch (error) {
       return this.setState({ totpError: error.message || '动态验证码格式不正确' })
     }
+    const baseDoc = JSON.parse(JSON.stringify(doc))
     const previous = doc.totp
     doc.totp = window.services.encryptValue(this.props.keyIV, parsed.secret)
-    if (!this.props.onUpdate(doc)) {
+    if (!this.props.onUpdate(doc, baseDoc)) {
       if (previous) doc.totp = previous
       else delete doc.totp
       return this.setState({ totpError: '动态验证码保存失败' })
@@ -489,11 +512,13 @@ export default class AccountForm extends React.Component {
   }
 
   handleClearTotp = () => {
+    if (this.pendingFieldValues && this.flushPendingChanges() === false) return
     const doc = this.props.data
     if (!doc || !doc.totp) return
+    const baseDoc = JSON.parse(JSON.stringify(doc))
     const previous = doc.totp
     delete doc.totp
-    if (!this.props.onUpdate(doc)) {
+    if (!this.props.onUpdate(doc, baseDoc)) {
       doc.totp = previous
       this.setState({ dataError: '清除动态验证码失败' })
       return

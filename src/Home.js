@@ -204,8 +204,8 @@ class Home extends React.Component {
 
   reloadAfterMobileSync = () => this.reloadAfterAi()
 
-  alertDbError = () => {
-    this.showMessage('数据写入错误，保存失败', 'error')
+  alertDbError = (message = '数据写入错误，保存失败') => {
+    this.showMessage(message, 'error')
   }
 
   getWebdavAutoSyncConfig = () => {
@@ -418,13 +418,13 @@ class Home extends React.Component {
     this.setState({ selectedGroupId })
   }
 
-  handleAccountUpdate = (account) => {
-    const updated = this.writeAccountDoc(account)
+  handleAccountUpdate = (account, baseDoc) => {
+    const updated = this.writeAccountDoc(account, baseDoc)
     if (updated) this.refreshDecryptedCache(account)
     return updated
   }
 
-  writeAccountDoc = (account) => {
+  writeAccountDoc = (account, baseDoc) => {
     const result = window.services.vaultDb.put(account)
     if (result.ok) {
       account._rev = result.rev
@@ -436,17 +436,34 @@ class Home extends React.Component {
           this.alertDbError()
           return false
         }
-        account._rev = newdoc._rev
-        const retry = window.services.vaultDb.put(account)
+        if (!baseDoc) {
+          this.alertDbError('账号已被其他操作修改，请刷新后重试')
+          return false
+        }
+        const fields = new Set([...Object.keys(baseDoc), ...Object.keys(account)])
+        fields.delete('_rev')
+        const changed = [...fields].filter(field => JSON.stringify(baseDoc[field]) !== JSON.stringify(account[field]))
+        if (changed.some(field => field !== 'updateAt' && JSON.stringify(baseDoc[field]) !== JSON.stringify(newdoc[field]) && JSON.stringify(account[field]) !== JSON.stringify(newdoc[field]))) {
+          this.alertDbError('账号内容已被其他操作修改，请核对后重试')
+          return false
+        }
+        const merged = { ...newdoc }
+        changed.forEach(field => {
+          if (Object.prototype.hasOwnProperty.call(account, field)) merged[field] = account[field]
+          else delete merged[field]
+        })
+        if (changed.includes('updateAt')) merged.updateAt = Math.max(account.updateAt || 0, newdoc.updateAt || 0)
+        const retry = window.services.vaultDb.put(merged)
         if (retry.ok) {
-          account._rev = retry.rev
+          Object.keys(account).forEach(field => delete account[field])
+          Object.assign(account, merged, { _rev: retry.rev })
           return true
         } else {
           this.alertDbError()
           return false
         }
       } else {
-        this.alertDbError()
+        this.alertDbError(result.message === '此记录存在同步冲突，请先处理' ? '该账号存在同步冲突，请在双端同步中处理后重试' : undefined)
         return false
       }
     }

@@ -49,6 +49,9 @@ async function main () {
         window.compatWarning = initial.lock ? '兼容模式：服务不支持条件写入，使用独占锁串行上传。' : ''
         window.syncCalls = []
         window.unlockCalls = 0
+        window.manualSyncCalls = 0
+        window.autoMergeFixture = false
+        window.autoMergedFixture = false
         window.services = {
           getVaultSessionStatus: () => ({ unlocked: window.sessionUnlocked }),
           unlockVaultSession: password => {
@@ -57,13 +60,16 @@ async function main () {
             window.sessionUnlocked = true
           },
           mobileSync: {
-            getStatus: () => ({ enabled: window.syncCalls.length > 0, pending: 0, conflicts: 0, warning: window.syncCalls.length ? window.compatWarning : '' }),
+            getStatus: () => ({ enabled: window.syncCalls.length > 0, pending: 0, conflicts: window.syncCalls.length && !window.autoMergedFixture ? 1 : 0, warning: window.syncCalls.length ? window.compatWarning : '' }),
             enable: async args => {
               assertUnlocked()
               window.syncCalls.push(args)
             },
-            pairing: () => { assertUnlocked(); return {code: 'utpm-pair:invented-encrypted-fixture', expiresAt: Date.now() + 5000} }
-          }
+            pairing: () => { assertUnlocked(); return {code: 'utpm-pair:invented-encrypted-fixture', expiresAt: Date.now() + 5000} },
+            listConflicts: () => { assertUnlocked(); if (window.autoMergeFixture) { window.autoMergedFixture = true; return [] } return [{ id: 'account/fixture', entries: [{ doc: { title: '测试账号', username: 'fictional-user', link: 'https://example.invalid/login', password: 'fictional-password', remark: '虚构说明' } }, { doc: { title: '测试账号', password: 'other-fictional-password' } }] }] },
+            sync: () => { assertUnlocked(); window.manualSyncCalls++ }
+          },
+          decryptValue: (key, value) => value
         }
         function assertUnlocked () { if (!window.sessionUnlocked) throw new Error('请先使用主密码解锁') }
       }, scenario)
@@ -118,6 +124,42 @@ async function main () {
       })
       assert.equal(scanned, 'utpm-pair:invented-encrypted-fixture')
       await pairing.waitFor({state: 'hidden', timeout: 10000})
+      await page.evaluate(() => { window.sessionUnlocked = false })
+      await page.getByRole('button', { name: /处理冲突/ }).click()
+      const conflictUnlock = page.getByRole('dialog').filter({ hasText: '验证主密码以处理冲突' })
+      await conflictUnlock.getByLabel('密码库主密码').fill('wrong-master')
+      await conflictUnlock.getByRole('button', { name: '验证并继续' }).click()
+      await conflictUnlock.getByText('开门密码错误', { exact: true }).waitFor()
+      await conflictUnlock.getByLabel('密码库主密码').fill('fixture-master')
+      await conflictUnlock.getByRole('button', { name: '验证并继续' }).click()
+      const conflicts = page.getByRole('dialog').filter({ hasText: '选择保留的冲突版本' })
+      await conflicts.getByText('测试账号', { exact: true }).first().waitFor()
+      if (unlocked) for (const viewport of [{ width: 800, height: 600 }, { width: 683, height: 358 }, { width: 360, height: 600 }]) {
+        await page.setViewportSize(viewport)
+        const content = conflicts.locator('.ant-modal-content')
+        const box = await content.boundingBox()
+        assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, JSON.stringify(box))
+        assert.equal(await conflicts.locator('.setting-conflict-label').filter({ hasText: '密码' }).first().evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap')
+        await conflicts.getByRole('button', { name: '使用此版本' }).last().scrollIntoViewIfNeeded()
+        const action = await conflicts.getByRole('button', { name: '使用此版本' }).last().boundingBox()
+        const currentBox = await content.boundingBox()
+        assert.ok(action.y >= currentBox.y && action.y + action.height <= currentBox.y + currentBox.height + 1, JSON.stringify({ viewport, currentBox, action }))
+        assert.ok(await conflicts.locator('.ant-modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      }
+      await conflicts.getByRole('button', { name: 'Close' }).click()
+      await conflicts.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal-wrap')].every(el => getComputedStyle(el).display === 'none'))
+      await page.evaluate(() => { window.autoMergeFixture = true })
+      await page.getByRole('button', { name: /处理冲突/ }).click()
+      await page.getByText('已自动合并 1 条内容一致的冲突', { exact: true }).waitFor()
+      await page.evaluate(() => { window.sessionUnlocked = false })
+      await page.getByRole('button', { name: '立即同步', exact: true }).click()
+      const syncUnlock = page.getByRole('dialog').filter({ hasText: '验证主密码以同步' })
+      await syncUnlock.getByLabel('密码库主密码').fill('fixture-master')
+      await syncUnlock.getByRole('button', { name: '验证并继续' }).click()
+      await page.waitForFunction(() => window.manualSyncCalls === 1)
+      await syncUnlock.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal-wrap')].every(el => getComputedStyle(el).display === 'none'))
       await page.evaluate(() => {
         window.maintenanceCalls = []
         window.services.mobileSync.manage = async params => {
@@ -126,9 +168,9 @@ async function main () {
           return { protocol: 2, revision: 5, accounts: 1, tombstones: 1, bytes: 1024, devices: [], recovery: [], snapshots: [{ id: 'fixture-snapshot', createdAt: 1000, accounts: 1, reason: '测试快照' }] }
         }
       })
-      await page.getByRole('button', {name: '同步与恢复管理', exact: true}).click()
-      const management = page.getByRole('dialog').filter({hasText: '本机恢复快照'})
-      await management.getByRole('button', {name: '预览恢复', exact: true}).click()
+      await page.getByText('同步与恢复管理', { exact: true }).click()
+      const management = page.getByRole('dialog').filter({hasText: '同步与恢复管理'})
+      await management.getByRole('button', {name: /预览恢复/}).click()
       assert.equal(await management.getByRole('button', {name: '确认选择性恢复', exact: true}).isDisabled(), true)
       await management.getByRole('checkbox', {name: 'Fixture restore · login'}).check()
       await management.getByRole('button', {name: '确认选择性恢复', exact: true}).click()

@@ -10,7 +10,7 @@ const { createRequire } = require('node:module')
 const { JSDOM } = require('jsdom')
 const { EventEmitter } = require('node:events')
 const core = require('../public/mobile-sync-core')
-const { seal, open, createDesktopSync } = require('../public/mobile-sync')
+const { seal, open, equivalentAccount, createDesktopSync } = require('../public/mobile-sync')
 const { createTransport } = require('../public/mobile-sync-transport')
 const bcrypt = require('../public/bcrypt/bcrypt')
 const { createPairing } = require('../public/mobile-pairing')
@@ -99,6 +99,23 @@ const group = { _id: 'group/main', name: '工作 / 子分组', parentId: '' }
 const account = { _id: 'account/a', groupId: group._id, title: field('中文账号'), username: field('user+特殊@example.com'), password: field('🔐密碼\n<>'), remark: '', link: field('https://example.com/login'), totp: field('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'), passwordHistory: [{ value: field('旧密码'), updateAt: 123 }] }
 const initial = () => core.createState('vault-12345678', 'epoch-12345678', deviceA, [group, account])
 
+test('equal plaintext encrypted separately is equivalent only when every protected field matches', () => {
+  const first = { ...account, updateAt: 10, lastUsedAt: 20, extra: { safe: true } }
+  const same = { ...first, title: field('中文账号'), username: field('user+特殊@example.com'), password: field('🔐密碼\n<>'), link: field('https://example.com/login'), totp: field('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'), passwordHistory: [{ value: field('旧密码'), updateAt: 123 }], updateAt: 11, lastUsedAt: 19 }
+  const entries = [{ doc: first }, { doc: same }]
+  const merged = equivalentAccount(entries, key)
+  assert.equal(merged.password, first.password)
+  assert.equal(merged.updateAt, 11)
+  assert.equal(merged.lastUsedAt, 20)
+  for (const change of [
+    { password: field('different') }, { totp: field('different') },
+    { passwordHistory: [{ value: field('different'), updateAt: 123 }] },
+    { extra: { safe: false } }, { groupId: 'group/else' }, { title: 'v2:invalid' }
+  ]) assert.equal(equivalentAccount([{ doc: first }, { doc: { ...same, ...change } }], key), null)
+  assert.equal(equivalentAccount([{ doc: first }, { doc: null }], key), null)
+  assert.equal(equivalentAccount(entries, { keyV2: crypto.randomBytes(32).toString('hex') }), null)
+})
+
 test('causal merge preserves independent offline edits, concurrent changes and deletion conflicts', () => {
   const base = initial()
   const a = core.write(base, deviceA, account._id, { ...account, username: field('电脑修改') })
@@ -163,7 +180,7 @@ function makeDb (docs) {
   const db = {
     get: id => map.has(id) ? core.clone(map.get(id)) : null,
     allDocs: (prefix = '') => [...map.values()].filter(d => d._id.startsWith(prefix)).map(core.clone),
-    put: doc => { if (fail) { fail = false; return { error: true } } const previous = map.get(doc._id); if (previous && previous._rev !== doc._rev) return { error: true }; const rev = String(++revision); map.set(doc._id, { ...core.clone(doc), _rev: rev }); return { ok: true, id: doc._id, rev } },
+    put: doc => { if (fail) { fail = false; return { error: true } } const previous = map.get(doc._id); if (previous && previous._rev !== doc._rev) return { error: true, name: 'conflict' }; const rev = String(++revision); map.set(doc._id, { ...core.clone(doc), _rev: rev }); return { ok: true, id: doc._id, rev } },
     remove: doc => { const previous = map.get(doc._id); if (!previous || previous._rev !== doc._rev) return { error: true }; map.delete(doc._id); return { ok: true } },
     bulkDocs: docs => docs.map(db.put),
     fail: () => { fail = true }
@@ -209,6 +226,32 @@ async function serverFixture (ignoreConditions = false, locking = false) {
   })
   return { url, files, transport: createTransport(request, core.syncUrl(url, true), () => crypto.randomBytes(8).toString('hex')), delay: fn => { delayNextGet = fn }, close: () => new Promise(resolve => server.close(resolve)) }
 }
+
+test('sync safely converges concurrent identical account edits without losing clocks', async () => {
+  const server = await serverFixture()
+  const values = new Map()
+  const settings = { getItem: id => values.get(id), setItem: (id, value) => values.set(id, value) }
+  const db = makeDb([group, account])
+  const controller = createDesktopSync({ db, getKey: () => key, getConfig: () => config, getHash: () => hash, settings })
+  try {
+    await controller.enable({ url: server.url, username: 'fixture', password: 'fixture', allowHttp: true })
+    const remote = await server.transport.read()
+    const base = open(remote.envelope, key, config, hash)
+    const remoteState = core.write(base, deviceB, account._id, { ...account, title: field('相同标题'), updateAt: 20 })
+    const current = db.get(account._id)
+    assert.ok(controller.db.put({ ...current, title: field('相同标题'), updateAt: 10 }).ok)
+    controller.stop()
+    assert.ok(await server.transport.put(seal(remoteState, key, config, hash), remote.etag))
+    await controller.sync()
+    assert.equal(controller.getStatus().conflicts, 0)
+    assert.equal(db.get(account._id).updateAt, 20)
+    const synced = open((await server.transport.read()).envelope, key, config, hash)
+    assert.equal(synced.records[account._id].length, 1)
+    assert.ok(core.dominates(synced.records[account._id][0].clock, remoteState.records[account._id][0].clock))
+    await controller.sync()
+    assert.equal(controller.getStatus().conflicts, 0)
+  } finally { controller.stop(); await server.close() }
+})
 test('WebDAV capability probe rejects servers ignoring conditional writes and CAS prevents concurrent overwrite', async () => {
   const server = await serverFixture(); const unsafe = await serverFixture(true)
   try {
@@ -237,7 +280,10 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
     const base = open(remoteBase.envelope, key, config, hash)
     const remoteChange = core.write(base, deviceB, account._id, { ...account, password: field('手机编辑') })
     const localAccount = db.get(account._id)
-    assert.equal(controller.db.put({ ...localAccount, username: field('电脑编辑') }).ok, true)
+    const updatedUsername = field('电脑编辑')
+    assert.equal(controller.db.put({ ...localAccount, username: updatedUsername }).ok, true)
+    assert.equal(controller.db.put({ ...localAccount, title: field('旧版本修改') }).name, 'conflict')
+    assert.equal(db.get(account._id).username, updatedUsername)
     controller.stop()
     assert.ok(!fs.readFileSync(path.join(directory, 'mobile-sync-state.json'), 'utf8').includes('never-on-disk'))
     controller = create()
@@ -261,6 +307,24 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
     await controller.enable({ url: server.url, allowHttp: true, reset: true })
     const newEpoch = open((await server.transport.read()).envelope, key, config, hash)
     assert.throws(() => core.merge(base, newEpoch), /代次/)
+    // Simulate an older client having persisted two equivalent encrypted variants.
+    controller.stop()
+    const statePath = path.join(directory, 'mobile-sync-state.json')
+    const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+    const doc = core.cleanDoc(db.get(account._id))
+    saved.state.records[account._id] = [
+      { clock: { [deviceA]: 1 }, doc },
+      { clock: { [deviceB]: 1 }, doc: { ...doc, title: field('中文账号') } }
+    ]
+    fs.writeFileSync(statePath, JSON.stringify(saved))
+    controller = create()
+    assert.equal(controller.getStatus().conflicts, 1)
+    assert.equal(controller.listConflicts().length, 0)
+    assert.equal(controller.getStatus().conflicts, 0)
+    assert.ok(controller.getStatus().pending > 0)
+    const resolved = JSON.parse(fs.readFileSync(statePath, 'utf8')).state.records[account._id][0]
+    assert.ok(core.dominates(resolved.clock, { [deviceA]: 1 }))
+    assert.ok(core.dominates(resolved.clock, { [deviceB]: 1 }))
   } finally { controller.stop(); await server.close(); fs.rmSync(directory, { recursive: true, force: true }) }
 })
 test('lock compatibility preserves CAS, pending edits and restart on a server ignoring HTTP conditions', async () => {
