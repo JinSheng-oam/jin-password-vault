@@ -7,6 +7,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $sourcePath = Join-Path $repoRoot 'windows/assets/brand-mark.png'
 $outputPath = Join-Path $repoRoot 'windows/icon.ico'
 $trayOutputPath = Join-Path $repoRoot 'windows/assets/tray-icon.png'
+$traySourcePath = Join-Path $repoRoot 'windows/assets/tray-source.png'
 $sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
 $source = [System.Drawing.Bitmap]::new($sourcePath)
 $frames = [System.Collections.Generic.List[object]]::new()
@@ -60,8 +61,20 @@ try {
       $writer.Write([byte[]]$frame.Bytes)
     }
     [System.IO.File]::WriteAllBytes($outputPath, $iconStream.ToArray())
-    $trayFrame = $frames | Where-Object { $_.Size -eq 64 } | Select-Object -First 1
-    [System.IO.File]::WriteAllBytes($trayOutputPath, [byte[]]$trayFrame.Bytes)
+    $traySource = [System.Drawing.Bitmap]::new($traySourcePath)
+    $trayBitmap = [System.Drawing.Bitmap]::new(256, 256, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $trayGraphics = [System.Drawing.Graphics]::FromImage($trayBitmap)
+    try {
+      $trayGraphics.Clear([System.Drawing.Color]::Transparent)
+      $trayGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+      $trayGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+      $trayGraphics.DrawImage($traySource, 0, 0, 256, 256)
+      $trayBitmap.Save($trayOutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+      $trayGraphics.Dispose()
+      $trayBitmap.Dispose()
+      $traySource.Dispose()
+    }
   } finally {
     $writer.Dispose()
     $iconStream.Dispose()

@@ -1,3 +1,4 @@
+import './suppress-resize-observer'
 import React from 'react'
 import { render } from 'react-dom'
 import VaultApp from './VaultApp'

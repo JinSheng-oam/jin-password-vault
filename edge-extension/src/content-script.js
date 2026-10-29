@@ -2,7 +2,28 @@ import { collectLoginRoots, extractCaptureDraft, fillCredential, fillGeneratedPa
 import { createInlinePicker } from './inline-picker'
 import { createSavePrompt } from './save-prompt'
 
+const isExtensionContextValid = () => {
+  try {
+    return Boolean(typeof chrome !== 'undefined' && chrome?.runtime?.id && chrome?.runtime?.onMessage?.addListener)
+  } catch (_) {
+    return false
+  }
+}
+
+const sendRuntimeMessage = async message => {
+  if (!isExtensionContextValid()) return null
+  try {
+    return await chrome.runtime.sendMessage(message)
+  } catch (error) {
+    if (error?.message?.includes('Extension context invalidated')) {
+      return null
+    }
+    throw error
+  }
+}
+
 const installContent = () => {
+  if (!isExtensionContextValid()) return
   let reportTimer = null
   let lastFormSignature = ''
   let reportForce = false
@@ -18,17 +39,18 @@ const installContent = () => {
   let promptSerial = 0
   const savePrompt = createSavePrompt(async (type, payload) => {
     try {
-      const response = await chrome.runtime.sendMessage({ source: 'utpm-content', type, payload })
+      const response = await sendRuntimeMessage({ source: 'utpm-content', type, payload })
       if (!response?.ok) throw new Error(response?.error?.message || '保存失败，请重试')
     } finally {
       setTimeout(refreshCapturePrompt, 0)
     }
   })
   const refreshCapturePrompt = async () => {
+    if (!isExtensionContextValid()) return
     const serial = ++promptSerial
     const pageUrl = location.href
     try {
-      const response = await chrome.runtime.sendMessage({ source: 'utpm-content', type: 'GET_CAPTURE_PROMPT' })
+      const response = await sendRuntimeMessage({ source: 'utpm-content', type: 'GET_CAPTURE_PROMPT' })
       if (serial === promptSerial && pageUrl === location.href) savePrompt.show(response?.ok ? response.result : null)
     } catch (_) {
       if (serial === promptSerial) savePrompt.hide()
@@ -49,18 +71,19 @@ const installContent = () => {
   }
 
   const picker = createInlinePicker(async (account, formToken) => {
-    const response = await chrome.runtime.sendMessage({
+    const response = await sendRuntimeMessage({
       source: 'utpm-content',
       type: 'INLINE_FILL',
       payload: { accountId: account.id, pageUrl: location.href, formToken }
     })
     if (!response || !response.ok) throw new Error(response && response.error && response.error.message || '填充失败，请重试')
   }, async () => {
-    const response = await chrome.runtime.sendMessage({ source: 'utpm-content', type: 'OPEN_INLINE_VAULT', payload: { pageUrl: location.href } })
+    const response = await sendRuntimeMessage({ source: 'utpm-content', type: 'OPEN_INLINE_VAULT', payload: { pageUrl: location.href } })
     if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的墨闸打开密码库')
   }, () => scheduleFormStateReport(true))
 
   const reportFormState = async (force = false) => {
+    if (!isExtensionContextValid()) return
     const fields = loginFields()
     const anchor = anchorFor(fields)
     const formToken = tokenFor(anchor)
@@ -77,7 +100,7 @@ const installContent = () => {
     const serial = ++reportSerial
     const loginForm = Boolean(isVisibleField(anchor) && (fields.usernameOnly || fields.passwordCount === 1 && fields.password.autocomplete !== 'new-password'))
     try {
-      const response = await chrome.runtime.sendMessage({
+      const response = await sendRuntimeMessage({
         source: 'utpm-content',
         type: 'FORM_STATE',
         payload: {
@@ -91,7 +114,7 @@ const installContent = () => {
           autoFillEligible: Boolean(loginForm && !anchor.value && !autoAttemptedFields.has(anchor))
         }
       })
-      if (serial !== reportSerial || pageUrl !== location.href || tokenFor(anchorFor(loginFields())) !== formToken) return
+      if (!isExtensionContextValid() || serial !== reportSerial || pageUrl !== location.href || tokenFor(anchorFor(loginFields())) !== formToken) return
       const result = response?.ok ? response.result : null
       if (!result || result.inline?.state === 'unavailable') lastFormSignature = ''
       picker.show(result?.matches || [], pickerField(fields), formToken, result?.inline, document.activeElement === pickerField(fields) && !result?.autoFilled, result?.themeStyle || 'extension')
@@ -132,57 +155,62 @@ const installContent = () => {
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || message.source !== 'utpm-service') return false
-    if (message.type === 'DESCRIBE_FORM') {
-      const fields = loginFields()
-      sendResponse({ ok: true, result: { url: location.href, formToken: tokenFor(anchorFor(fields)), hasPassword: Boolean(fields.password), hasUsername: Boolean(fields.username), usernameOnly: fields.usernameOnly } })
-      return false
-    }
-    if (message.type === 'AUTOFILL_STATUS') {
-      showAutofillStatus(message.text)
-      sendResponse({ ok: true })
-      return false
-    }
-    if (message.type === 'CAPTURE_CHANGED') {
-      refreshCapturePrompt()
-      sendResponse({ ok: true })
-      return false
-    }
-    if (message.type === 'RECHECK_FORM_STATE') {
-      scheduleFormStateReport(true)
-      refreshCapturePrompt()
-      sendResponse({ ok: true })
-      return false
-    }
-    if (!['FILL_CREDENTIAL', 'FILL_GENERATED_PASSWORD'].includes(message.type)) return false
-    try {
-      if (!message.payload || message.payload.expectedFrameUrl !== location.href) {
-        throw new Error('登录页面已变化，请刷新扩展后重试')
+  if (chrome?.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (!message || message.source !== 'utpm-service') return false
+      if (message.type === 'DESCRIBE_FORM') {
+        const fields = loginFields()
+        sendResponse({ ok: true, result: { url: location.href, formToken: tokenFor(anchorFor(fields)), hasPassword: Boolean(fields.password), hasUsername: Boolean(fields.username), usernameOnly: fields.usernameOnly } })
+        return false
       }
-      if (message.payload.formToken && tokenFor(anchorFor(loginFields())) !== message.payload.formToken) {
-        throw new Error('登录表单已变化，请重试')
+      if (message.type === 'AUTOFILL_STATUS') {
+        showAutofillStatus(message.text)
+        sendResponse({ ok: true })
+        return false
       }
-      const result = message.type === 'FILL_GENERATED_PASSWORD'
-        ? fillGeneratedPassword(message.payload.password, document, anchorFor(loginFields()))
-        : message.payload.automatic
-        ? automaticFill(message.payload, message.payload.formToken)
-        : fillCredential(message.payload, document, anchorFor(loginFields()))
-      sendResponse({ ok: true, result })
-    } catch (error) {
-      sendResponse({ ok: false, error: error.message || '自动填充失败' })
-    }
-    return true
-  })
+      if (message.type === 'CAPTURE_CHANGED') {
+        refreshCapturePrompt()
+        sendResponse({ ok: true })
+        return false
+      }
+      if (message.type === 'RECHECK_FORM_STATE') {
+        scheduleFormStateReport(true)
+        refreshCapturePrompt()
+        sendResponse({ ok: true })
+        return false
+      }
+      if (!['FILL_CREDENTIAL', 'FILL_GENERATED_PASSWORD'].includes(message.type)) return false
+      try {
+        if (!message.payload || message.payload.expectedFrameUrl !== location.href) {
+          throw new Error('登录页面已变化，请刷新扩展后重试')
+        }
+        if (message.payload.formToken && tokenFor(anchorFor(loginFields())) !== message.payload.formToken) {
+          throw new Error('登录表单已变化，请重试')
+        }
+        const result = message.type === 'FILL_GENERATED_PASSWORD'
+          ? fillGeneratedPassword(message.payload.password, document, anchorFor(loginFields()))
+          : message.payload.automatic
+          ? automaticFill(message.payload, message.payload.formToken)
+          : fillCredential(message.payload, document, anchorFor(loginFields()))
+        sendResponse({ ok: true, result })
+      } catch (error) {
+        sendResponse({ ok: false, error: error.message || '自动填充失败' })
+      }
+      return true
+    })
+  }
 
   const captureLogin = root => {
+    if (!isExtensionContextValid()) return
     const draft = extractCaptureDraft(root)
     if (!draft) {
       const fields = findLoginFields(root)
-      if (fields.usernameOnly && fields.username.value) chrome.runtime.sendMessage({ source: 'utpm-content', type: 'LOGIN_USERNAME', payload: { username: fields.username.value } }).catch(() => {})
+      if (fields.usernameOnly && fields.username.value) {
+        sendRuntimeMessage({ source: 'utpm-content', type: 'LOGIN_USERNAME', payload: { username: fields.username.value } }).catch(() => {})
+      }
       return
     }
-    chrome.runtime.sendMessage({
+    sendRuntimeMessage({
       source: 'utpm-content',
       type: 'LOGIN_CAPTURE',
       payload: {
@@ -213,6 +241,10 @@ const installContent = () => {
   }, true)
 
   const observer = new MutationObserver(mutations => {
+    if (!isExtensionContextValid()) {
+      observer.disconnect()
+      return
+    }
     const hasRelevantNode = mutations.some(mutation => mutation.type === 'attributes'
       ? mutation.target.matches('input') || Boolean(mutation.target.querySelector('input'))
       : [...mutation.addedNodes, ...mutation.removedNodes].some(node => {
@@ -233,6 +265,7 @@ const installContent = () => {
     if (field instanceof HTMLInputElement) lastFocusedField = field
   }, true)
   const refreshPage = () => {
+    if (!isExtensionContextValid()) return
     scheduleFormStateReport(true)
     refreshCapturePrompt()
   }
@@ -271,6 +304,13 @@ const installContent = () => {
 // Installation/update injection and manifest content scripts can race. Only one
 // instance may own the picker, observers, and listeners in an isolated world.
 if (!globalThis.__utpmContentInstalled) {
-  globalThis.__utpmContentInstalled = true
-  try { installContent() } catch (error) { globalThis.__utpmContentInstalled = false; throw error }
+  if (isExtensionContextValid()) {
+    globalThis.__utpmContentInstalled = true
+    try {
+      installContent()
+    } catch (error) {
+      globalThis.__utpmContentInstalled = false
+      if (isExtensionContextValid()) throw error
+    }
+  }
 }

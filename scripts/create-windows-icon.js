@@ -31,7 +31,7 @@ for (let i = 0; i < expectedSizes.length; i++) {
 }
 const trayIcon = fs.readFileSync(trayTarget)
 if (trayIcon.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
-    trayIcon.readUInt32BE(16) !== 64 || trayIcon.readUInt32BE(20) !== 64) {
-  throw new Error('windows/assets/tray-icon.png 不是有效的 64px 品牌图标')
+    trayIcon.readUInt32BE(16) !== 256 || trayIcon.readUInt32BE(20) !== 256) {
+  throw new Error('windows/assets/tray-icon.png 不是有效的 256px 品牌图标')
 }
-console.log(`Windows 品牌图标已生成并验证（${expectedSizes.join(', ')}px；托盘 64px）`)
+console.log(`Windows 品牌图标已生成并验证（${expectedSizes.join(', ')}px；托盘 256px）`)
