@@ -252,6 +252,41 @@ test('sync safely converges concurrent identical account edits without losing cl
     assert.equal(controller.getStatus().conflicts, 0)
   } finally { controller.stop(); await server.close() }
 })
+test('password-free local edits retain encrypted snapshots without unlocking cloud sync', async () => {
+  const server = await serverFixture()
+  const values = new Map()
+  const db = makeDb([group, account])
+  let unlocked = true; let localKey = true
+  const controller = createDesktopSync({
+    db, getKey: () => unlocked ? key : null,
+    getSnapshotKey: () => unlocked || localKey ? key : null,
+    getConfig: () => config, getHash: () => hash,
+    settings: { getItem: id => values.get(id), setItem: (id, value) => values.set(id, value) }
+  })
+  try {
+    await controller.enable({ url: server.url, username: 'fixture', password: 'fixture', allowHttp: true })
+    controller.stop(); unlocked = false
+    const beforeRemote = await server.transport.read()
+    const changed = { ...db.get(account._id), title: field('本地修改') }
+    assert.equal(controller.db.put(changed).ok, true)
+    controller.stop()
+    assert.equal(db.get(account._id).title, changed.title)
+    assert.equal(controller.getStatus().pending, 1)
+    await controller.sync()
+    assert.deepEqual((await server.transport.read()).envelope, beforeRemote.envelope)
+    localKey = false
+    const before = db.get(account._id)
+    const rejected = controller.db.put({ ...before, title: field('不可保存') })
+    assert.equal(rejected.error, true)
+    assert.match(rejected.message, /快照已锁定/)
+    assert.deepEqual(db.get(account._id), before)
+    unlocked = true
+    await controller.sync()
+    assert.equal(controller.getStatus().pending, 0)
+    assert.equal(open((await server.transport.read()).envelope, key, config, hash).records[account._id][0].doc.title, changed.title)
+  } finally { controller.stop(); await server.close() }
+})
+
 test('WebDAV capability probe rejects servers ignoring conditional writes and CAS prevents concurrent overwrite', async () => {
   const server = await serverFixture(); const unsafe = await serverFixture(true)
   try {

@@ -35,10 +35,6 @@ export const s = StyleSheet.create({
   brand: {
     width: 52,
     height: 52,
-    borderRadius: 15,
-    backgroundColor: C.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   securityBadge: {
     flexDirection: 'row',

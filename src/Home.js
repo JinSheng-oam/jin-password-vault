@@ -463,7 +463,11 @@ class Home extends React.Component {
           return false
         }
       } else {
-        this.alertDbError(result.message === '此记录存在同步冲突，请先处理' ? '该账号存在同步冲突，请在双端同步中处理后重试' : undefined)
+        const messages = {
+          '此记录存在同步冲突，请先处理': '该账号存在同步冲突，请在双端同步中处理后重试',
+          '本地同步快照已锁定，请重新解锁密码库后保存': '本地同步快照已锁定，请重新解锁密码库后保存'
+        }
+        this.alertDbError(messages[result.message])
         return false
       }
     }

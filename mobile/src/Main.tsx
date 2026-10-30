@@ -1,6 +1,6 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { core, native, vault } from "./vault";
 import { useAutoBiometricUnlock } from "./useAutoBiometricUnlock";
@@ -375,13 +375,12 @@ export function Main() {
           >
             <View style={s.lockHero}>
               <View style={s.brandRow}>
-                <View style={s.brand}>
-                  <AppIcon
-                    name={isSetup ? 'cloud' : 'lock'}
-                    size={26}
-                    color="#FFFFFF"
-                  />
-                </View>
+                <Image
+                  source={require('./assets/brand-mark.png')}
+                  style={s.brand}
+                  resizeMode="contain"
+                  accessibilityLabel="密码库应用图标"
+                />
               </View>
               <Text style={s.h1}>{isSetup ? '连接 WebDAV' : '解锁密码库'}</Text>
             </View>

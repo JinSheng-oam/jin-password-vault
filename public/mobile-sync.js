@@ -75,7 +75,7 @@ function equivalentAccount (entries, keyIV) {
   } catch (_) { return null }
 }
 
-function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
+function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, getHash, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
   const randomId = () => crypto.randomBytes(16).toString('hex')
   let memory = null
   const statePath = storageDirectory ? path.join(storageDirectory, 'mobile-sync-state.json') : null
@@ -106,11 +106,16 @@ function createDesktopSync ({ db, getKey, getConfig, getHash, storageDirectory, 
     if (!memory && statePath) memory = readFile(statePath)
     return memory
   }
-  const snapshotHistory = local => (local?.snapshots || []).map(row => row.state ? row : { ...row, state: open(row.envelope, getKey(), getConfig(), getHash()) })
+  const requireSnapshotKey = () => {
+    const key = getSnapshotKey()
+    if (!key?.keyV2) throw new Error('本地同步快照已锁定，请重新解锁密码库后保存')
+    return key
+  }
+  const snapshotHistory = local => (local?.snapshots || []).map(row => row.state ? row : { ...row, state: open(row.envelope, requireSnapshotKey(), getConfig(), getHash()) })
   const save = value => {
     const next = value ? { ...value, snapshots: (value.snapshots || []).map(row => {
       const { state, ...meta } = row
-      return { ...meta, envelope: row.envelope || seal(state, getKey(), getConfig(), getHash()) }
+      return { ...meta, envelope: row.envelope || seal(state, requireSnapshotKey(), getConfig(), getHash()) }
     }) } : value
     if (statePath) writeFile(statePath, next)
     memory = core.clone(next)

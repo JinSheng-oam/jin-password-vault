@@ -217,6 +217,15 @@ const runWebdavBackup = async ({ url, username = '', password = '', retentionCou
 const mobileSync = createDesktopSync({
   db: window.utools.db,
   getKey: () => getEdgeVaultSessionKeyIV(false),
+  getSnapshotKey: () => {
+    const key = getEdgeVaultSessionKeyIV(false)
+    if (key) return key
+    if (readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled') !== '1') return null
+    try {
+      const saved = JSON.parse(readSecureSetting(secureSettingKeys.dangerousKeyIV, 'dangerousNoPassword.keyIV') || 'null')
+      return /^[0-9a-f]{64}$/i.test(saved?.keyV2 || '') ? saved : null
+    } catch (_) { return null }
+  },
   getConfig: () => window.utools.db.get(CRYPTO_CONFIG_ID),
   getHash: () => window.utools.db.get('bcryptpass').value,
   storageDirectory: window.utools.getPath
