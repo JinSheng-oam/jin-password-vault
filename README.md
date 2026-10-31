@@ -10,7 +10,7 @@
 
 ## 功能特性
 
-协议 2 需全部客户端更新后明确启用；原协议仍可使用。
+客户端共享三种本机同步模式：双向同步、只拉取、暂停。协议 3 需 uTools、Windows、Edge 和 Android 全部更新后，在同步管理中明确升级；旧客户端不能读写已升级的库。
 
 - 分组管理：支持嵌套分组、拖动排序、批量选择和批量移动
 - 安全存储：开门密码使用 BCrypt；账号字段使用带认证的 AES-256-GCM 加密
@@ -19,6 +19,7 @@
 - 智能导入：分析文字、文本文件或浏览器 CSV，生成分组和账号记录草案
 - 隐私控制：浏览器 CSV 的密码列不会发送到 AI，只在本地按记录 ID 回填
 - 云备份：支持 WebDAV 自动同步、手动备份、固定恢复文件和历史版本保留
+- 多端同步：本地加密待同步队列、设备游标、冲突差异说明；协议 3 通过加密清单和日志分段增量同步，并周期生成完整快照
 - 数据恢复：恢复前展示备份时间及数量统计，确认后才覆盖本地数据
 
 ## 安全设计
@@ -62,6 +63,7 @@ npm test
 npm run check
 npm run check:edge
 npm run package:edge
+npm run package:edge:crx
 ```
 
 Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。自动化检查通过不代表已经完成 Android 真机、实际 uTools、Edge 或实际 WebDAV 验收。
@@ -74,6 +76,7 @@ Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients
 - 账号可以拖动排序，也可以拖到分组上快速移动
 - AI 导入会先生成草案，确认后才写入本地数据库
 - WebDAV 恢复会先预览备份统计，确认后才覆盖本地数据
+- 协议 3 的 WebDAV 目录包含 `vault.json`、`snapshot-*.json` 和 `segment-*.json`；清理时须保留清单引用的所有文件
 
 ## 依赖
 

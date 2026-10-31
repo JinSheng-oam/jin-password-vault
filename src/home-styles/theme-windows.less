@@ -702,6 +702,45 @@
 }
 
 html[data-theme-style="windows"] {
+  .sync-pairing-modal {
+    .ant-modal-content {
+      background-color: #faf7ef !important;
+      border: 1px solid #dfd6c4 !important;
+      border-radius: 4px !important;
+      color: #1f1e1c !important;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+    }
+
+    .sync-pairing-modal-title {
+      color: #1f1e1c !important;
+      .sync-pairing-title-icon {
+        color: #9e3a34 !important;
+      }
+    }
+
+    .sync-pairing-hint {
+      color: #625b50 !important;
+    }
+
+    .ant-qrcode {
+      background: #ffffff !important;
+      border-color: #dfd6c4 !important;
+      border-radius: 4px !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05) !important;
+    }
+
+    .sync-pairing-expiry-pill {
+      background: #f2ede2 !important;
+      border-color: #dfd6c4 !important;
+      color: #625b50 !important;
+      border-radius: 4px !important;
+
+      .sync-pairing-expiry-icon {
+        color: #9e3a34 !important;
+      }
+    }
+  }
+
   .sync-mgmt-modal-wrap {
     overflow: hidden !important;
   }
@@ -831,6 +870,65 @@ html[data-theme-style="windows"] {
     .sync-status-capsule.is-success {
       background-color: #e6f3ea !important;
       color: #226b3e !important;
+    }
+  }
+
+  // 纸本主题下的 AI 导入工作台
+  .ai-import-dialog {
+    .ai-import-banner {
+      background: #f7f9f6 !important;
+      border-color: #d4e0d4 !important;
+      .ai-import-banner-title { color: #226b3e !important; }
+      .ai-import-banner-desc { color: #437153 !important; }
+    }
+
+    .ai-import-card,
+    .ai-import-browser-strategy {
+      background-color: #faf7ef !important;
+      border-color: #ded1bf !important;
+    }
+
+    .ai-import-dropzone {
+      background-color: #f7f2e8 !important;
+      border-color: #ded1bf !important;
+      &:hover {
+        background-color: #f1e9dc !important;
+        border-color: #9e3a34 !important;
+        .ai-import-dropzone-icon { color: #9e3a34 !important; }
+      }
+      .ai-import-dropzone-text { color: #1f1e1c !important; }
+      .ai-import-dropzone-sub { color: #797163 !important; }
+    }
+
+    .ai-import-file-ready {
+      background-color: #f7f9f6 !important;
+      border-color: #d4e0d4 !important;
+      .ai-import-file-name { color: #1f1e1c !important; }
+    }
+
+    .ai-import-local-tip-card {
+      background-color: #fdfbf7 !important;
+      border-color: #ded1bf !important;
+      .ai-import-local-tip-icon { color: #9e3a34 !important; }
+      .ai-import-local-tip-title { color: #1f1e1c !important; }
+      .ai-import-local-tip-desc { color: #797163 !important; }
+    }
+
+    .ai-import-section-title {
+      color: #797163 !important;
+    }
+
+    .ai-import-preview-list {
+      background-color: #faf7ef !important;
+      border-color: #ded1bf !important;
+      scrollbar-color: #ded1bf transparent !important;
+      &::-webkit-scrollbar-thumb {
+        background: #ded1bf !important;
+      }
+    }
+
+    .ai-import-row {
+      border-bottom-color: #ebd9bf !important;
     }
   }
 }

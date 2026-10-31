@@ -1,18 +1,36 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   FlatList,
+  LayoutAnimation,
+  Modal,
+  PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { VaultDoc } from '../public-types';
-import { colors } from './ui/theme';
+import { colors, radius, sizing, spacing, useTheme } from './ui/theme';
 import { AppIcon } from './ui/icons';
 import type { IconName } from './ui/icons';
+import { feedback } from './ui/feedback';
+import { LiquidGlassNavigation } from './ui/LiquidGlassNavigation';
+import { getGlassBottomLayout } from './ui/glassLayout';
+import { LiquidGlassAndroidView } from 'react-native-android-liquid-glass';
+
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const palette = { ...colors, navy: colors.primary, teal: colors.accent };
 export type VaultTab = 'vault' | 'groups' | 'settings' | 'conflicts';
@@ -30,8 +48,8 @@ function AccountAvatar({
     host = new URL(account.link || '').hostname.toLowerCase();
   } catch (_) {}
   let icon: IconName = 'user';
-  let background = '#EEF5FF';
-  let color = palette.navy;
+  let background: string = '#EEF5FF';
+  let color: string = palette.navy;
   if (account.templateType === 'card') {
     icon = 'key';
     background = '#E6F4F1';
@@ -73,7 +91,7 @@ function AccountAvatar({
         { backgroundColor: background },
       ]}
     >
-      <AppIcon name={icon} size={large ? 24 : 22} color={color} />
+      <AppIcon name={icon} size={large ? 24 : 20} color={color} />
     </View>
   );
 }
@@ -85,6 +103,21 @@ export function VaultTabs({
   tab: VaultTab;
   onChange: (tab: VaultTab) => void;
 }) {
+  const { currentTheme, preferences } = useTheme();
+  const c = currentTheme.colors;
+  const isGlass = currentTheme.id === 'liquid-glass';
+  let insetsBottom = 0;
+  try {
+    const insets = useSafeAreaInsets?.();
+    if (insets && typeof insets.bottom === 'number') {
+      insetsBottom = insets.bottom;
+    }
+  } catch {
+    // fallback if context is missing
+  }
+  const bottomInset = Math.max(insetsBottom, 8);
+  const glassLayout = getGlassBottomLayout(insetsBottom);
+
   const tabs: {
     id: VaultTab;
     title: string;
@@ -95,32 +128,202 @@ export function VaultTabs({
     { id: 'groups', title: '分组', icon: 'folder' },
     { id: 'settings', title: '设置', icon: 'settings' },
   ];
+
+  const tabList: VaultTab[] = useMemo(() => ['vault', 'groups', 'settings'], []);
+  const currentIndex = tabList.indexOf(tab);
+
+  const switchTab = useCallback(
+    (nextTab: VaultTab) => {
+      if (nextTab !== tab) {
+        try {
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        } catch {}
+        feedback.light();
+        onChange(nextTab);
+      }
+    },
+    [tab, onChange],
+  );
+
+  const [capsuleLayout, setCapsuleLayout] = useState<{ x: number; width: number }>({
+    x: 16,
+    width: Dimensions.get('window').width - 32,
+  });
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, gestureState) => {
+          return (
+            Math.abs(gestureState.dx) > 10 &&
+            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.2
+          );
+        },
+        onPanResponderGrant: () => {},
+        onPanResponderMove: (_, gestureState) => {
+          const width = capsuleLayout.width;
+          if (width > 0 && gestureState.moveX > 0) {
+            const screenWidth = Dimensions.get('window').width;
+            const capsuleLeft = Math.max(0, (screenWidth - width) / 2);
+            const touchX = gestureState.moveX - capsuleLeft;
+            const fraction = Math.max(0, Math.min(0.999, touchX / width));
+            const targetIdx = Math.floor(fraction * tabList.length);
+            const targetTab = tabList[targetIdx];
+            if (targetTab && targetTab !== tab) {
+              switchTab(targetTab);
+            }
+          }
+        },
+        onPanResponderRelease: (_, gestureState) => {
+          if (gestureState.dx < -25 || gestureState.vx < -0.25) {
+            if (currentIndex < tabList.length - 1) {
+              switchTab(tabList[currentIndex + 1]);
+            }
+          } else if (gestureState.dx > 25 || gestureState.vx > 0.25) {
+            if (currentIndex > 0) {
+              switchTab(tabList[currentIndex - 1]);
+            }
+          }
+        },
+      }),
+    [capsuleLayout.width, currentIndex, switchTab, tab, tabList],
+  );
+
+  if (isGlass) {
+    const isDark = currentTheme.dark;
+    const activeColor = isDark ? '#93C5FD' : '#2563EB';
+    const inactiveColor = isDark ? '#94A3B8' : '#64748B';
+
+    return (
+      <LiquidGlassNavigation
+        quality={preferences.glassQuality}
+        dark={isDark}
+        reduceTransparency={preferences.reduceTransparency}
+        bottomInset={glassLayout.navBottom}
+      >
+        <View
+          {...panResponder.panHandlers}
+          onLayout={e =>
+            setCapsuleLayout({
+              x: e.nativeEvent.layout.x,
+              width: e.nativeEvent.layout.width,
+            })
+          }
+          style={[
+            {
+              flex: 1,
+            },
+          ]}
+        >
+          <View style={styles.tabsRow} accessibilityRole="tablist">
+            {tabs.map(item => {
+              const selected = item.id === tab;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="tab"
+                  accessibilityLabel={item.title}
+                  accessibilityState={{ selected }}
+                  onPress={() => switchTab(item.id)}
+                  style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
+                >
+                  <View
+                    style={[
+                      styles.glassIndicator,
+                      selected && {
+                        backgroundColor: isDark
+                          ? 'rgba(99, 102, 241, 0.22)'
+                          : 'rgba(37, 99, 235, 0.10)',
+                        borderColor: isDark
+                          ? 'rgba(129, 140, 248, 0.35)'
+                          : 'rgba(37, 99, 235, 0.22)',
+                      },
+                    ]}
+                  >
+                    <AppIcon
+                      name={selected ? item.selectedIcon || item.icon : item.icon}
+                      size={20}
+                      color={selected ? activeColor : inactiveColor}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.tabText,
+                      {
+                        fontSize: 11,
+                        color: selected ? activeColor : inactiveColor,
+                        fontWeight: selected ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {item.title}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </LiquidGlassNavigation>
+    );
+  }
+
   return (
-    <View style={styles.tabs}>
-      {tabs.map(item => {
-        const selected = item.id === tab;
-        return (
-          <Pressable
-            key={item.id}
-            accessibilityRole="tab"
-            accessibilityLabel={item.title}
-            accessibilityState={{ selected }}
-            onPress={() => onChange(item.id)}
-            style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
-          >
-            <View style={[styles.tabPill, selected && styles.selectedTabPill]}>
-              <AppIcon
-                name={selected ? item.selectedIcon || item.icon : item.icon}
-                size={21}
-                color={selected ? palette.navy : palette.muted}
-              />
-            </View>
-            <Text style={[styles.tabText, selected && styles.selectedTabText]}>
-              {item.title}
-            </Text>
-          </Pressable>
-        );
-      })}
+    <View
+      {...panResponder.panHandlers}
+      onLayout={e =>
+        setCapsuleLayout({
+          x: e.nativeEvent.layout.x,
+          width: e.nativeEvent.layout.width,
+        })
+      }
+      style={[
+        styles.tabs,
+        {
+          backgroundColor: c.surfaceElevated,
+          borderColor: c.outline,
+          paddingBottom: bottomInset,
+        },
+      ]}
+    >
+      <View style={styles.tabsRow} accessibilityRole="tablist">
+        {tabs.map(item => {
+          const selected = item.id === tab;
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="tab"
+              accessibilityLabel={item.title}
+              accessibilityState={{ selected }}
+              onPress={() => switchTab(item.id)}
+              style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
+            >
+              <View
+                style={[
+                  styles.tabIndicator,
+                  selected && {
+                    backgroundColor: c.primaryContainer,
+                  },
+                ]}
+              >
+                <AppIcon
+                  name={selected ? item.selectedIcon || item.icon : item.icon}
+                  size={22}
+                  color={selected ? c.onPrimaryContainer || c.primary : c.muted}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.tabText,
+                  selected && { color: c.primary, fontWeight: '700' },
+                ]}
+              >
+                {item.title}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -153,8 +356,16 @@ export interface VaultHomeProps {
 }
 
 export function VaultHome(props: VaultHomeProps) {
+  const { currentTheme, preferences } = useTheme();
+  const c = currentTheme.colors;
+  const isGlass = currentTheme.id === 'liquid-glass';
+  // The screen itself is hosted inside Main's SafeAreaView; the tab bar owns
+  // the device bottom inset. Keep this fallback testable outside a provider.
+  const glassLayout = getGlassBottomLayout(0);
   const [width, setWidth] = useState(390);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [menuAccount, setMenuAccount] = useState<VaultDoc | null>(null);
+
   const shortcuts = useMemo(
     () => props.summaries.filter(account => account.favorite),
     [props.summaries],
@@ -164,14 +375,16 @@ export function VaultHome(props: VaultHomeProps) {
     !props.query.trim() &&
     !props.selectedGroup &&
     !props.favoritesOnly;
+
   const selectedGroup = props.groups.find(
     group => group._id === props.selectedGroup,
   );
   const heading = props.favoritesOnly
     ? '收藏账号'
     : selectedGroup
-    ? props.groupLabel(selectedGroup)
+    ? selectedGroup.name || '未命名分组'
     : '全部账号';
+
   const syncSynced = !props.syncWarning && props.syncText.startsWith('已同步');
   const syncLabel = props.syncWarning
     ? props.syncText
@@ -180,6 +393,7 @@ export function VaultHome(props: VaultHomeProps) {
     : syncSynced
     ? '已同步'
     : props.syncText;
+
   const favoriteButton = (account: VaultDoc, card = false) => (
     <Pressable
       accessibilityRole="button"
@@ -193,9 +407,12 @@ export function VaultHome(props: VaultHomeProps) {
       }}
       disabled={props.busyFavorite !== ''}
       hitSlop={card ? 8 : 6}
-      onPress={() => props.onToggleFavorite(account)}
+      onPress={() => {
+        feedback.light();
+        props.onToggleFavorite(account);
+      }}
       style={({ pressed }) => [
-        card ? styles.cardStar : styles.quickActionButton,
+        card ? styles.cardStar : styles.moreMenuActionButton,
         account.favorite && !card && styles.favoriteActiveBtn,
         pressed && styles.pressed,
       ]}
@@ -205,45 +422,110 @@ export function VaultHome(props: VaultHomeProps) {
       ) : (
         <AppIcon
           name={account.favorite ? 'starFilled' : 'star'}
-          size={card ? 17 : 18}
+          size={card ? 17 : 20}
           color={account.favorite ? palette.teal : palette.muted}
         />
       )}
     </Pressable>
   );
+
   const chip = (
     id: string,
     label: string,
     selected: boolean,
     action: () => void,
-  ) => (
-    <Pressable
-      key={id}
-      accessibilityRole="button"
-      accessibilityLabel={'筛选' + label}
-      accessibilityState={{ selected }}
-      onPress={action}
-      hitSlop={6}
-      style={({ pressed }) => [
-        styles.chip,
-        selected && styles.selectedChip,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Text
-        numberOfLines={1}
-        style={[styles.chipText, selected && styles.selectedChipText]}
+  ) => {
+    const glassAccent = currentTheme.dark ? '#3B82F6' : '#2563EB';
+    const chipBg = selected
+      ? isGlass
+        ? glassAccent
+        : c.primaryContainer
+      : isGlass
+      ? c.glassTint
+      : c.soft;
+    const chipBorder = selected
+      ? isGlass
+        ? glassAccent
+        : c.primaryContainer
+      : isGlass
+      ? c.glassStroke
+      : c.line;
+    const chipColor = selected
+      ? isGlass
+        ? '#FFFFFF'
+        : c.onPrimaryContainer
+      : c.ink;
+
+    return (
+      <Pressable
+        key={id}
+        accessibilityRole="button"
+        accessibilityLabel={'筛选' + label}
+        accessibilityState={{ selected }}
+        onPress={() => {
+          feedback.light();
+          action();
+        }}
+        hitSlop={6}
+        style={({ pressed }) => [
+          styles.chip,
+          {
+            backgroundColor: chipBg,
+            borderColor: chipBorder,
+            borderRadius: isGlass ? 999 : currentTheme.shape.chip,
+          },
+          pressed && styles.pressed,
+        ]}
       >
-        {label}
-      </Text>
-    </Pressable>
-  );
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.chipText,
+            { color: chipColor, fontWeight: selected ? '700' : '500' },
+          ]}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    );
+  };
+
   return (
     <View
-      style={styles.screen}
+      style={[styles.screen, isGlass && { backgroundColor: 'transparent' }]}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
     >
-      <View style={styles.topPanel}>
+      {isGlass &&
+      !preferences.reduceTransparency &&
+      preferences.glassQuality !== 'eco' ? (
+        <LiquidGlassAndroidView
+          pointerEvents="none"
+          style={styles.searchGlassLayer}
+          cornerRadius={999}
+          material="regular"
+          overLight={!currentTheme.dark}
+          refractionHeight={preferences.glassQuality === 'enhanced' ? 32 : 0}
+          bevelWidth={8}
+          enableDynamicBackground
+          enableBackdropBlur
+          useShaderPipeline={preferences.glassQuality === 'enhanced'}
+          enableChromaticAberration={false}
+          enableChromaticDispersion={false}
+          globalDownsampleFactor={0.5}
+          enableEdgeHighlight
+          accessibilityMode="auto"
+        />
+      ) : null}
+      {/* 顶部面板：收敛为标题/计数、紧凑同步状态、安全与锁定 */}
+      <View
+        style={[
+          styles.topPanel,
+          isGlass && {
+            backgroundColor: 'transparent',
+            borderBottomWidth: 0,
+          },
+        ]}
+      >
         <View style={styles.header}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>密码库</Text>
@@ -253,6 +535,7 @@ export function VaultHome(props: VaultHomeProps) {
               </Text>
             </View>
           </View>
+
           <View style={styles.headerActions}>
             <Pressable
               accessibilityRole="button"
@@ -260,7 +543,7 @@ export function VaultHome(props: VaultHomeProps) {
               hitSlop={6}
               onPress={props.onSyncDetails}
               style={({ pressed }) => [
-                styles.sync,
+                styles.syncPill,
                 syncSynced && styles.syncSuccess,
                 props.syncWarning && styles.syncWarningPill,
                 pressed && styles.pressed,
@@ -292,38 +575,68 @@ export function VaultHome(props: VaultHomeProps) {
                 {syncLabel}
               </Text>
             </Pressable>
+
             {props.onOpenHealthCheck ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="密码安全与健康检查"
-                hitSlop={5}
+                hitSlop={6}
                 onPress={props.onOpenHealthCheck}
                 style={({ pressed }) => [
                   styles.iconButton,
+                  isGlass && {
+                    backgroundColor: c.glassTint,
+                    borderColor: c.glassStroke,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <AppIcon name="shield" size={20} color={palette.teal} />
+                <AppIcon name="shield" size={18} color={palette.teal} />
               </Pressable>
             ) : null}
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="锁定密码库"
-              hitSlop={5}
-              onPress={props.onLock}
+              hitSlop={6}
+              onPress={() => {
+                feedback.light();
+                props.onLock();
+              }}
               style={({ pressed }) => [
                 styles.iconButton,
+                isGlass && {
+                  backgroundColor: c.glassTint,
+                  borderColor: c.glassStroke,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <AppIcon name="lock" size={20} color={palette.navy} />
+              <AppIcon name="lock" size={18} color={palette.navy} />
             </Pressable>
           </View>
         </View>
-        <View style={[styles.search, searchFocused && styles.searchFocused]}>
+
+        {/* 搜索框：48-52dp 高度规范 */}
+        <View
+          style={[
+            styles.search,
+            {
+              backgroundColor: isGlass ? 'transparent' : c.surfaceVariant,
+              borderColor: searchFocused
+                ? c.primary
+                : isGlass
+                ? 'transparent'
+                : c.line,
+              borderRadius: isGlass ? 999 : currentTheme.shape.search,
+              borderWidth: isGlass ? 1.2 : 1,
+            },
+            searchFocused && styles.searchFocused,
+          ]}
+        >
           <AppIcon
             name="search"
-            size={19}
+            size={18}
             color={searchFocused ? palette.navy : palette.muted}
           />
           <TextInput
@@ -354,11 +667,16 @@ export function VaultHome(props: VaultHomeProps) {
           ) : null}
         </View>
       </View>
+
+      {/* 列表主体 */}
       <FlatList
         data={props.accounts}
         keyExtractor={account => account._id}
-        style={styles.scroll}
-        contentContainerStyle={styles.listContent}
+        style={[styles.scroll, isGlass && { backgroundColor: 'transparent' }]}
+        contentContainerStyle={[
+          styles.listContent,
+          isGlass && { paddingBottom: glassLayout.listPaddingBottom },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         refreshing={props.syncing}
@@ -435,6 +753,8 @@ export function VaultHome(props: VaultHomeProps) {
                 </ScrollView>
               </View>
             ) : null}
+
+            {/* 分类筛选 Chips */}
             <View style={styles.listHeading}>
               <View style={styles.listTitleBar}>
                 <Text numberOfLines={1} style={styles.listTitle}>
@@ -460,6 +780,10 @@ export function VaultHome(props: VaultHomeProps) {
                     props.onFavoritesChange(false);
                   },
                 )}
+                {chip('favorites', '收藏', props.favoritesOnly, () => {
+                  props.onGroupChange('');
+                  props.onFavoritesChange(true);
+                })}
                 {props.groups.map(group =>
                   chip(
                     group._id,
@@ -471,12 +795,9 @@ export function VaultHome(props: VaultHomeProps) {
                     },
                   ),
                 )}
-                {chip('favorites', '收藏', props.favoritesOnly, () => {
-                  props.onGroupChange('');
-                  props.onFavoritesChange(true);
-                })}
               </ScrollView>
             </View>
+
             {props.query.trim() ? (
               <Text style={styles.resultCaption}>
                 找到 {props.accounts.length} 个账号
@@ -506,7 +827,26 @@ export function VaultHome(props: VaultHomeProps) {
           </View>
         }
         renderItem={({ item }) => (
-          <View style={styles.accountRow}>
+          <View
+            style={[
+              styles.accountRow,
+              {
+                backgroundColor: isGlass
+                  ? currentTheme.dark
+                    ? 'rgba(22, 33, 52, 0.68)'
+                    : 'rgba(255, 255, 255, 0.84)'
+                  : c.surface,
+                borderColor: isGlass
+                  ? currentTheme.dark
+                    ? 'rgba(255, 255, 255, 0.16)'
+                    : 'rgba(255, 255, 255, 0.95)'
+                  : c.line,
+                borderWidth: 1,
+              },
+              isGlass && styles.glassCardShadow,
+            ]}
+          >
+            {/* 点击条目进入详情/编辑 */}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={'查看账号 ' + (item.title || '未命名账号')}
@@ -532,72 +872,266 @@ export function VaultHome(props: VaultHomeProps) {
                 </Text>
               </View>
             </Pressable>
+
+            {/* 行右侧操作：主操作“复制密码”突出，副操作进入更多菜单 */}
             <View style={styles.rowActions}>
-              {props.onCopyUsername && item.username ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    '复制账号 ' + (item.title || '') + ' 用户名'
-                  }
-                  hitSlop={6}
-                  onPress={() => props.onCopyUsername!(item)}
-                  style={({ pressed }) => [
-                    styles.quickActionButton,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <AppIcon name="copy" size={16} color={palette.navy} />
-                </Pressable>
-              ) : null}
+              {/* 主操作：复制密码 */}
               {props.onCopyPassword ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    '复制账号 ' + (item.title || '') + ' 密码'
-                  }
+                  accessibilityLabel={'复制账号 ' + (item.title || '') + ' 密码'}
                   hitSlop={6}
-                  onPress={() => props.onCopyPassword!(item)}
+                  onPress={() => {
+                    feedback.light();
+                    props.onCopyPassword!(item);
+                  }}
                   style={({ pressed }) => [
-                    styles.quickActionButton,
+                    styles.primaryActionBtn,
+                    {
+                      backgroundColor: isGlass
+                        ? currentTheme.dark
+                          ? 'rgba(99, 102, 241, 0.20)'
+                          : 'rgba(37, 99, 235, 0.08)'
+                        : c.primaryContainer,
+                      borderColor: isGlass
+                        ? currentTheme.dark
+                          ? 'rgba(129, 140, 248, 0.30)'
+                          : 'rgba(37, 99, 235, 0.18)'
+                        : 'transparent',
+                    },
                     pressed && styles.pressed,
                   ]}
                 >
-                  <AppIcon name="key" size={16} color={palette.navy} />
+                  <AppIcon
+                    name="copy"
+                    size={17}
+                    color={
+                      isGlass
+                        ? currentTheme.dark
+                          ? '#93C5FD'
+                          : '#2563EB'
+                        : c.onPrimaryContainer || c.primary
+                    }
+                  />
                 </Pressable>
               ) : null}
-              {props.onCopyTotp && item.totp ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    '复制账号 ' + (item.title || '') + ' 动态验证码'
-                  }
-                  hitSlop={6}
-                  onPress={() => props.onCopyTotp!(item)}
-                  style={({ pressed }) => [
-                    styles.quickActionButton,
-                    styles.totpActionBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <AppIcon name="shield" size={16} color={palette.teal} />
-                </Pressable>
-              ) : null}
-              {favoriteButton(item)}
+
+              {/* 更多菜单按钮 */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={'账号 ' + (item.title || '') + ' 更多操作'}
+                hitSlop={6}
+                onPress={() => setMenuAccount(item)}
+                style={({ pressed }) => [
+                  styles.moreBtn,
+                  {
+                    backgroundColor: isGlass
+                      ? c.glassTint
+                      : c.surfaceVariant || c.soft,
+                    borderColor: isGlass ? c.glassStroke : 'transparent',
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <AppIcon name="right" size={14} color={c.muted} />
+              </Pressable>
             </View>
           </View>
         )}
       />
-      <View style={styles.addArea}>
+
+      {/* 条件性浮动扩展 FAB（替代遮挡视线的底部固定大条） */}
+      <View
+        style={[styles.fabContainer, isGlass && { bottom: glassLayout.fabBottom }]}
+        pointerEvents="box-none"
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="新增账号"
-          onPress={props.onAddAccount}
-          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+          onPress={() => {
+            feedback.light();
+            props.onAddAccount();
+          }}
+          style={({ pressed }) => [
+            styles.fab,
+            {
+              backgroundColor: isGlass
+                ? currentTheme.dark
+                  ? '#3B82F6'
+                  : '#2563EB'
+                : c.primary,
+              borderRadius: 999,
+            },
+            isGlass && styles.glassFabShadow,
+            pressed && styles.pressed,
+          ]}
         >
           <AppIcon name="plus" size={20} color="#FFFFFF" />
-          <Text style={styles.addText}>新增账号</Text>
+          <Text style={[styles.fabText, { color: '#FFFFFF' }]}>新增账号</Text>
         </Pressable>
       </View>
+
+      {/* 更多操作弹层 (Bottom Sheet) */}
+      {menuAccount ? (
+        <Modal
+          visible={Boolean(menuAccount)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setMenuAccount(null)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setMenuAccount(null)}
+          >
+            <Pressable style={styles.menuSheet} onPress={e => e.stopPropagation()}>
+              <View style={styles.sheetHandle} />
+
+              <View style={styles.menuHeader}>
+                <AccountAvatar account={menuAccount} large />
+                <View style={styles.menuHeaderText}>
+                  <Text numberOfLines={1} style={styles.menuTitle}>
+                    {menuAccount.title || '未命名账号'}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.menuSubtitle}>
+                    {menuAccount.username || menuAccount.link || '无额外信息'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.menuActions}>
+                {props.onCopyUsername && menuAccount.username ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      '复制账号 ' + (menuAccount.title || '') + ' 用户名'
+                    }
+                    onPress={() => {
+                      const acc = menuAccount;
+                      setMenuAccount(null);
+                      feedback.light();
+                      props.onCopyUsername!(acc);
+                    }}
+                    style={({ pressed }) => [
+                      styles.menuActionRow,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.menuActionIcon}>
+                      <AppIcon name="copy" size={18} color={palette.navy} />
+                    </View>
+                    <Text style={styles.menuActionLabel}>复制用户名</Text>
+                  </Pressable>
+                ) : null}
+
+                {props.onCopyPassword ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      '复制账号 ' + (menuAccount.title || '') + ' 密码'
+                    }
+                    onPress={() => {
+                      const acc = menuAccount;
+                      setMenuAccount(null);
+                      feedback.light();
+                      props.onCopyPassword!(acc);
+                    }}
+                    style={({ pressed }) => [
+                      styles.menuActionRow,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.menuActionIcon}>
+                      <AppIcon name="key" size={18} color={palette.navy} />
+                    </View>
+                    <Text style={styles.menuActionLabel}>复制密码</Text>
+                  </Pressable>
+                ) : null}
+
+                {props.onCopyTotp && menuAccount.totp ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      '复制账号 ' + (menuAccount.title || '') + ' 动态验证码'
+                    }
+                    onPress={() => {
+                      const acc = menuAccount;
+                      setMenuAccount(null);
+                      feedback.light();
+                      props.onCopyTotp!(acc);
+                    }}
+                    style={({ pressed }) => [
+                      styles.menuActionRow,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.menuActionIcon}>
+                      <AppIcon name="shield" size={18} color={palette.teal} />
+                    </View>
+                    <Text style={styles.menuActionLabel}>复制动态验证码</Text>
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    (menuAccount.favorite ? '取消收藏 ' : '收藏 ') +
+                    (menuAccount.title || '未命名账号')
+                  }
+                  onPress={() => {
+                    const acc = menuAccount;
+                    setMenuAccount(null);
+                    feedback.light();
+                    props.onToggleFavorite(acc);
+                  }}
+                  style={({ pressed }) => [
+                    styles.menuActionRow,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.menuActionIcon}>
+                    <AppIcon
+                      name={menuAccount.favorite ? 'starFilled' : 'star'}
+                      size={18}
+                      color={menuAccount.favorite ? palette.teal : palette.navy}
+                    />
+                  </View>
+                  <Text style={styles.menuActionLabel}>
+                    {menuAccount.favorite ? '取消收藏' : '加入常用收藏'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="查看与编辑详情"
+                  onPress={() => {
+                    const acc = menuAccount;
+                    setMenuAccount(null);
+                    props.onOpenAccount(acc);
+                  }}
+                  style={({ pressed }) => [
+                    styles.menuActionRow,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.menuActionIcon}>
+                    <AppIcon name="edit" size={18} color={palette.navy} />
+                  </View>
+                  <Text style={styles.menuActionLabel}>查看与编辑详情</Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭菜单"
+                onPress={() => setMenuAccount(null)}
+                style={styles.menuCloseBtn}
+              >
+                <Text style={styles.menuCloseText}>关闭</Text>
+              </Pressable>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -606,14 +1140,22 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.bg },
   topPanel: {
     backgroundColor: palette.surface,
-    paddingBottom: 12,
+    paddingBottom: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.line,
   },
+  searchGlassLayer: {
+    position: 'absolute',
+    top: 72,
+    left: spacing.lg,
+    right: spacing.lg,
+    height: sizing.search,
+    zIndex: 0,
+  },
   header: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 10,
+    paddingHorizontal: spacing.lg,
+    paddingTop: 12,
+    paddingBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -626,15 +1168,15 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   title: {
-    fontSize: 25,
-    lineHeight: 33,
+    fontSize: 24,
+    lineHeight: 32,
     fontWeight: '800',
     color: palette.ink,
   },
   countBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 999,
+    borderRadius: radius.full,
     backgroundColor: palette.favorite,
     borderWidth: 1,
     borderColor: palette.favoriteBorder,
@@ -648,17 +1190,17 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     flexShrink: 1,
   },
-  sync: {
+  syncPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 36,
-    paddingVertical: 6,
+    minHeight: 34,
+    paddingVertical: 4,
     paddingHorizontal: 10,
-    borderRadius: 10,
+    borderRadius: 17,
     backgroundColor: palette.soft,
     borderWidth: 1,
     borderColor: palette.line,
@@ -677,14 +1219,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.muted,
     flexShrink: 1,
-    maxWidth: 102,
+    maxWidth: 108,
   },
   syncSuccessText: { color: palette.teal },
   warning: { color: palette.danger },
   iconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: palette.soft,
     borderWidth: 1,
     borderColor: palette.line,
@@ -692,11 +1234,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   search: {
-    marginHorizontal: 18,
-    minHeight: 44,
+    marginHorizontal: spacing.lg,
+    minHeight: sizing.search,
     paddingVertical: 4,
-    borderRadius: 12,
-    paddingHorizontal: 13,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -719,7 +1261,7 @@ const styles = StyleSheet.create({
   clearBtn: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: radius.xs,
     backgroundColor: palette.line,
   },
   clearBtnText: {
@@ -729,13 +1271,13 @@ const styles = StyleSheet.create({
   },
   scroll: { flex: 1, backgroundColor: palette.bg },
   listContent: {
-    paddingHorizontal: 18,
-    paddingBottom: 18,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: 88, // 预留底部浮动 FAB 避让高度
     maxWidth: 640,
     width: '100%',
     alignSelf: 'center',
   },
-  favoritesSection: { paddingTop: 16 },
+  favoritesSection: { paddingTop: 14 },
   sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -743,8 +1285,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   sectionTitle: {
-    fontSize: 16,
-    lineHeight: 23,
+    fontSize: 15,
+    lineHeight: 22,
     fontWeight: '700',
     color: palette.ink,
   },
@@ -756,24 +1298,24 @@ const styles = StyleSheet.create({
   shortcuts: { gap: 10, paddingBottom: 2 },
   shortcut: {
     backgroundColor: palette.surface,
-    borderRadius: 15,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: palette.favoriteBorder,
-    minHeight: 108,
+    minHeight: 106,
     overflow: 'hidden',
   },
   shortcutContent: {
-    paddingHorizontal: 13,
-    paddingTop: 13,
-    paddingBottom: 11,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 10,
     gap: 0,
-    minHeight: 108,
+    minHeight: 106,
   },
-  largeAvatar: { width: 38, height: 38 },
+  largeAvatar: { width: sizing.largeAvatar, height: sizing.largeAvatar },
   avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: sizing.avatar,
+    height: sizing.avatar,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -783,12 +1325,12 @@ const styles = StyleSheet.create({
     right: 6,
     width: 32,
     height: 32,
-    borderRadius: 9,
+    borderRadius: radius.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
   shortcutTitleRow: {
-    marginTop: 10,
+    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -808,9 +1350,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   listHeading: {
-    marginTop: 18,
-    marginBottom: 10,
-    gap: 10,
+    marginTop: 10,
+    marginBottom: 6,
+    gap: 6,
   },
   listTitleBar: {
     flexDirection: 'row',
@@ -818,8 +1360,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   listTitle: {
-    fontSize: 16,
-    lineHeight: 23,
+    fontSize: 15,
+    lineHeight: 22,
     fontWeight: '700',
     color: palette.ink,
     flex: 1,
@@ -830,13 +1372,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   filters: { flexGrow: 0 },
-  filterContent: { gap: 8 },
+  filterContent: { gap: 6 },
   chip: {
-    minWidth: 52,
-    minHeight: 36,
-    paddingVertical: 6,
-    paddingHorizontal: 13,
-    borderRadius: 10,
+    minWidth: 46,
+    minHeight: 32,
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+    borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: palette.line,
     alignItems: 'center',
@@ -858,10 +1400,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     color: palette.muted,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
   accountRow: {
-    minHeight: 66,
+    minHeight: 62,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: palette.surface,
@@ -869,127 +1411,274 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.line,
     paddingLeft: 12,
-    paddingRight: 10,
+    paddingRight: 8,
     marginBottom: 8,
   },
   accountContent: {
     flex: 1,
-    minHeight: 62,
+    minHeight: 54,
     flexDirection: 'row',
     gap: 12,
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 6,
   },
   accountText: { flex: 1, gap: 2 },
   accountTitle: {
     fontSize: 15,
     lineHeight: 21,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.ink,
   },
-  accountUsername: { fontSize: 13, lineHeight: 19, color: palette.muted },
+  accountUsername: { fontSize: 13, lineHeight: 18, color: palette.muted },
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginLeft: 6,
   },
-  quickActionButton: {
+  primaryActionBtn: {
     width: 36,
     height: 36,
-    borderRadius: 9,
-    backgroundColor: palette.soft,
+    borderRadius: 12,
+    backgroundColor: palette.primary,
+    borderWidth: 1,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  totpActionBtn: {
-    backgroundColor: palette.accentSurface,
+  moreBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: palette.soft,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreMenuActionButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   favoriteActiveBtn: {
     backgroundColor: palette.accentSurface,
   },
   empty: {
     alignItems: 'center',
-    paddingVertical: 42,
+    paddingVertical: 36,
     paddingHorizontal: 20,
     marginTop: 8,
     backgroundColor: palette.surface,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: palette.line,
-    gap: 10,
+    gap: 8,
   },
   emptyIconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
     backgroundColor: palette.favorite,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   emptyTitle: {
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: 16,
+    lineHeight: 23,
     fontWeight: '700',
     color: palette.ink,
   },
   emptyText: {
     fontSize: 13,
-    lineHeight: 20,
+    lineHeight: 19,
     color: palette.muted,
     textAlign: 'center',
   },
-  addArea: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 10,
-    backgroundColor: palette.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.line,
+  fabContainer: {
+    position: 'absolute',
+    right: 20,
+    bottom: 104,
+    zIndex: 10,
   },
-  addButton: {
+  fab: {
     minHeight: 48,
+    paddingHorizontal: 18,
     paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: palette.navy,
+    borderRadius: radius.xl,
+    backgroundColor: palette.primary,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
+    gap: 8,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
   },
-  addText: {
+  glassFabShadow: {
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  fabText: {
     color: palette.onPrimary,
     fontSize: 15,
-    lineHeight: 22,
     fontWeight: '700',
   },
   tabs: {
-    flexDirection: 'row',
     backgroundColor: palette.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: palette.line,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 8,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center',
+    width: '100%',
+  },
+  glassTabsWrapper: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    paddingHorizontal: 22,
+    backgroundColor: 'transparent',
+  },
+  glassCapsule: {
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1.2,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  glassCardShadow: {
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1.5,
   },
   tab: {
     flex: 1,
-    minHeight: 54,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 1,
   },
-  tabPill: {
+  tabIndicator: {
+    width: 64,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  glassIndicator: {
     width: 52,
     height: 28,
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  tabText: { fontSize: 12, lineHeight: 16, color: palette.muted },
+  selectedTabText: { color: palette.primary, fontWeight: '700' },
+  pressed: { opacity: 0.65 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: palette.scrim,
+    justifyContent: 'flex-end',
+  },
+  menuSheet: {
+    backgroundColor: palette.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    padding: spacing.lg,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: radius.full,
+    backgroundColor: palette.line,
+    alignSelf: 'center',
+    marginBottom: 4,
+  },
+  menuHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.line,
+  },
+  menuHeaderText: {
+    flex: 1,
+  },
+  menuTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: palette.ink,
+  },
+  menuSubtitle: {
+    fontSize: 13,
+    color: palette.muted,
+    marginTop: 2,
+  },
+  menuActions: {
+    gap: spacing.xs,
+  },
+  menuActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: sizing.minTouchAndroid,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
+  },
+  menuActionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.xs,
+    backgroundColor: palette.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  selectedTabPill: {
-    backgroundColor: palette.favorite,
+  menuActionLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.ink,
   },
-  tabText: { fontSize: 12, lineHeight: 16, color: palette.muted },
-  selectedTabText: { color: palette.navy, fontWeight: '700' },
-  pressed: { opacity: 0.6 },
+  menuCloseBtn: {
+    minHeight: 44,
+    backgroundColor: palette.soft,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.xs,
+  },
+  menuCloseText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.muted,
+  },
 });

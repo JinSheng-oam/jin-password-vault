@@ -57,7 +57,12 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @Volatile private var pendingConnection: JSONObject? = null
   private var biometricPrompt: BiometricPrompt? = null
   private var biometricActive = false
-  private var scanPromise: Promise? = null
+  @Volatile private var scanPromise: Promise? = null
+  private fun takeScanPromise(): Promise? = synchronized(this) {
+    val pending = scanPromise
+    scanPromise = null
+    pending
+  }
   private var filePromise: Promise? = null
   private var fileContent: String? = null
   private val scanListener = object : BaseActivityEventListener() {
@@ -93,8 +98,11 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         return
       }
       val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data) ?: return
-      val promise = scanPromise ?: return
-      scanPromise = null
+      val promise = takeScanPromise()
+      if (promise == null) {
+        if (ctx.hasActiveReactInstance()) ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("VaultPairingScanReady", null)
+        return
+      }
       val content = result.contents
       if (content == null) promise.reject("PAIR_SCAN_CANCELLED", "已取消扫描，可手动填写连接")
       else if (!content.startsWith("utpm-pair:") || content.length > 8000) promise.reject("PAIR_INVALID", "这不是电脑插件生成的配对码")
@@ -281,7 +289,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val state = parsed.optJSONObject("state") ?: parsed
     require(state.optString("vaultId") == meta.getString("vaultId") && state.optString("epoch") == meta.getString("epoch"))
     val protocol = state.getInt("protocol")
-    require(protocol in meta.getInt("protocol")..2)
+    require(protocol in meta.getInt("protocol")..3)
     JSONObject(meta.toString()).put("protocol", protocol).also { sessionHeader = it }
   }
   @ReactMethod fun saveLocal(content: String, promise: Promise) = task(promise) {
@@ -327,11 +335,19 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val activity = ctx.currentActivity
     if (activity == null || scanPromise != null) { promise.reject("PAIR_SCAN_BUSY", "相机暂不可用，请稍后重试"); return }
     activity.runOnUiThread {
+      PendingPairingScan.take()
       scanPromise = promise
       try {
-        IntentIntegrator(activity).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("扫描电脑插件的手机配对码").setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan()
+        IntentIntegrator(activity).setCaptureActivity(VaultQrCaptureActivity::class.java).setOrientationLocked(false).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("请将电脑上的二维码完整放入方框内").setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan()
       } catch (_: Exception) { scanPromise = null; promise.reject("PAIR_SCAN_FAILED", "无法打开相机，请检查相机权限") }
     }
+  }
+  @ReactMethod fun takePendingPairingScan(promise: Promise) {
+    val result = PendingPairingScan.take()
+    if (result != null) {
+      takeScanPromise()?.resolve(result)
+    }
+    promise.resolve(result)
   }
   @ReactMethod fun exportBackupFile(content: String, promise: Promise) {
     try {
@@ -417,6 +433,83 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @ReactMethod fun biometricStatus(promise: Promise) {
     val available = BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     promise.resolve(JSONObject().put("available", available).put("enabled", prefs.contains("bio-key")).toString())
+  }
+  @ReactMethod fun getScreenshotAllowed(promise: Promise) { promise.resolve(ScreenshotPolicy.allowed(ctx)) }
+  @ReactMethod fun performHaptic(kind: String) {
+    val activity = ctx.currentActivity ?: return
+    activity.runOnUiThread {
+      try {
+        val feedback = when (kind) {
+          "light" -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+          "medium" -> android.view.HapticFeedbackConstants.CONTEXT_CLICK
+          "warning" -> if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS
+          else -> return@runOnUiThread
+        }
+        activity.window.decorView.performHapticFeedback(feedback)
+      } catch (_: Exception) { /* Touch feedback must never block navigation. */ }
+    }
+  }
+  @ReactMethod fun getDynamicColors(promise: Promise) {
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        val lightPrimary = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_accent1_600))
+        val lightPrimaryContainer = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_accent1_100))
+        val lightSurface = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_neutral1_10))
+        val lightOnPrimary = "#FFFFFF"
+
+        val darkPrimary = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_accent1_200))
+        val darkPrimaryContainer = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_accent1_700))
+        val darkSurface = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_neutral1_900))
+        val darkOnPrimary = String.format("#%06X", 0xFFFFFF and ContextCompat.getColor(ctx, android.R.color.system_accent1_800))
+
+        val map = Arguments.createMap().apply {
+          putBoolean("supported", true)
+          putString("primary", lightPrimary)
+          putString("primaryContainer", lightPrimaryContainer)
+          putString("surface", lightSurface)
+          putString("onPrimary", lightOnPrimary)
+          putString("darkPrimary", darkPrimary)
+          putString("darkPrimaryContainer", darkPrimaryContainer)
+          putString("darkSurface", darkSurface)
+          putString("darkOnPrimary", darkOnPrimary)
+        }
+        promise.resolve(map)
+      } else {
+        promise.resolve(Arguments.createMap().apply { putBoolean("supported", false) })
+      }
+    } catch (_: Exception) {
+      promise.resolve(Arguments.createMap().apply { putBoolean("supported", false) })
+    }
+  }
+  @ReactMethod fun getThemePreferences(promise: Promise) {
+    try {
+      promise.resolve(prefs.getString("theme-preferences-v2", null))
+    } catch (e: Exception) {
+      promise.reject("THEME_PREFS_LOAD_FAILED", e.message)
+    }
+  }
+  @ReactMethod fun saveThemePreferences(preferencesJson: String, promise: Promise) {
+    try {
+      val success = prefs.edit().putString("theme-preferences-v2", preferencesJson).commit()
+      promise.resolve(success)
+    } catch (e: Exception) {
+      promise.reject("THEME_PREFS_SAVE_FAILED", e.message)
+    }
+  }
+  @ReactMethod fun setScreenshotAllowed(allowed: Boolean, promise: Promise) {
+    val activity = ctx.currentActivity
+    if (activity == null) { promise.reject("SCREENSHOT_UNAVAILABLE", "应用窗口暂不可用，请稍后重试"); return }
+    activity.runOnUiThread {
+      try {
+        val previous = ScreenshotPolicy.allowed(ctx)
+        ScreenshotPolicy.apply(activity.window, allowed)
+        if (!prefs.edit().putBoolean(ScreenshotPolicy.KEY, allowed).commit()) {
+          ScreenshotPolicy.apply(activity.window, previous)
+          throw IllegalStateException()
+        }
+        promise.resolve(allowed)
+      } catch (_: Exception) { promise.reject("SCREENSHOT_SETTING_FAILED", "无法保存截屏设置，请重试") }
+    }
   }
   @ReactMethod fun openAutofillSettings(promise: Promise) {
     if (android.os.Build.VERSION.SDK_INT < 26) {promise.reject("AUTOFILL_UNAVAILABLE", "系统自动填充需要 Android 8 或更高版本"); return}

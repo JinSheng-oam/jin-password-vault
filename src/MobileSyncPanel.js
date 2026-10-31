@@ -2,6 +2,7 @@ import React from 'react'
 import SyncManagement from './SyncManagement'
 import { Alert, Button, Input, Modal, QRCode, Switch } from 'antd'
 import {
+  ClockCircleOutlined,
   MobileOutlined,
   SyncOutlined
 } from '@ant-design/icons'
@@ -99,7 +100,7 @@ export default function MobileSyncPanel ({ keyIV }) {
         <span className='setting-panel-icon setting-panel-icon-mobile' aria-hidden='true'>
           <MobileOutlined />
         </span>
-        <div className='setting-panel-title'>手机 App / WebDAV 双向同步</div>
+        <div className='setting-panel-title'>多端密码库同步</div>
         <div className='setting-panel-header-actions'>
           {(status.enabled || status.hasHistory) && (
             <SyncManagement
@@ -115,7 +116,7 @@ export default function MobileSyncPanel ({ keyIV }) {
         </div>
       </div>
       <div className='setting-edge-description'>
-        手机端使用同一 WebDAV 目录和主密码。
+        uTools、Windows、Edge 独立库和 Android 需使用同一 WebDAV 目录与主密码。
       </div>
 
       {!status.enabled ? (
@@ -195,11 +196,39 @@ export default function MobileSyncPanel ({ keyIV }) {
               </span>
             </div>
             <div className='setting-mobile-status-item setting-mobile-status-item-full'>
+              <span className='setting-mobile-status-label'>本机同步模式</span>
+              <span className='setting-mobile-status-val'>{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</span>
+            </div>
+            <div className='setting-mobile-status-item setting-mobile-status-item-full'>
               <span className='setting-mobile-status-label'>最近同步</span>
               <span className='setting-mobile-status-sub'>
                 {status.lastSuccess ? new Date(status.lastSuccess).toLocaleString('zh-CN') : '暂无记录'}
               </span>
             </div>
+            <div className='setting-mobile-status-item setting-mobile-status-item-full'>
+              <span className='setting-mobile-status-label'>同步协议 / 写入方式</span>
+              <span className='setting-mobile-status-sub'>
+                协议 {status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
+              </span>
+            </div>
+            {status.lastRemoteDevice && (
+              <div className='setting-mobile-status-item setting-mobile-status-item-full'>
+                <span className='setting-mobile-status-label'>最近其他设备</span>
+                <span className='setting-mobile-status-sub'>
+                  {status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}
+                  {status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
+                </span>
+              </div>
+            )}
+            {(status.busy || status.phase === 'retrying') && (
+              <div className='setting-mobile-status-item setting-mobile-status-item-full'>
+                <span className='setting-mobile-status-label'>同步进度</span>
+                <span className='setting-mobile-status-sub'>
+                  {status.action || ({ pulling: '正在拉取修改', merging: '正在合并修改', uploading: '正在上传结果' })[status.phase] || '正在同步'}
+                  {status.retryAt > 0 ? ` · 下次重试 ${new Date(status.retryAt).toLocaleTimeString('zh-CN')}` : ''}
+                </span>
+              </div>
+            )}
           </div>
           <div className='setting-edge-actions'>
             <Button disabled={busy || status.busy} onClick={() => {
@@ -216,6 +245,9 @@ export default function MobileSyncPanel ({ keyIV }) {
             >
               立即同步
             </Button>
+            <Button type={status.syncMode === 'bidirectional' ? 'primary' : 'default'} disabled={busy || status.busy} onClick={() => run(() => window.services.mobileSync.setMode('bidirectional'))}>双向同步</Button>
+            <Button type={status.syncMode === 'pull-only' ? 'primary' : 'default'} disabled={busy || status.busy} onClick={() => run(() => window.services.mobileSync.setMode('pull-only'))}>只拉取</Button>
+            <Button type={status.syncMode === 'paused' ? 'primary' : 'default'} disabled={busy || status.busy} onClick={() => run(() => window.services.mobileSync.setMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'))}>{status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'}</Button>
             <Button
               disabled={busy || status.busy}
               danger={status.conflicts > 0}
@@ -272,10 +304,31 @@ export default function MobileSyncPanel ({ keyIV }) {
         {unlockError && <Alert style={{ marginTop: 12 }} type='error' showIcon message={unlockError} />}
       </Modal>
 
-      <Modal title='手机扫码连接' open={!!pairing && status.enabled} onCancel={() => setPairing(null)} footer={null} destroyOnHidden>
-        <p>用手机扫描并核对连接地址，请勿转发配对码。</p>
-        {pairing && <QRCode value={pairing.code} size={320} errorLevel='L' />}
-        <p>有效至 {pairing && new Date(pairing.expiresAt).toLocaleTimeString('zh-CN')}</p>
+      <Modal
+        title={
+          <span className='sync-pairing-modal-title'>
+            <MobileOutlined className='sync-pairing-title-icon' />
+            手机扫码连接
+          </span>
+        }
+        className='sync-pairing-modal'
+        width={380}
+        centered
+        open={!!pairing && status.enabled}
+        onCancel={() => setPairing(null)}
+        footer={null}
+        destroyOnHidden
+      >
+        <div className='sync-pairing-body'>
+          <p className='sync-pairing-hint'>用手机扫描并核对连接地址，请勿转发配对码。</p>
+          <div className='sync-pairing-qr-box'>
+            {pairing && <QRCode value={pairing.code} size={240} errorLevel='L' />}
+          </div>
+          <div className='sync-pairing-expiry-pill'>
+            <ClockCircleOutlined className='sync-pairing-expiry-icon' />
+            <span className='sync-pairing-expiry'>有效至 {pairing && new Date(pairing.expiresAt).toLocaleTimeString('zh-CN')}</span>
+          </div>
+        </div>
       </Modal>
 
       <Modal
@@ -293,6 +346,9 @@ export default function MobileSyncPanel ({ keyIV }) {
               <div className='setting-conflict-header'>
                 <strong className='setting-conflict-title'>{label(conflict.entries.find(e => e.doc)?.doc)}</strong>
                 <span className='setting-conflict-id'>{conflict.id}</span>
+              </div>
+              <div className='setting-conflict-fields'>
+                差异字段：{conflict.fields?.length ? conflict.fields.join('、') : '其他字段'}（密码与 TOTP 值不在此显示）
               </div>
               <div className='setting-conflict-versions'>
                 {conflict.entries.map((entry, i) => (

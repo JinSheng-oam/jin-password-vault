@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
 const webpack = require('webpack')
 const { chromium } = require('@playwright/test')
 
@@ -26,7 +27,9 @@ const resolveBrowserExecutable = () => {
 
 async function main () {
   const root = path.resolve(__dirname, '..')
-  const out = path.join(root, 'artifacts', 'qa', 'mobile-sync')
+  const out = process.env.UTPM_SYNC_UI_OUTPUT_DIR
+    ? path.resolve(process.env.UTPM_SYNC_UI_OUTPUT_DIR)
+    : path.join(root, 'artifacts', 'qa', 'mobile-sync')
   const config = require('../webpack.config')
   await new Promise((resolve, reject) => {
     const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/mobile-sync-ui.js'), output: { path: out, filename: 'ui.js' }, plugins: [], optimization: { minimize: false } })
@@ -37,6 +40,7 @@ async function main () {
   if (executablePath) launchOptions.executablePath = executablePath
   const browser = await chromium.launch(launchOptions)
   try {
+    const pairingCode = 'utpm-pair:' + crypto.randomBytes(450).toString('base64url')
     for (const scenario of [{ unlocked: false, lock: false }, { unlocked: true, lock: false }, { unlocked: false, lock: true }]) {
       const { unlocked } = scenario
       const page = await browser.newPage()
@@ -46,6 +50,7 @@ async function main () {
       await page.goto('http://mobile-sync.test/')
       await page.evaluate(initial => {
         window.sessionUnlocked = initial.unlocked
+        window.pairingCode = initial.pairingCode
         window.compatWarning = initial.lock ? '兼容模式：服务不支持条件写入，使用独占锁串行上传。' : ''
         window.syncCalls = []
         window.unlockCalls = 0
@@ -65,14 +70,14 @@ async function main () {
               assertUnlocked()
               window.syncCalls.push(args)
             },
-            pairing: () => { assertUnlocked(); return {code: 'utpm-pair:invented-encrypted-fixture', expiresAt: Date.now() + 5000} },
+            pairing: () => { assertUnlocked(); return {code: window.pairingCode, expiresAt: Date.now() + 5000} },
             listConflicts: () => { assertUnlocked(); if (window.autoMergeFixture) { window.autoMergedFixture = true; return [] } return [{ id: 'account/fixture', entries: [{ doc: { title: '测试账号', username: 'fictional-user', link: 'https://example.invalid/login', password: 'fictional-password', remark: '虚构说明' } }, { doc: { title: '测试账号', password: 'other-fictional-password' } }] }] },
             sync: () => { assertUnlocked(); window.manualSyncCalls++ }
           },
           decryptValue: (key, value) => value
         }
         function assertUnlocked () { if (!window.sessionUnlocked) throw new Error('请先使用主密码解锁') }
-      }, scenario)
+      }, { ...scenario, pairingCode })
       await page.addScriptTag({ path: path.join(out, 'ui.js') })
       await page.getByPlaceholder('https://nas.example.com/dav/passwords/').fill('https://fixture.test/dav/')
       await page.locator('label').filter({ hasText: 'WebDAV 用户名' }).locator('input').fill('fixture-user')
@@ -105,6 +110,7 @@ async function main () {
       await page.getByRole('button', {name: '扫码连接手机', exact: true}).click()
       const pairing = page.getByRole('dialog').filter({hasText: '手机扫码连接'})
       await pairing.waitFor()
+      await page.waitForTimeout(350)
       await page.addScriptTag({path: require.resolve('jsqr')})
       await page.waitForFunction(() => {
         const canvas = document.querySelector('.ant-qrcode canvas')
@@ -112,6 +118,30 @@ async function main () {
         const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
         return pixels.some((value, index) => index % 4 === 3 && value > 0)
       })
+      for (const viewport of [{ width: 800, height: 600 }, { width: 683, height: 358 }, { width: 360, height: 600 }]) {
+        await page.setViewportSize(viewport)
+        const content = await pairing.locator('.ant-modal-content').boundingBox()
+        const code = await pairing.locator('.ant-qrcode').boundingBox()
+        const expiry = await pairing.getByText(/^有效至/).boundingBox()
+        assert.ok(content.y >= 0 && content.y + content.height <= viewport.height + 1, JSON.stringify({ viewport, content }))
+        assert.ok(code.x >= content.x && code.x + code.width <= content.x + content.width + 1, JSON.stringify({ viewport, content, code }))
+        assert.ok(code.y >= content.y && expiry.y + expiry.height <= content.y + content.height + 1, JSON.stringify({ viewport, content, code, expiry }))
+        assert.ok(await pairing.locator('.ant-modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+        const png = await pairing.locator('.ant-qrcode').screenshot()
+        const visibleCode = await page.evaluate(async data => {
+          const image = new Image()
+          image.src = 'data:image/png;base64,' + data
+          await image.decode()
+          const canvas = document.createElement('canvas')
+          canvas.width = image.width; canvas.height = image.height
+          const context = canvas.getContext('2d')
+          context.drawImage(image, 0, 0)
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
+          return window.jsQR(pixels.data, pixels.width, pixels.height)?.data || null
+        }, png.toString('base64'))
+        assert.equal(visibleCode, pairingCode, 'visible QR should be readable at ' + JSON.stringify(viewport))
+      }
+      await page.setViewportSize({ width: 1280, height: 720 })
       const scanned = await pairing.locator('canvas').evaluate(canvas => {
         const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
         // Canvas transparency is displayed on white by the modal, so composite likewise.
@@ -122,7 +152,7 @@ async function main () {
         }
         return window.jsQR(data.data, data.width, data.height)?.data
       })
-      assert.equal(scanned, 'utpm-pair:invented-encrypted-fixture')
+      assert.equal(scanned, pairingCode)
       await pairing.waitFor({state: 'hidden', timeout: 10000})
       await page.evaluate(() => { window.sessionUnlocked = false })
       await page.getByRole('button', { name: /处理冲突/ }).click()

@@ -23,6 +23,7 @@
     "validate:edge": "node scripts/validate-edge-build.js",
     "check:edge": "npm run lint && npm run test:edge && npm run build:edge && npm run validate:edge && npm run test:edge:e2e",
     "package:edge": "npm run build:edge && node scripts/package-edge.js",
+    "package:edge:crx": "npm run build:edge && node scripts/package-edge-crx.js",
     "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/cli-compatibility.test.js scripts/mobile-sync.test.js",
     "lint": "eslint src edge-extension/src windows public/preload.js public/preload public/edge-bridge.js public/codex-models.js public/mobile-sync*.js public/mobile-pairing.js scripts webpack.config.js webpack.edge.config.js webpack.windows.config.js",
     "validate:plugin": "node scripts/validate-build.js",

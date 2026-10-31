@@ -5,11 +5,20 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import android.os.Bundle
-import android.view.WindowManager
+import android.content.Intent
+import android.app.Activity
+import com.google.zxing.integration.android.IntentIntegrator
 
 class MainActivity : ReactActivity() {
+  @Deprecated("ZXing Activity result")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode == IntentIntegrator.REQUEST_CODE && resultCode == Activity.RESULT_OK) {
+      data?.getStringExtra("SCAN_RESULT")?.let { PendingPairingScan.capture(it) }
+    }
+    super.onActivityResult(requestCode, resultCode, data)
+  }
   override fun onCreate(savedInstanceState: Bundle?) {
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    ScreenshotPolicy.apply(window, ScreenshotPolicy.allowed(this))
     super.onCreate(savedInstanceState)
   }
 

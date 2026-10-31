@@ -1,7 +1,7 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('preview', 'release')][string]$Variant = 'preview',
+    [ValidateSet('preview', 'release', 'debug')][string]$Variant = 'preview',
     [string]$SdkPath = '',
     [string]$JdkPath = 'D:\app\jdk',
     [ValidateSet('arm64-v8a', 'x86_64', 'armeabi-v7a')][string]$Architecture = 'arm64-v8a'

@@ -292,7 +292,7 @@ export default class AIVaultDialog extends React.Component {
 
   newConversation = () => {
     this.requestId++
-    this.setState({ messages: [], input: '', conversationId: '', operations: [], passwords: {}, preview: null, selected: [] }, () => this.refreshContext())
+    this.setState({ messages: [], input: '', conversationId: '', operations: [], passwords: {}, preview: null, selected: [], error: '' }, () => this.refreshContext())
   }
 
   openConversation = (conversation) => {
@@ -439,7 +439,14 @@ export default class AIVaultDialog extends React.Component {
               }
             />
           )}
-          {s.error && <Alert type='error' showIcon message={s.error} />}
+          {s.error && (
+            <Alert
+              type='error'
+              showIcon
+              message={s.error}
+              action={s.input.trim() && !s.busy ? <Button type='link' size='small' onClick={this.send}>重试</Button> : null}
+            />
+          )}
           {s.historyOpen ? (
             <div className='ai-vault-scroll ai-vault-history-container'>
               <div className='ai-vault-history-toolbar'>

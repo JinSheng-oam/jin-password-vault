@@ -2,7 +2,10 @@ import { scryptAsync } from '@noble/hashes/scrypt.js'
 import bcrypt from 'bcryptjs'
 import core from '../../public/mobile-sync-core'
 import { createTransport } from '../../public/mobile-sync-transport'
-import { createSyncRuntime, syncError } from '../../public/mobile-sync-runtime'
+import { createSyncRuntime, syncError, classifyError } from '../../public/mobile-sync-runtime'
+import { createSyncCoordinator, runSyncCoordinator, syncDiagnostics } from '../../public/mobile-sync-coordinator'
+import outbox from '../../public/mobile-sync-outbox'
+import journal from '../../public/mobile-sync-journal'
 import maintenance from '../../public/mobile-sync-maintenance'
 import { AUTO_LOCK_MODES } from './preferences'
 import { entryType, isLoginEntry } from '../../public/entry-policy'
@@ -101,7 +104,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   const lock = async () => {
     generation++
     key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
-    runtime.stop(); remoteCache = {}; sessionTimerApi.clearTimeout(sessionTimer); previews.clear()
+    coordinator.stop(); remoteCache = {}; sessionTimerApi.clearTimeout(sessionTimer); previews.clear()
     controllers.forEach(controller => controller.abort())
     await Promise.all([persistSessionState(null), markSessionActive(false)])
     try { onLock() } catch (_) {}
@@ -146,14 +149,48 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   }
   const lockOnImmediate = () => autoLockMode === 'immediately' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
   const lockOnSystemLock = () => autoLockMode === 'system-lock' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
-  const syncStatus = () => ({ ...runtime.status(), enabled: Boolean(local?.connection), requiresCredentials: Boolean(local?.connection && !local.connection.password), busy: syncing, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0, error, url: local?.connection?.url || '', username: local?.connection?.username || '', warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : '' })
+  const syncStatus = () => ({ ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId: local?.deviceId, writeMode: local?.writeMode, maintenance }), enabled: Boolean(local?.connection), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', requiresCredentials: Boolean(local?.connection && !local.connection.password), busy: syncing, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0, error, url: local?.connection?.url || '', username: local?.connection?.username || '', warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : '' })
+  const decryptJournal = async (envelope, expected, revision) => {
+    assertKey(expected, revision, false)
+    return openValue(expected, envelope, headerFor(envelope))
+  }
+  const encryptJournal = async (value, state, expected, revision) => {
+    assertKey(expected, revision, false)
+    return sealValue(expected, value, headerFor({...header, protocol: state.protocol}))
+  }
+  const outboxEntryHeader = (state, metadata) => ({ app: 'utpm-sync-outbox-entry', version: 1, vaultId: state.vaultId, epoch: state.epoch, deviceId: metadata.deviceId, counter: metadata.counter, recordId: metadata.recordId, operation: metadata.operation })
+  const encryptOutboxPayload = (state, expected, revision) => async (payload, metadata) => {
+    assertKey(expected, revision, false)
+    return sealValue(expected, payload, outboxEntryHeader(state, metadata))
+  }
   const queue = operation => {
     const task = tail.then(operation)
     tail = task.catch(() => {})
     return task
   }
-  const persist = async (next, expected = key, revision = generation) => {
+  const persist = async (next, expected = key, revision = generation, options = {}) => {
     assertKey(expected, revision, false)
+    const previous = local
+    if (options.preserveOutbox) {
+      const queueState = outbox.normalizeOutbox(next.outbox)
+      next = { ...next, outbox: queueState, pending: queueState.entries.length }
+    } else if (next.state && previous?.state) {
+      const sameEpoch = previous.state.vaultId === next.state.vaultId && previous.state.epoch === next.state.epoch
+      if (!sameEpoch) {
+        next = { ...next, outbox: outbox.emptyOutbox(), remoteCursor: undefined, pending: 0 }
+      } else {
+        let queueState = outbox.normalizeOutbox(previous.outbox)
+        if (!previous.outbox && (previous.pending || 0) > 0) {
+          queueState = await outbox.seedSnapshotOutbox(queueState, previous.state, previous.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
+        }
+        const changes = outbox.collectLocalChanges(previous.state, next.state, previous.deviceId)
+        if (changes.length) queueState = await outbox.appendOutbox(queueState, changes, { deviceId: previous.deviceId, encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
+        next = { ...next, outbox: queueState, pending: queueState.entries.length }
+      }
+    } else if (next.state) {
+      const queueState = outbox.normalizeOutbox(next.outbox)
+      next = { ...next, outbox: queueState, pending: queueState.entries.length }
+    }
     const nextHeader = { ...header, protocol: next.state.protocol }
     if (local?.state && core.stable(local.state) !== core.stable(next.state)) next = { ...next, managementRevision: (local.managementRevision || 0) + 1, snapshots: maintenance.changed(local.state, next.state) ? maintenance.snapshot(next.snapshots || local.snapshots, local.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || local.snapshots }
     let stored = next
@@ -199,34 +236,87 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }, directory, randomId, { writeMode: mode, cache: remoteCache })
   }
   const sync = async (automatic = false) => {
+    if (local?.syncMode === 'paused') return syncStatus()
     if (automatic && (runtime.status().phase === 'attention' || runtime.status().retryAt > Date.now())) return syncStatus()
     if (automatic && !local?.pending && Date.now() - runtime.status().lastCheck < 2000) return syncStatus()
     const expected = assertKey(undefined, undefined, !automatic); const revision = generation
     if (!local.connection) throw new Error('尚未配置 WebDAV 同步')
-    syncing = true; error = ''; runtime.begin()
+    syncing = true; error = ''
     try {
       const remoteTransport = transport(local.connection, local.writeMode, expected, revision)
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const remote = await remoteTransport.read()
-        assertKey(expected, revision, false)
-        if (!remote) throw new Error('云端密码库不存在，未上传本地数据')
-        const remoteHeader = headerFor(remote.envelope)
-        if ((remoteHeader.protocol < header.protocol && !local.protocolUpgradePending) || core.stable({ ...remoteHeader, protocol: header.protocol }) !== core.stable(header)) throw new Error('云端密钥或同步代次已变化，请重新连接')
-        const remoteState = await openSyncEnvelope(expected, remote.envelope)
-        const merged = maintenance.heartbeat(core.merge(local.state, remoteState), local.deviceId, credentialStorage ? 'Windows' : 'Edge')
-        await persist({ ...local, state: merged }, expected, revision)
-        const uploaded = core.stable(merged) === core.stable(remoteState) || await remoteTransport.put(await sealSyncEnvelope(expected, merged, header), remote.etag)
-        assertKey(expected, revision, false)
-        if (!uploaded) continue
-        await persist({ ...local, protocolUpgradePending: false, pending: 0, lastSuccess: Date.now() }, expected, revision)
-        runtime.success()
-        return syncStatus()
-      }
-      throw new Error('其他设备正在同步，请稍后重试')
-    } catch (failure) { if (revision === generation) { remoteCache = {}; error = failure.message; runtime.failure(failure) } throw failure } finally { syncing = false }
+      return await runSyncCoordinator({
+        runtime,
+        readRemote: async () => {
+          const remote = await remoteTransport.read()
+          return journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => decryptJournal(envelope, expected, revision), cursor: local?.remoteCursor})
+        },
+        mergeRemote: async remote => {
+          assertKey(expected, revision, false)
+          if (!remote) throw new Error('云端密码库不存在，未上传本地数据')
+          const remoteHeader = headerFor(remote.envelope)
+          if ((remoteHeader.protocol < header.protocol && !local.protocolUpgradePending) || core.stable({ ...remoteHeader, protocol: header.protocol }) !== core.stable(header)) throw new Error('云端密钥或同步代次已变化，请重新连接')
+          const remoteState = remote.state
+          assertKey(expected, revision, false)
+          const merged = maintenance.recordSyncCursor(core.merge(local.state, remoteState), remoteState, local.deviceId, credentialStorage ? 'Windows' : 'Edge', syncStatus().syncMode)
+          await persist({ ...local, state: merged }, expected, revision)
+          const queued = outbox.normalizeOutbox(local.outbox)
+          return { merged, remoteState, remoteJournal: remote, changed: remote.manifest ? queued.entries.length > 0 : core.stable(merged) !== core.stable(remoteState), outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
+        },
+        writeRemote: async (prepared, remote) => {
+          if (prepared.merged.protocol === core.JOURNAL_PROTOCOL) {
+            const published = await journal.publishJournal({remote, transport: remoteTransport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encryptJournal(value, state, expected, revision), randomId})
+            if (published.ok) prepared.remoteCursor = published.cursor
+            return published.ok
+          }
+          return !prepared.changed || remoteTransport.put(await sealSyncEnvelope(expected, prepared.merged, header), remote.etag)
+        },
+        getWriteMode: () => remoteTransport.getCapabilities().writeMode,
+        assertCurrent: () => assertKey(expected, revision, false),
+        getSyncMode: () => syncStatus().syncMode,
+        invalidateRemoteCache: () => remoteTransport.invalidateCache?.(),
+        commit: async (prepared, remote, context) => {
+          const unchanged = core.stable(local.state) === core.stable(prepared.merged)
+          const queued = outbox.normalizeOutbox(local.outbox)
+          const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
+          await persist({ ...local, outbox: remaining, remoteCursor: prepared.remoteCursor || remote.cursor || local.remoteCursor, pending: remaining.entries.length, protocolUpgradePending: false, lastSuccess: Date.now() }, expected, revision, { preserveOutbox: true })
+          if (!unchanged || remaining.entries.length) schedule()
+          return syncStatus()
+        },
+        onFailure: async failure => {
+          if (revision !== generation) return false
+          remoteCache = {}
+          error = failure.message
+          if (classifyError(failure).retry && local?.outbox?.entries?.length) {
+            const retried = outbox.retryOutbox(local.outbox, local.outbox.entries.map(entry => entry.id))
+            await persist({ ...local, outbox: retried, pending: retried.entries.length }, expected, revision, { preserveOutbox: true })
+          }
+          return true
+        }
+      })
+    } finally { syncing = false }
   }
-  const runtime = createSyncRuntime({ run: () => queue(() => sync(true)), enabled: () => Boolean(key && local?.connection?.password) })
-  const schedule = () => { if (local?.connection) { runtime.start(); runtime.schedule() } }
+  const runtime = createSyncRuntime({ run: () => queue(() => sync(true)), enabled: () => Boolean(key && local?.connection?.password && local?.syncMode !== 'paused') })
+  const coordinator = createSyncCoordinator({
+    runtime,
+    syncNow: automatic => sync(automatic === true),
+    getStatus: syncStatus,
+    getConflicts: () => local ? core.conflicts(local.state).map(conflict => ({
+      ...conflict,
+      fields: maintenance.differences(conflict.entries)
+    })) : [],
+    getMode: () => syncStatus().syncMode,
+    setMode: mode => queue(() => setSyncMode(mode))
+  })
+  const schedule = () => { if (local?.connection) coordinator.schedule() }
+  const setSyncMode = async mode => {
+    if (!['bidirectional', 'pull-only', 'paused'].includes(mode)) throw new Error('同步模式无效')
+    if (!local) throw new Error('独立密码库尚未解锁')
+    const expected = key; const revision = generation
+    await persist({...local, syncMode: mode}, expected, revision, {preserveOutbox: true})
+    if (mode === 'paused') coordinator.pause()
+    else { coordinator.resume(); schedule() }
+    return syncStatus()
+  }
   const unlock = async password => {
     await pendingLogout
     const { standaloneFailures = { count: 0, until: 0 } } = await sessionStorage.get('standaloneFailures')
@@ -343,13 +433,15 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const remote = await remoteTransport.read()
       if (!remote && !params.create) throw new Error('此目录没有同步密码库，请选择创建新库或核对地址')
       if (remote && params.create) throw new Error('此目录已有密码库，请使用连接已有库，避免覆盖')
-      let nextHeader; let nextKey; let nextSessionKey; let state
+      let nextHeader; let nextKey; let nextSessionKey; let state; let remoteCursor
       if (remote) {
         nextHeader = headerFor(remote.envelope)
         const derived = await deriveVaultKeyMaterial(params.masterPassword, nextHeader.salt)
         nextKey = derived.key
         nextSessionKey = derived.sessionKey
-        state = await openSyncEnvelope(nextKey, remote.envelope)
+        const loaded = await journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => openValue(nextKey, envelope, headerFor(envelope)), cursor: null})
+        state = loaded.state
+        remoteCursor = loaded.cursor
       } else {
         const salt = randomId()
         const derived = await deriveVaultKeyMaterial(params.masterPassword, salt)
@@ -363,7 +455,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (!remote && !await remoteTransport.put(await sealSyncEnvelope(nextKey, state, nextHeader), null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
       if (revision !== generation) throw new Error('连接已取消')
       key = nextKey; sessionKey = nextSessionKey; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; assertKey()
-      await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), pending: 0, lastSuccess: Date.now() }, nextKey, revision)
+      await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), remoteCursor, pending: 0, lastSuccess: Date.now() }, nextKey, revision)
       await storage.set({ vaultMode: 'standalone' })
       await markSessionActive(true)
       await persistSessionState()
@@ -575,19 +667,25 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       schedule()
       return { revision: core.stable(state), pending: local.pending }
     }
-    if (method === 'sync.run') return sync(params.automatic === true)
-    if (method === 'sync.disconnect') { await persist({ ...local, connection: null }); runtime.stop(); remoteCache = {}; return syncStatus() }
+    if (method === 'sync.wake') return coordinator.wake().then(syncStatus)
+    if (method === 'sync.pause') return queue(() => setSyncMode('paused'))
+    if (method === 'sync.resume') return queue(() => setSyncMode('bidirectional'))
+    if (method === 'sync.setMode') return queue(async () => setSyncMode(params.mode))
+    if (method === 'sync.run') return coordinator.syncNow(params.automatic === true)
+    if (method === 'sync.disconnect') { await persist({ ...local, connection: null }); coordinator.stop(); remoteCache = {}; return syncStatus() }
     if (method === 'sync.enable') {
       const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
       if (!connection.url || !connection.username || !connection.password) throw new Error('请填写 WebDAV 地址、用户名和密码')
       const remoteTransport = transport(connection)
       const remote = await remoteTransport.read()
       if (remote) {
-        if (core.stable(headerFor(remote.envelope)) !== core.stable(header)) throw new Error('目录中已有其他密码库，未覆盖任何数据')
-        const remoteState = await openSyncEnvelope(assertKey(), remote.envelope)
+        const remoteHeader = headerFor(remote.envelope)
+        if (core.stable({...remoteHeader, protocol: header.protocol}) !== core.stable(header)) throw new Error('目录中已有其他密码库，未覆盖任何数据')
+        const loaded = await journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => openValue(assertKey(), envelope, headerFor(envelope)), cursor: local.remoteCursor})
+        const remoteState = loaded.state
         const merged = core.merge(local.state, remoteState)
-        await persist({ ...local, state: merged, connection }, undefined, generation)
-        local = { ...local, state: merged, connection }
+        await persist({ ...local, state: merged, remoteCursor: loaded.cursor, connection }, undefined, generation)
+        local = { ...local, state: merged, remoteCursor: loaded.cursor, connection }
         const capabilities = await remoteTransport.probe()
         local = { ...local, writeMode: capabilities.writeMode }
         await persist(local)
@@ -608,10 +706,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const remoteTransport = transport(connection)
       const remote = await remoteTransport.read()
       if (!remote) throw new Error('目录中没有当前密码库，未上传或覆盖任何数据')
-      if (core.stable(headerFor(remote.envelope)) !== core.stable(header)) throw new Error('目标不是同一密码库或同步代次')
-      await openSyncEnvelope(assertKey(), remote.envelope)
+      if (core.stable({...headerFor(remote.envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标不是同一密码库或同步代次')
+      await journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => openValue(assertKey(), envelope, headerFor(envelope)), cursor: local.remoteCursor})
       const capabilities = await remoteTransport.probe()
-      await persist({ ...local, connection, writeMode: capabilities.writeMode }); runtime.stop(); schedule(); return syncStatus()
+      await persist({ ...local, connection, writeMode: capabilities.writeMode }); coordinator.stop(); schedule(); return syncStatus()
     }
     if (method === 'sync.conflicts') {
       return Promise.all(core.conflicts(local.state).map(async conflict => ({ id: conflict.id, fingerprint: core.stable(conflict.entries), fields: maintenance.differences(conflict.entries), versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc) : {}), clock: entry.clock }))) })))
@@ -845,7 +943,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (method.endsWith('.delete')) {
       if (isGroup && documents().some(item => item.groupId === id || item.parentId === id)) throw new Error('请先移走分组中的账号或子分组')
       if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
-      const trash = isGroup || local.state.protocol === 2 ? local.trash : [...(local.trash || []), { trashId: randomId(), doc: core.clone(doc), deletedAt: Date.now() }]
+      const trash = isGroup || local.state.protocol >= 2 ? local.trash : [...(local.trash || []), { trashId: randomId(), doc: core.clone(doc), deletedAt: Date.now() }]
       await persist({ ...local, state: core.write(local.state, local.deviceId, id, null), trash, pending: local.pending + 1 })
       schedule(); return { deleted: true, id }
     }
@@ -878,9 +976,14 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     await writeDoc(id, doc)
     return view(doc, !isGroup && method !== 'accounts.markUsed')
   }
-  return { wake: () => runtime.wake(), connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, lockOnImmediate, lockOnSystemLock, setAutoLockPolicy, restoreSession, call: (method, params = {}) => {
+  return { wake: () => coordinator.wake(), coordinator, connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, lockOnImmediate, lockOnSystemLock, setAutoLockPolicy, restoreSession, call: (method, params = {}) => {
     if (method === 'session.lock') return lock()
     if (method === 'session.status') return Promise.resolve(status())
+    if (method === 'sync.wake') return coordinator.wake().then(syncStatus)
+    if (method === 'sync.pause') return queue(() => setSyncMode('paused'))
+    if (method === 'sync.resume') return queue(() => setSyncMode('bidirectional'))
+    if (method === 'sync.setMode') return queue(async () => setSyncMode(params.mode))
+    if (method === 'sync.status') return Promise.resolve(coordinator.getStatus())
     return queue(async () => {
       if (method === 'session.unlock') return unlock(params.password)
       const expected = key; const revision = generation

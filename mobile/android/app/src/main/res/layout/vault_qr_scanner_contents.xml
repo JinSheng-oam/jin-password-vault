@@ -1,0 +1,10 @@
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <com.journeyapps.barcodescanner.BarcodeView android:id="@+id/zxing_barcode_surface"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+    <com.passwordvault.VaultQrViewfinder android:id="@+id/zxing_viewfinder_view"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+    <TextView android:id="@+id/zxing_status_view" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:layout_marginBottom="96dp" android:gravity="center"
+        android:paddingHorizontal="24dp" android:text="请将电脑上的二维码完整放入方框内"
+        android:textColor="#ffffff" android:textSize="15sp" />
+</merge>

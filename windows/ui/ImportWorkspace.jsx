@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Modal, Select } from 'antd'
 import AIImportDialog from '../../src/AIImportDialog'
-import { prepareBrowserPasswordImport } from '../../public/preload/browser-import'
+import { prepareBrowserPasswordImport, parseBrowserCsvHeuristically } from '../../public/preload/browser-import'
 import { buildExternalAiImportPrompt, parseAiImportResultText } from '../../public/preload/ai-import'
 import { selectTextFile } from '../../src/ClientBackupActions'
 import { desk } from './desktop'
@@ -9,6 +9,7 @@ import { desk } from './desktop'
 const services = {
   getSecureSetting: () => '',
   prepareBrowserPasswordImport,
+  parseBrowserCsvHeuristically,
   buildAiImportPrompt: buildExternalAiImportPrompt,
   parseExternalAiImportResult: ({ text, ...meta }) => parseAiImportResultText(text, meta),
   analyzeImportWithAI: input => desk.ai.analyzeImport(input),

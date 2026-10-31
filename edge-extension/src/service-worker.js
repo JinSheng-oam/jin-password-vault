@@ -33,7 +33,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if ((await getVaultMode()) !== 'standalone') return
   if ((await standalone.call('session.status')).unlocked) {
     try {
-      await standalone.call('sync.run', { automatic: true })
+      await standalone.call('sync.wake')
     } catch (_) {}
   }
 })

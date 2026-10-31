@@ -67,6 +67,14 @@ test('AI only sees scoped metadata, including usernames but no password fields',
   assert.throws(() => s.api.validate({ contextToken: ctx.contextToken, operations: [op('delete_account', 'account/b')] }), /范围/)
 })
 
+test('AI management accepts fenced JSON with surrounding explanation', async () => {
+  const expected = { reply: '已生成调整草案', operations: [] }
+  const s = setup(async () => '下面是调整结果：\n```json\n' + JSON.stringify(expected) + '\n```\n')
+  const result = await s.api.analyze({ contextToken: s.context().contextToken, messages: [{ role: 'user', content: '检查当前密码库' }] })
+  assert.equal(result.reply, expected.reply)
+  assert.deepEqual(result.operations, [])
+})
+
 test('AI excludes card, note and explicit unknown types before decrypting metadata or authorizing changes', async () => {
   const s = setup()
   for (const templateType of ['card', 'note', 'future', '', null]) {

@@ -8,7 +8,9 @@ import { callVault, sendUiMessage } from './ui-api'
 export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
   const independent = snapshot.vaultMode === 'standalone'
   const exists = snapshot.standaloneExists
-  const unlocked = independent && snapshot.connection === 'unlocked'
+  const [modeChoice, setModeChoice] = useState(independent ? 'standalone' : 'utools')
+  const activeStandalone = modeChoice === 'standalone'
+  const unlocked = activeStandalone && independent && snapshot.connection === 'unlocked'
   const [status, setStatus] = useState(null)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
@@ -22,6 +24,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
   const [notice, setNotice] = useState('')
   const [conflicts, setConflicts] = useState([])
   const [editing, setEditing] = useState(false)
+  const [pairCode, setPairCode] = useState('')
   useEffect(() => {
     if (!unlocked) return
     let active = true
@@ -49,7 +52,29 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
     setPassword('')
     try { setStatus(await callVault('sync.configure', params)); setEditing(false); setNotice('WebDAV 配置已更新') } finally { params.password = '' }
   })
-  const switchMode = mode => run(async () => { onSnapshot(await sendUiMessage('USE_VAULT_MODE', { mode })); onClose() })
+  const switchMode = mode => run(async () => {
+    onSnapshot(await sendUiMessage('USE_VAULT_MODE', { mode }))
+    setModeChoice(mode)
+    setStatus(null)
+  })
+  const chooseMode = mode => {
+    if (mode === modeChoice) return
+    if (exists) return switchMode(mode)
+    setModeChoice(mode)
+  }
+  const pair = () => run(async () => {
+    onSnapshot(await sendUiMessage('PAIR', { code: pairCode.trim() }))
+    setPairCode('')
+    setNotice('已连接 uTools 本机密码库')
+  })
+  const refreshVault = () => run(async () => onSnapshot(await sendUiMessage('GET_STATE')))
+  const disconnectExtension = () => Modal.confirm({
+    title: '断开当前扩展？',
+    content: '只移除 Edge 扩展与 uTools 本机库的配对，不会删除密码库数据。',
+    okText: '断开配对',
+    cancelText: '取消',
+    onOk: () => run(async () => onSnapshot(await sendUiMessage('UNPAIR')))
+  })
   const showConflicts = () => run(async () => setConflicts(await callVault('sync.conflicts')))
   const resolve = (conflict, index, copyIndex) => Modal.confirm({
     title: copyIndex === undefined ? '保留此版本？' : '另存并保留两版？', content: copyIndex === undefined ? '该记录的其他冲突版本将不再作为当前版本。请先核对标题、用户名和修改时间。' : '所选版本另存为新账号，另一版保留原 ID。', okText: '保留此版本', cancelText: '取消',
@@ -65,11 +90,44 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
     <Checkbox className='webdav-http-option' checked={allowHttp} onChange={event => setAllowHttp(event.target.checked)}>允许受信任局域网 HTTP</Checkbox>
     {allowHttp && <Alert type='warning' showIcon message='HTTP 会以未加密连接传输 WebDAV 凭据，仅用于受信任内网。' />}
   </>
-  return <Modal open centered className='webdav-modal' title='WebDAV 独立同步' footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={480}>
+  return <Modal open centered className='webdav-modal' title='多端同步中心' footer={null} onCancel={busy ? undefined : onClose} closable={!busy} maskClosable={!busy} width={480}>
     <div className='webdav-dialog'>
+      <p className='webdav-help'>管理当前 Edge 密码库连接。uTools 配套模式读取本机密码库；独立模式使用 WebDAV 与其他独立客户端同步。</p>
+      <Radio.Group
+        className='webdav-mode-select'
+        optionType='button'
+        buttonStyle='solid'
+        value={modeChoice}
+        onChange={event => chooseMode(event.target.value)}
+        options={[{ label: 'uTools 配套库', value: 'utools' }, { label: '独立 WebDAV 库', value: 'standalone' }]}
+      />
       {error && <Alert type='error' showIcon message={error} />}
       {notice && <Alert type='success' showIcon message={notice} />}
-      {!exists ? <>
+      {!activeStandalone ? <>
+        <h4 className='webdav-section-title'>uTools 连接状态</h4>
+        <dl className='webdav-status'>
+          <div><dt>连接类型</dt><dd>uTools 本机库</dd></div>
+          <div><dt>连接状态</dt><dd>{({ unpaired: '未配对', offline: '桥接离线', locked: '密码库已锁定', unlocked: '已连接' })[snapshot.connection] || '未知'}</dd></div>
+        </dl>
+        {snapshot.connection === 'unpaired' ? (
+          <form className='webdav-pair-form' onSubmit={event => { event.preventDefault(); pair() }}>
+            <label className='modal-field-label' htmlFor='utools-pair-code'>uTools 配对信息</label>
+            <Input.Password id='utools-pair-code' value={pairCode} onChange={event => setPairCode(event.target.value)} autoComplete='off' placeholder='utpm1:端口:密钥' />
+            <Button type='primary' block loading={busy} disabled={!pairCode.trim()} htmlType='submit'>连接 uTools 密码库</Button>
+          </form>
+        ) : <>
+          {snapshot.connection === 'unlocked' && <Alert type='success' showIcon message='Edge 正在通过本机桥接使用 uTools 密码库；此连接不会同步到其他设备。' />}
+          {snapshot.connection === 'locked' && <>
+            <Alert type='info' showIcon message='uTools 密码库已锁定。请先在 uTools 解锁，再刷新连接状态。' />
+            <Button block onClick={onClose}>返回 uTools 解锁</Button>
+          </>}
+          {snapshot.connection === 'offline' && <Alert type='warning' showIcon message={snapshot.error || 'uTools 本机桥接暂不可用，请确认 uTools 正在运行。'} />}
+          <div className='webdav-actions'>
+            <Button disabled={busy} onClick={refreshVault}>刷新连接</Button>
+            <Button danger disabled={busy} onClick={disconnectExtension}>断开配对</Button>
+          </div>
+        </>}
+      </> : !exists ? <>
         <Radio.Group value={create} onChange={event => setCreate(event.target.value)} options={[{ label: '连接已有密码库', value: false }, { label: '创建新密码库', value: true }]} />
         {connectionFields}
         <label className='modal-field-label' htmlFor='dav-master'>密码库主密码</label>
@@ -78,25 +136,34 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         <p className='webdav-help'>{create ? '请使用空目录创建新库。' : '使用双向同步目录和同一主密码，不支持旧版备份 JSON。'}</p>
         <Button type='primary' loading={busy} block onClick={connect} disabled={!url.trim() || !masterPassword}>{create ? '创建并启用独立同步' : '连接并启用独立同步'}</Button>
       </> : !unlocked ? <>
-        <Alert type='info' showIcon message={independent ? '请先关闭此窗口并解锁独立密码库，再管理同步。' : '本机已有独立密码库，可切换后解锁，无需 uTools。'} />
-        {!independent && <Button type='primary' loading={busy} onClick={() => switchMode('standalone')}>切换到独立密码库</Button>}
+        <Alert type='info' showIcon message='独立密码库已锁定。关闭此窗口后解锁，再回到同步中心管理连接。' />
+        <Button block onClick={onClose}>返回解锁</Button>
       </> : !status ? <p>正在读取同步状态…</p> : <>
+        <h4 className='webdav-section-title'>同步状态</h4>
         <dl className='webdav-status'>
           <div><dt>同步目录</dt><dd>{status.url || '未连接，可离线管理'}</dd></div>
+          <div><dt>本机同步模式</dt><dd>{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</dd></div>
           <div><dt>最近同步</dt><dd>{status.lastSuccess ? new Date(status.lastSuccess).toLocaleString('zh-CN') : '尚未同步'}</dd></div>
           <div><dt>待上传 / 冲突</dt><dd>{status.pending} / {status.conflicts}</dd></div>
+          <div><dt>协议 / 写入方式</dt><dd>{status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}</dd></div>
+          {status.lastRemoteDevice && <div><dt>最近其他设备</dt><dd>{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}</dd></div>}
+          {(status.busy || status.phase === 'retrying') && <div><dt>同步进度</dt><dd>{status.action || ({ pulling: '正在拉取修改', merging: '正在合并修改', uploading: '正在上传结果' })[status.phase] || '正在同步'}{status.retryAt > 0 ? ` · 下次重试 ${new Date(status.retryAt).toLocaleTimeString('zh-CN')}` : ''}</dd></div>}
         </dl>
         {status.error && <Alert type='error' showIcon message={status.error} />}
         {status.warning && <Alert type='warning' showIcon message={status.warning} />}
         <SyncManagement manage={params => callVault('sync.manage', params)} status={status} onChanged={async () => onSnapshot(await sendUiMessage('GET_STATE'))} />
+        <h4 className='webdav-section-title'>同步操作</h4>
         <div className='webdav-actions'>
           <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); setNotice(result.conflicts ? '同步完成，请处理冲突' : '同步完成') })}>立即同步</Button>
           <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
           <Button disabled={busy || status.busy} onClick={() => { setEditing(!editing); setUrl(status.url) }}>配置连接</Button>
-          <Button disabled={busy || status.busy || !status.enabled} onClick={() => Modal.confirm({ title: '暂停 WebDAV 同步？', content: '本地加密密码库保留，可继续离线管理。', okText: '暂停同步', cancelText: '取消', onOk: () => run(async () => setStatus(await callVault('sync.disconnect'))) })}>暂停同步</Button>
+          <Button type={status.syncMode === 'bidirectional' ? 'primary' : 'default'} disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: 'bidirectional'})))}>双向同步</Button>
+          <Button type={status.syncMode === 'pull-only' ? 'primary' : 'default'} disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: 'pull-only'})))}>只拉取</Button>
+          <Button disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: status.syncMode === 'paused' ? 'bidirectional' : 'paused'})))}>{status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'}</Button>
         </div>
+        <h4 className='webdav-section-title'>加密备份 / 恢复</h4>
         <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
-        {editing && <section>{connectionFields}<Button type='primary' loading={busy} disabled={!url.trim()} onClick={configure}>验证并保存连接</Button></section>}
+        {editing && <section><h4 className='webdav-section-title'>WebDAV 连接</h4>{connectionFields}<Button type='primary' loading={busy} disabled={!url.trim()} onClick={configure}>验证并保存连接</Button></section>}
         {conflicts.map(conflict => (
           <section className='webdav-conflict' key={conflict.id}>
             <div className='webdav-conflict-head'>
@@ -132,7 +199,6 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
           </section>
         ))}
       </>}
-      {independent && <Button block disabled={busy} onClick={() => switchMode('utools')}>切换到 uTools 配套模式</Button>}
     </div>
   </Modal>
 }

@@ -1,16 +1,17 @@
-import { entryTags } from '../../../public/entry-tags';
-import { typeLabel } from '../../../public/entry-policy';
-import React from 'react'
+import React from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { native, vault } from "../vault";
-import { colors as C } from "../ui/theme";
-import { Button, Field } from "../ui/controls";
+import { colors as C, radius, spacing } from "../ui/theme";
+import { Button, Field, SectionHeading } from "../ui/controls";
 import { ModalScreen } from "../ui/ScreenLayout";
 import type { VaultDoc } from "../../public-types";
-import { Report } from '../vaultPresentation'
-import { s } from '../ui/appStyles'
-import { GroupPicker } from './GroupPicker'
+import { Report } from '../vaultPresentation';
+import { s } from '../ui/appStyles';
+import { GroupPicker } from './GroupPicker';
+import { feedback } from '../ui/feedback';
+import { entryTags } from '../../../public/entry-tags';
+import { typeLabel } from '../../../public/entry-policy';
 
 export function AccountEditor({
   doc,
@@ -96,8 +97,17 @@ export function AccountEditor({
       onInteract={() => native.touch().catch(() => {})}
     >
       <View style={s.card}>
-        <Text style={s.label}>{typeLabel(draft)}</Text>
-        <Text style={s.muted}>{entryTags(draft).map(tag => `#${tag}`).join(' ')}</Text>
+        <View style={editorStyles.badgeRow}>
+          <View style={editorStyles.typeBadge}>
+            <Text style={editorStyles.typeBadgeText}>{typeLabel(draft)}</Text>
+          </View>
+          {entryTags(draft).map(tag => (
+            <View key={tag} style={editorStyles.tagBadge}>
+              <Text style={editorStyles.tagBadgeText}>#{tag}</Text>
+            </View>
+          ))}
+        </View>
+
         <View style={s.field}>
           <Text style={s.label}>记录模板</Text>
           <View style={s.templateChips}>
@@ -293,20 +303,26 @@ export function AccountEditor({
             />
           </>
         )}
+      </View>
 
+      <View style={s.card}>
+        <SectionHeading title="分组与归档" icon="folder" />
         <GroupPicker
           docs={docs}
           value={draft.groupId || ''}
           onChange={v => update('groupId', v)}
         />
         <View style={s.switchRow}>
-          <Text style={s.label}>收藏账号</Text>
+          <Text style={s.label}>设为常用收藏</Text>
           <Switch
             trackColor={{ false: C.line, true: C.accent }}
             thumbColor="#FFFFFF"
             accessibilityLabel="收藏账号"
             value={!!draft.favorite}
-            onValueChange={v => update('favorite', v)}
+            onValueChange={v => {
+              feedback.light();
+              update('favorite', v);
+            }}
           />
         </View>
       </View>
@@ -330,7 +346,12 @@ export function AccountEditor({
               <Button
                 secondary
                 title="复制验证码"
-                onPress={() => report(() => native.copy(otp.code))}
+                onPress={() =>
+                  report(async () => {
+                    feedback.light();
+                    await native.copy(otp.code);
+                  })
+                }
               />
             </View>
           ) : null}
@@ -358,7 +379,12 @@ export function AccountEditor({
                   <Button
                     secondary
                     title="复制此历史密码"
-                    onPress={() => report(() => native.copy(entry.value))}
+                    onPress={() =>
+                      report(async () => {
+                        feedback.light();
+                        await native.copy(entry.value);
+                      })
+                    }
                   />
                 </View>
               ))
@@ -375,7 +401,8 @@ export function AccountEditor({
           danger
           title="删除账号"
           disabled={saving}
-          onPress={() =>
+          onPress={() => {
+            feedback.medium();
             Alert.alert('删除账号？', '删除将同步到电脑。', [
               { text: '取消' },
               {
@@ -387,10 +414,43 @@ export function AccountEditor({
                     close();
                   }),
               },
-            ])
-          }
+            ]);
+          }}
         />
       ) : null}
     </ModalScreen>
   );
 }
+
+const editorStyles = StyleSheet.create({
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  typeBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: C.favorite,
+    borderWidth: 1,
+    borderColor: C.favoriteBorder,
+  },
+  typeBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: C.primary,
+  },
+  tagBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: C.soft,
+  },
+  tagBadgeText: {
+    fontSize: 11,
+    color: C.muted,
+  },
+});

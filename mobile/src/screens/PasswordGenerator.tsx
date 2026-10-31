@@ -1,11 +1,11 @@
-import React from 'react'
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { native } from "../vault";
 import { Button, Field, SectionHeading } from "../ui/controls";
 import { ModalScreen } from "../ui/ScreenLayout";
-import { Report } from '../vaultPresentation'
-import { s } from '../ui/appStyles'
+import { Report } from '../vaultPresentation';
+import { s } from '../ui/appStyles';
+import { feedback } from '../ui/feedback';
 
 export function PasswordGenerator({
   close,
@@ -65,8 +65,10 @@ export function PasswordGenerator({
               ) {
                 throw new Error('请输入 12 到 128 之间的整数');
               }
-              setValue(await native.generatePassword(Number(length)));
+              const pwd = await native.generatePassword(Number(length));
+              setValue(pwd);
               setVisible(false);
+              feedback.light();
             })
           }
         />
@@ -90,7 +92,12 @@ export function PasswordGenerator({
             <View style={s.grow}>
               <Button
                 title="复制密码"
-                onPress={() => report(() => native.copy(value))}
+                onPress={() =>
+                  report(async () => {
+                    feedback.light();
+                    await native.copy(value);
+                  })
+                }
               />
             </View>
           </View>

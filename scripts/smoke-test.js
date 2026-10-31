@@ -370,6 +370,67 @@ test('password manager critical data paths', async (t) => {
     }
   })
 
+  await t.test('large browser CSV imports use complete AI batches instead of one oversized request', async () => {
+    let calls = 0
+    const server = http.createServer((request, response) => {
+      const chunks = []
+      request.on('data', chunk => chunks.push(chunk))
+      request.on('end', () => {
+        calls++
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const content = body.messages[1].content
+        const ids = [...content.matchAll(/记录ID: (browser-\d+)/g)].map(match => match[1])
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+          summary: '批次分析完成',
+          confidence: 'high',
+          groups: [{ path: ['批量导入'], reason: '测试用分组' }],
+          accounts: ids.map(source_id => ({ source_id, group_path: ['批量导入'], title: source_id, username: '', password: '', link: '', remark: '' })),
+          warnings: []
+        }) } }] }))
+      })
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const rows = ['name,url,username,password']
+      for (let index = 1; index <= 121; index++) rows.push(`Site ${index},https://example.invalid/${index},user-${index},secret-${index}`)
+      const result = await services.analyzeImportWithAI({
+        apiKey: 'test-key',
+        baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+        apiMode: 'chat_completions',
+        model: 'test-model',
+        sourceType: 'browser_password',
+        fileName: 'large-passwords.csv',
+        content: rows.join('\n')
+      })
+      assert.equal(calls, 3)
+      assert.equal(result.accounts.length, 121)
+      assert.equal(result.meta.batchCount, 3)
+      assert.equal(result.meta.fallback, undefined)
+      assert.equal(new Set(result.accounts.map(account => account.source_id)).size, 121)
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+    }
+  })
+
+  await t.test('browser password import falls back to local heuristic rules on AI failure or timeout', async () => {
+    const result = await services.analyzeImportWithAI({
+      apiKey: 'test-key',
+      baseUrl: 'http://127.0.0.1:9',
+      apiMode: 'chat_completions',
+      model: 'test-model',
+      sourceType: 'browser_password',
+      fileName: 'passwords.csv',
+      content: '记录ID: browser-1\n名称: GitHub\n用户名: octocat\n网址: https://github.com/login'
+    })
+    assert.equal(result.accounts.length, 1)
+    assert.equal(result.accounts[0].source_id, 'browser-1')
+    assert.deepEqual(result.accounts[0].group_path, ['开发与技术', '开发运维'])
+    assert.equal(result.accounts[0].title, 'GitHub')
+    assert.equal(result.meta.fallback, 'heuristic')
+    assert.match(result.warnings[0], /已自动启用本地智能规则/)
+  })
+
   await t.test('restores a previewed WebDAV snapshot and rolls back failed restore writes', async () => {
     const backupDocs = db.allDocs().filter(doc => !doc._id.startsWith('system/') || doc._id === 'system/crypto-config')
     backupDocs.find(doc => doc._id === 'group/test').name = '云端分组'

@@ -43,7 +43,7 @@ object VaultCrypto {
     append('"')
   }
   fun header(envelope: JSONObject): JSONObject {
-    require(envelope.optString("app") == "utpm-mobile-sync" && envelope.optInt("protocol") in 1..2)
+    require(envelope.optString("app") == "utpm-mobile-sync" && envelope.optInt("protocol") in 1..3)
     require(envelope.optString("salt").matches(Regex("[0-9a-fA-F]{32}")))
     require(envelope.optString("vaultId").matches(Regex("[a-zA-Z0-9-]{8,100}")) && envelope.optString("epoch").matches(Regex("[a-zA-Z0-9-]{8,100}")))
     require(envelope.optString("passwordHash").matches(Regex("\\$2[aby]\\$\\d\\d\\$[./a-zA-Z0-9]{53}")))

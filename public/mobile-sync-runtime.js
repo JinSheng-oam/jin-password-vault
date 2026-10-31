@@ -14,12 +14,31 @@ function classifyError (error) {
   if (/LOCKED|CANCEL/.test(code) || /已锁定|已取消/.test(text)) return { kind: 'locked', retry: false, action: '解锁后继续同步' }
   return { kind: 'network', retry: true, action: '网络恢复后自动重试，也可手动同步' }
 }
-function createSyncRuntime ({ run, enabled, onChange = () => {}, intervalMs = 60000, now = Date.now, random = Math.random, timers = { setTimeout: (...args) => globalThis.setTimeout(...args), clearTimeout: (...args) => globalThis.clearTimeout(...args) } }) {
+function createConflictRetry ({ deadlineMs = 30000, now = Date.now, random = Math.random, sleep = delay => new Promise(resolve => setTimeout(resolve, delay)) } = {}) {
+  const deadline = now() + deadlineMs
+  let attempt = 0
+  let nextRetryAt = 0
+  return {
+    deadline,
+    nextRetryAt: () => nextRetryAt,
+    async wait () {
+      const remaining = deadline - now()
+      if (remaining <= 0) return false
+      const base = Math.min(2000, 250 * (2 ** Math.min(attempt++, 3)))
+      const delay = Math.min(remaining, Math.max(100, Math.round(base * (0.8 + random() * 0.4))))
+      nextRetryAt = now() + delay
+      await sleep(delay)
+      return now() < deadline
+    }
+  }
+}
+function createSyncRuntime ({ run, enabled, onChange = () => {}, intervalMs = 30000, now = Date.now, random = Math.random, timers = { setTimeout: (...args) => globalThis.setTimeout(...args), clearTimeout: (...args) => globalThis.clearTimeout(...args) } }) {
   let timer = null
   let active = false
   let running = false
   let attempts = 0
   let dirty = false
+  let manuallyPaused = false
   let minimumRetryAt = 0
   let generation = 0
   let state = { phase: 'paused', errorKind: '', action: '', retryAt: 0, lastCheck: 0, nextCheck: 0 }
@@ -40,19 +59,20 @@ function createSyncRuntime ({ run, enabled, onChange = () => {}, intervalMs = 60
     emit()
   }
   const begin = () => { clear(); active = enabled(); running = true; dirty = false; state = { ...state, phase: 'syncing', retryAt: 0 }; emit() }
+  const progress = (phase, action) => { if (!running) return; state = { ...state, phase, action, retryAt: 0 }; emit() }
   const success = () => {
     running = false; attempts = 0
     minimumRetryAt = 0
-    active = enabled()
-    state = { ...state, phase: 'ready', errorKind: '', action: '', retryAt: 0, lastCheck: now() }
+    active = enabled() && !manuallyPaused
+    state = { ...state, phase: manuallyPaused ? 'paused' : 'ready', errorKind: manuallyPaused ? 'paused' : '', action: manuallyPaused ? '同步已暂停' : '', retryAt: 0, lastCheck: now() }
     arm(dirty ? 1000 : intervalMs); dirty = false; emit()
   }
   const failure = error => {
     running = false
     const result = classifyError(error)
-    state = { ...state, phase: result.kind === 'locked' ? 'paused' : result.retry ? 'retrying' : 'attention', errorKind: result.kind, action: result.action, retryAt: 0 }
+    state = { ...state, phase: manuallyPaused || result.kind === 'locked' ? 'paused' : result.retry ? 'retrying' : 'attention', errorKind: manuallyPaused ? 'paused' : result.kind, action: manuallyPaused ? '同步已暂停' : result.action, retryAt: 0 }
     clear()
-    if (result.retry) {
+    if (result.retry && !manuallyPaused) {
       minimumRetryAt = now() + (Number(error?.retryAfterMs) || 0)
       const delay = Math.min(300000, 5000 * 2 ** Math.min(attempts++, 6))
       arm(Math.max(Math.round(delay * (0.8 + random() * 0.4)), Number(error?.retryAfterMs) || 0), true)
@@ -60,7 +80,7 @@ function createSyncRuntime ({ run, enabled, onChange = () => {}, intervalMs = 60
     emit()
   }
   const trigger = async () => {
-    if (!enabled() || running) return
+    if (manuallyPaused || !enabled() || running) return
     const revision = generation
     try { return await run() } finally {
       // A coalesced/too-recent request may return without begin/success. Keep
@@ -69,13 +89,23 @@ function createSyncRuntime ({ run, enabled, onChange = () => {}, intervalMs = 60
     }
   }
   return {
-    begin, success, failure,
+    begin, progress, success, failure,
+    waiting (retryAt = now() + 250) { state = { ...state, phase: 'retrying', errorKind: 'busy', action: '其他设备正在同步，已重新读取并合并', retryAt }; emit() },
     trigger,
-    start () { if (active) return; active = true; state.phase = 'waiting'; arm(1000) },
-    schedule () { active = true; if (running) dirty = true; else if (state.phase !== 'attention') arm(Math.max(1000, state.retryAt - now()), state.retryAt > now()) },
-    wake () { if (active && state.phase !== 'attention') { if (minimumRetryAt > now()) { arm(minimumRetryAt - now(), true); return } state.retryAt = 0; clear(); return trigger().catch(() => {}) } },
+    start () { if (manuallyPaused || active) return; active = true; state.phase = 'waiting'; arm(1000) },
+    schedule () { if (manuallyPaused) return; active = true; if (running) dirty = true; else if (state.phase !== 'attention') arm(Math.max(1000, state.retryAt - now()), state.retryAt > now()) },
+    wake () {
+      if (manuallyPaused || !enabled() || state.phase === 'attention') return Promise.resolve()
+      active = true
+      if (minimumRetryAt > now()) { arm(minimumRetryAt - now(), true); return Promise.resolve() }
+      state.retryAt = 0
+      clear()
+      return trigger().catch(() => {})
+    },
+    pause () { manuallyPaused = true; active = false; dirty = false; clear(); state = { ...state, phase: 'paused', errorKind: 'paused', action: '同步已暂停', retryAt: 0 }; emit() },
+    resume () { if (!manuallyPaused) return; manuallyPaused = false; active = enabled(); state = { ...state, phase: active ? 'waiting' : 'paused', errorKind: '', action: '', retryAt: 0 }; if (active) arm(1000); else emit() },
     stop () { generation++; active = false; running = false; minimumRetryAt = 0; clear(); state = { ...state, phase: 'paused', retryAt: 0 }; emit() },
     status: () => ({ ...state })
   }
 }
-module.exports = { createSyncRuntime, classifyError, syncError }
+module.exports = { createSyncRuntime, createConflictRetry, classifyError, syncError }

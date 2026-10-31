@@ -119,9 +119,14 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
   // 状态胶囊配置
   const renderStatusBadge = () => {
     if (status.busy) {
+      const progress = {
+        pulling: '正在拉取修改',
+        merging: '正在合并修改',
+        uploading: '正在上传结果'
+      }[status.phase] || '正在同步'
       return (
         <span className='sync-status-capsule is-busy'>
-          <SyncOutlined spin /> 正在同步
+          <SyncOutlined spin /> {progress}
         </span>
       )
     }
@@ -255,7 +260,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
               </div>
               {status.action && (
                 <div className='sync-mgmt-status-action'>
-                  <ExclamationCircleOutlined /> {status.action}
+                  {status.busy ? <SyncOutlined spin /> : <ExclamationCircleOutlined />} {status.action}
                 </div>
               )}
             </div>
@@ -329,7 +334,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                 <div className='sync-mgmt-stat-card'>
                   <span className='sync-mgmt-stat-label'>同步协议</span>
                   <div className='sync-mgmt-stat-val'>
-                    <Tag color={data.protocol === 2 ? 'blue' : 'default'} style={{ margin: 0 }}>
+                    <Tag color={data.protocol >= 2 ? 'blue' : 'default'} style={{ margin: 0 }}>
                       协议 {data.protocol}
                     </Tag>
                   </div>
@@ -357,14 +362,14 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                 />
               )}
 
-              {data.protocol === 1 && (
+              {data.protocol < 3 && (
                 <div className='sync-mgmt-upgrade-card'>
                   <div className='sync-mgmt-upgrade-info'>
                     <div className='sync-mgmt-upgrade-title'>
-                      <SafetyCertificateOutlined /> 推荐升级到协议 2
+                      <SafetyCertificateOutlined /> 推荐升级到协议 3
                     </div>
                     <div className='sync-mgmt-upgrade-desc'>
-                      跨端回收、设备记录及安全字段合并需要协议 2。升级前备份，并将四端全部更新；旧客户端届时将停止读写此库。
+                      协议 3 使用加密清单、日志分段和周期快照，减少大密码库每次同步的数据量。升级前导出备份并更新四端；旧客户端届时将停止读写此库。
                     </div>
                   </div>
                   <Button
@@ -372,9 +377,9 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     disabled={busy}
                     onClick={() =>
                       change(
-                        { action: 'upgrade' },
+                        { action: 'upgrade', protocol: 3 },
                         '升级此同步库？',
-                        '我已导出加密备份并更新所有设备。升级后旧版本需要更新客户端才能连接；待上传修改与冲突须先处理。'
+                        '我已导出加密备份并更新所有设备。升级后旧版本将无法连接；待上传修改与冲突须先处理。'
                       )
                     }
                   >

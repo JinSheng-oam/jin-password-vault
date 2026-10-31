@@ -270,7 +270,7 @@ export default class SyncSettings extends React.Component {
     return (
       <>
         {this.props.active && (
-          <div className="setting-columns">
+          <div className="setting-columns setting-sync-columns">
             <div style={{ gridColumn: '1 / -1' }}>
               <MobileSyncPanel keyIV={this.props.keyIV} />
             </div>
@@ -279,7 +279,10 @@ export default class SyncSettings extends React.Component {
                 <span className="setting-panel-icon setting-panel-icon-cloud" aria-hidden="true">
                   <CloudSyncOutlined />
                 </span>
-                <div className="setting-panel-title">云备份 / 云恢复</div>
+                <div className="setting-panel-title">加密备份 / 恢复</div>
+              </div>
+              <div className="setting-edge-description">
+                整库快照用于备份与恢复，不参与设备间自动合并。
               </div>
               <div className="setting-field">
                 <div className="setting-field-label">WebDAV 地址</div>
@@ -309,13 +312,13 @@ export default class SyncSettings extends React.Component {
               </div>
               <div className="setting-sync-card">
                 <div>
-                  <div className="setting-sync-title">自动同步</div>
+                  <div className="setting-sync-title">自动备份</div>
                   <div className="setting-sync-desc">定时上传加密备份，不自动恢复本地数据。</div>
                 </div>
                 <Switch checked={webdavAutoSync} onChange={this.handleWebdavAutoSyncChange} />
               </div>
               <div className="setting-sync-interval">
-                <span>同步间隔</span>
+                <span>备份间隔</span>
                 <InputNumber
                   min={5}
                   max={1440}
@@ -426,7 +429,7 @@ export default class SyncSettings extends React.Component {
                 </div>
               </div>
               <div className="setting-edge-description">
-                配对信息可访问本机密码库，请勿转发。
+                这是 Edge 扩展访问本机 uTools 密码库的连接，不传输到其他设备。配对信息请勿转发。
               </div>
               {edgePairingCode && (
                 <div className="setting-field setting-edge-code-field">

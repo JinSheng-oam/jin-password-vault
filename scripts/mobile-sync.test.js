@@ -15,20 +15,180 @@ const { createTransport } = require('../public/mobile-sync-transport')
 const bcrypt = require('../public/bcrypt/bcrypt')
 const { createPairing } = require('../public/mobile-pairing')
 const maintenance = require('../public/mobile-sync-maintenance')
-const { createSyncRuntime, syncError } = require('../public/mobile-sync-runtime')
+const { createSyncRuntime, createConflictRetry, syncError } = require('../public/mobile-sync-runtime')
+const { createSyncCoordinator, runSyncCoordinator } = require('../public/mobile-sync-coordinator')
+const outbox = require('../public/mobile-sync-outbox')
+const journal = require('../public/mobile-sync-journal')
 
 test('shared scheduler backs off retryable errors, pauses authentication and cancels on lock', async () => {
   let now = 1000; let task; let enabled = true; let calls = 0; let skip = false
   const runtime = createSyncRuntime({ run: async () => { if (skip) return; calls++; runtime.begin(); runtime.success() }, enabled: () => enabled, now: () => now, random: () => 0.5, timers: { setTimeout: (fn, delay) => { task = { fn, delay }; return task }, clearTimeout: () => { task = null } } })
   runtime.start(); assert.equal(task.delay, 1000)
-  task.fn(); await Promise.resolve(); assert.equal(calls, 1); assert.equal(task.delay, 60000)
-  skip = true; await runtime.wake(); assert.equal(task.delay, 60000, 'coalesced requests must not consume the polling timer'); skip = false
+  task.fn(); await Promise.resolve(); assert.equal(calls, 1); assert.equal(task.delay, 30000)
+  skip = true; await runtime.wake(); assert.equal(task.delay, 30000, 'coalesced requests must not consume the polling timer'); skip = false
   runtime.failure(syncError('SYNC_NETWORK', 'fictional offline')); assert.equal(task.delay, 5000)
   now += 5000; runtime.begin(); runtime.failure(syncError('SYNC_NETWORK', 'fictional offline')); assert.equal(task.delay, 10000)
   runtime.failure(syncError('SYNC_AUTH', 'fictional expired access')); assert.equal(task, null); assert.equal(runtime.status().phase, 'attention')
   runtime.schedule(); assert.equal(task, null)
   runtime.begin(); runtime.schedule(); runtime.success(); assert.equal(task.delay, 1000, 'an edit during upload must upload promptly')
   const stale = task.fn; enabled = false; runtime.stop(); stale(); await Promise.resolve(); assert.equal(calls, 1); assert.equal(runtime.status().retryAt, 0)
+})
+
+test('wake starts an inactive scheduler and advances recovery after network restoration', async () => {
+  let task = null
+  let calls = 0
+  let runtime
+  runtime = createSyncRuntime({
+    run: async () => {
+      calls++
+      runtime.begin()
+      if (calls === 1) runtime.failure(syncError('SYNC_NETWORK', 'fixture offline'))
+      else runtime.success()
+    },
+    enabled: () => true,
+    random: () => 0.5,
+    timers: {
+      setTimeout: (fn, delay) => (task = {fn, delay}),
+      clearTimeout: () => { task = null }
+    }
+  })
+  await runtime.wake()
+  assert.equal(calls, 1, 'a network wake should work before the periodic loop has started')
+  assert.equal(task.delay, 5000)
+  await runtime.wake()
+  assert.equal(calls, 2, 'network restoration should bypass ordinary exponential backoff')
+  assert.equal(runtime.status().phase, 'ready')
+  assert.equal(task.delay, 30000)
+})
+
+test('conflict retry keeps re-reading within a bounded deadline with backoff', async () => {
+  let now = 1000; const waits = []
+  const retry = createConflictRetry({ deadlineMs: 5000, now: () => now, random: () => 0.5, sleep: async delay => { waits.push(delay); now += delay } })
+  assert.equal(await retry.wait(), true)
+  assert.equal(retry.nextRetryAt(), now)
+  assert.equal(await retry.wait(), true)
+  assert.equal(await retry.wait(), true)
+  assert.equal(waits[0], 250)
+  assert.equal(waits[1], 500)
+  assert.equal(await retry.wait(), true)
+  assert.equal(await retry.wait(), false)
+  assert.ok(now >= retry.deadline)
+})
+
+test('shared sync coordinator persists before upload and re-reads after CAS conflicts', async () => {
+  let now = 1000
+  let reads = 0
+  let writes = 0
+  let persisted = false
+  const phases = []
+  const runtime = {
+    begin: () => phases.push('begin'),
+    progress: phase => phases.push(phase),
+    waiting: retryAt => phases.push(`wait:${retryAt}`),
+    success: () => phases.push('success'),
+    failure: error => phases.push(`failure:${error.code}`)
+  }
+  const result = await runSyncCoordinator({
+    runtime,
+    readRemote: async () => ({etag: `fixture-${++reads}`}),
+    mergeRemote: async remote => {
+      persisted = true
+      return {changed: true, remote}
+    },
+    writeRemote: async () => {
+      assert.equal(persisted, true, 'merged state is persisted before network upload')
+      writes++
+      return writes === 3
+    },
+    getWriteMode: () => 'conditional',
+    commit: async prepared => prepared.remote.etag,
+    assertCurrent: () => {},
+    retryOptions: {deadlineMs: 5000, random: () => 0.5, sleep: async delay => { now += delay }},
+    now: () => now
+  })
+  assert.equal(result, 'fixture-3')
+  assert.equal(reads, 3)
+  assert.equal(writes, 3)
+  assert.deepEqual(phases.filter(phase => ['pulling', 'merging', 'uploading'].includes(phase)), [
+    'pulling', 'merging', 'uploading', 'pulling', 'merging', 'uploading', 'pulling', 'merging', 'uploading'
+  ])
+  assert.equal(phases.at(-1), 'success')
+  assert.equal(phases.some(phase => String(phase).startsWith('wait:')), true)
+})
+
+test('shared sync coordinator releases a contended lock without an in-request retry loop', async () => {
+  const phases = []
+  const runtime = {
+    begin: () => phases.push('begin'),
+    progress: phase => phases.push(phase),
+    waiting: () => phases.push('waiting'),
+    success: () => phases.push('success'),
+    failure: error => phases.push(`failure:${error.code}`)
+  }
+  await assert.rejects(runSyncCoordinator({
+    runtime,
+    readRemote: async () => ({etag: 'fixture'}),
+    mergeRemote: async () => ({changed: true}),
+    writeRemote: async () => false,
+    getWriteMode: () => 'lock',
+    commit: async () => {},
+    assertCurrent: () => {},
+    retryOptions: {sleep: async () => { throw new Error('lock mode must return without sleeping') }}
+  }), error => error.code === 'SYNC_BUSY')
+  assert.equal(phases.includes('waiting'), false)
+  assert.equal(phases.at(-1), 'failure:SYNC_BUSY')
+})
+
+test('pull-only sync applies remote state without writing or acknowledging pending edits', async () => {
+  let writes = 0
+  let commitContext
+  const runtime = {begin() {}, progress() {}, success() {}, failure() {}}
+  const result = await runSyncCoordinator({
+    runtime,
+    readRemote: async () => ({etag: 'fixture'}),
+    mergeRemote: async () => ({changed: true}),
+    writeRemote: async () => { writes++; return true },
+    getWriteMode: () => 'conditional',
+    getSyncMode: () => 'pull-only',
+    commit: async (_prepared, _remote, context) => { commitContext = context; return 'pulled' },
+    assertCurrent: () => {}
+  })
+  assert.equal(result, 'pulled')
+  assert.equal(writes, 0)
+  assert.deepEqual(commitContext, {uploaded: false, mode: 'pull-only'})
+})
+
+test('coordinator exposes one wake, pause, resume, sync and conflict interface', async () => {
+  let task = null
+  let enabled = true
+  let syncCalls = 0
+  const runtime = createSyncRuntime({
+    run: async () => {},
+    enabled: () => enabled,
+    timers: {
+      setTimeout: (fn, delay) => (task = {fn, delay}),
+      clearTimeout: () => { task = null }
+    }
+  })
+  const coordinator = createSyncCoordinator({
+    runtime,
+    syncNow: async () => { syncCalls++; return 'complete' },
+    getStatus: () => ({...runtime.status(), enabled}),
+    getConflicts: async () => [{id: 'account/fixture'}]
+  })
+  coordinator.schedule()
+  assert.equal(task.delay, 1000)
+  coordinator.pause()
+  assert.equal(task, null)
+  assert.equal(coordinator.getStatus().action, '同步已暂停')
+  coordinator.wake()
+  coordinator.schedule()
+  assert.equal(task, null, 'paused coordinators must ignore lifecycle and edit wakeups')
+  assert.deepEqual(await coordinator.getConflicts(), [{id: 'account/fixture'}])
+  assert.equal(await coordinator.syncNow(), 'complete', 'manual sync remains available while background sync is paused')
+  assert.equal(syncCalls, 1)
+  coordinator.resume()
+  assert.equal(task.delay, 1000)
 })
 
 test('conditional GET reuses only the matching endpoint cache and errors retain actionable categories', async () => {
@@ -149,6 +309,130 @@ test('merge is associative across three offline devices and conflict resolutions
   assert.equal(core.merge(resolved, merged).records[account._id].length, 1)
   assert.throws(() => core.reconcile(merged, deviceA, [group]), /冲突/)
 })
+
+test('conflict diagnostics expose changed field names and deletion state without field values', () => {
+  const entries = [
+    {doc: {_id: 'account/fixture', username: 'cipher-one', password: 'secret-one', link: 'https://example.invalid'}, clock: {a: 1}},
+    {doc: {_id: 'account/fixture', username: 'cipher-two', password: 'secret-two', link: 'https://example.invalid'}, clock: {b: 1}}
+  ]
+  assert.deepEqual(maintenance.differences(entries), ['用户名', '密码'])
+  assert.deepEqual(maintenance.differences([entries[0], {doc: null, clock: {b: 2}}]), ['删除状态', '用户名', '密码', '网址'])
+})
+
+test('encrypted outbox records local causal changes, coalesces safely and acknowledges only captured IDs', async () => {
+  const base = core.createState('vault-outbox-12345', 'epoch-outbox-12345', deviceA, [account])
+  const edited = core.write(base, deviceA, account._id, {...account, username: field('cipher-new')})
+  const remoteOnly = core.write(base, deviceB, account._id, {...account, remark: field('remote-change')})
+  assert.deepEqual(outbox.collectLocalChanges(base, remoteOnly, deviceA), [])
+  const firstChange = outbox.collectLocalChanges(base, edited, deviceA)
+  assert.equal(firstChange.length, 1)
+  const encryptPayload = async value => Buffer.from(JSON.stringify(value)).toString('base64')
+  const firstQueue = await outbox.appendOutbox(outbox.emptyOutbox(), firstChange, {deviceId: deviceA, encryptPayload, now: () => 100})
+  const firstId = firstQueue.entries[0].id
+  assert.equal(firstQueue.entries[0].operation, 'upsert')
+  assert.equal(firstQueue.entries[0].retryCount, 0)
+  assert.ok(!firstQueue.entries[0].encryptedPayload.includes('cipher-new'))
+  const editedAgain = core.write(edited, deviceA, account._id, {...account, username: field('cipher-latest')})
+  const latestQueue = await outbox.appendOutbox(firstQueue, outbox.collectLocalChanges(edited, editedAgain, deviceA), {deviceId: deviceA, encryptPayload, now: () => 200})
+  assert.equal(latestQueue.entries.length, 1, 'one pending record is coalesced to its newest encrypted version')
+  assert.notEqual(latestQueue.entries[0].id, firstId)
+  assert.deepEqual(latestQueue.entries[0].baseClock, firstQueue.entries[0].baseClock)
+  assert.equal(outbox.acknowledgeOutbox(latestQueue, [firstId]).entries.length, 1, 'an in-flight acknowledgement cannot clear a later edit')
+  assert.equal(outbox.retryOutbox(latestQueue, [latestQueue.entries[0].id]).entries[0].retryCount, 1)
+  const restored = await outbox.seedSnapshotOutbox(outbox.emptyOutbox(), editedAgain, deviceA, {encryptPayload, now: () => 300})
+  assert.equal(restored.entries[0].operation, 'snapshot')
+})
+
+test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only later journal segments', async () => {
+  const base = maintenance.upgrade(core.createState('journal-vault-12345', 'journal-epoch-12345', deviceA, [group, account]), 2)
+  const initialState = maintenance.upgrade(base, 3)
+  const objects = new Map()
+  let sequence = 0
+  let head = {envelope: {protocol: 2, vaultId: base.vaultId, epoch: base.epoch, payload: base}, etag: 'etag-0'}
+  const transport = {
+    readObject: async name => objects.get(name) || null,
+    putObject: async (name, envelope) => {
+      if (objects.has(name)) return false
+      objects.set(name, {envelope, etag: `object-${++sequence}`, bytes: JSON.stringify(envelope).length})
+      return true
+    },
+    put: async (envelope, etag) => {
+      if (head.etag !== etag) return false
+      head = {envelope, etag: `etag-${++sequence}`}
+      return true
+    }
+  }
+  const encode = async (payload, state) => ({protocol: 3, vaultId: state.vaultId, epoch: state.epoch, payload})
+  const decrypt = async envelope => envelope.payload
+  const ids = () => (++sequence).toString(16).padStart(32, '0')
+  const legacy = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: null})
+  const seeded = await journal.publishJournal({remote: legacy, transport, state: initialState, encode, randomId: ids, now: () => 1000})
+  assert.equal(seeded.ok, true)
+  assert.equal(seeded.cursor.revision, 1)
+  const full = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: null})
+  assert.deepEqual(full.state, initialState)
+
+  const changed = core.write(initialState, deviceA, account._id, {...account, title: field('Incremental title')})
+  const unchangedRemote = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: full.cursor})
+  assert.equal(Object.keys(unchangedRemote.state.records).length, 0, 'a current cursor does not download the full snapshot')
+  const appended = await journal.publishJournal({remote: unchangedRemote, transport, state: changed, outboxEntries: [{deviceId: deviceA, counter: 2, recordId: account._id}], encode, randomId: ids, now: () => 2000})
+  assert.equal(appended.ok, true)
+  const delta = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: full.cursor})
+  assert.equal(Object.keys(delta.state.records).length, 1)
+  assert.deepEqual(core.merge(full.state, delta.state), changed)
+  assert.equal(delta.cursor.revision, 2)
+  const segments = Array.from({length: journal.SNAPSHOT_INTERVAL - 1}, (_, index) => ({
+    file: `segment-${(index + 100).toString(16).padStart(32, '0')}.json`,
+    revision: index + 2,
+    parentRevision: index + 1,
+    createdAt: 3000 + index
+  }))
+  const crowdedManifest = journal.validateManifest({
+    kind: journal.MANIFEST_KIND,
+    version: 3,
+    protocol: 3,
+    vaultId: changed.vaultId,
+    epoch: changed.epoch,
+    revision: segments.length + 1,
+    snapshot: {file: full.cursor.snapshotId, revision: 1, createdAt: 1000},
+    segments
+  }, {vaultId: changed.vaultId, epoch: changed.epoch})
+  const compacted = await journal.publishJournal({remote: {...head, manifest: crowdedManifest}, transport, state: changed, outboxEntries: [{deviceId: deviceA, counter: 2, recordId: account._id}], encode, randomId: ids, now: () => 5000})
+  assert.equal(compacted.manifest.revision, journal.SNAPSHOT_INTERVAL + 1)
+  assert.equal(compacted.manifest.segments.length, 0)
+  assert.equal(compacted.manifest.snapshot.revision, journal.SNAPSHOT_INTERVAL + 1)
+})
+
+test('uTools protocol-3 sync uploads local journal deltas and pull-only mode keeps its outbox', async () => {
+  const server = await serverFixture()
+  const values = new Map()
+  const db = makeDb([group, account])
+  const controller = createDesktopSync({db, getKey: () => key, getConfig: () => config, getHash: () => hash, settings: {getItem: id => values.get(id), setItem: (id, value) => values.set(id, value)}})
+  try {
+    await controller.enable({url: server.url, allowHttp: true})
+    const initial = controller.manage({action: 'status'})
+    controller.manage({action: 'upgrade', protocol: 3, revision: initial.revision, confirmed: true})
+    await controller.sync()
+    const firstHead = await server.transport.read()
+    assert.equal(firstHead.envelope.protocol, 3)
+    assert.equal(server.files.size, 2, 'the first protocol-3 commit contains one manifest and one full snapshot')
+
+    await controller.setSyncMode('pull-only')
+    assert.equal(controller.db.put({...db.get(account._id), title: field('Pull-only edit')}).ok, true)
+    const beforePull = await server.transport.read()
+    const filesBeforePull = server.files.size
+    await controller.sync()
+    assert.deepEqual((await server.transport.read()).envelope, beforePull.envelope)
+    assert.equal(server.files.size, filesBeforePull)
+    assert.ok(controller.getStatus().pending > 0)
+
+    await controller.setSyncMode('bidirectional')
+    await controller.sync()
+    assert.equal((await server.transport.read()).envelope.protocol, 3)
+    assert.equal(server.files.size, filesBeforePull + 1, 'the next bidirectional commit adds one journal segment')
+    assert.equal(controller.getStatus().pending, 0)
+  } finally { controller.stop(); await server.close() }
+})
 test('unrelated metadata never appears in records; orphan accounts and concurrent group cycles remain reachable', () => {
   const base = initial()
   assert.equal(core.stable(core.reconcile(base, deviceA, [{ ...group, _rev: '9-x', childs: [] }, { ...account, _rev: '9-y' }])), core.stable(base))
@@ -167,7 +451,9 @@ test('whole-envelope authentication binds identity, password hash and salt and r
   assert.deepEqual(open(encrypted, key, config, hash), base)
   assert.ok(!JSON.stringify(encrypted).includes('工作'))
   assert.throws(() => open({ ...encrypted, epoch: 'different-epoch' }, key, config, hash), /认证失败/)
-  assert.throws(() => open({ ...encrypted, ciphertext: '00' + encrypted.ciphertext.slice(2) }, key, config, hash), /认证失败/)
+  const lastByte = encrypted.ciphertext.slice(-2)
+  const changedLastByte = lastByte === '00' ? '01' : '00'
+  assert.throws(() => open({ ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -2) + changedLastByte }, key, config, hash), /认证失败/)
   assert.throws(() => open(encrypted, { keyV2: '00'.repeat(32) }, config, hash), /认证失败/)
   assert.throws(() => core.createState('vault-12345678', 'epoch-12345678', deviceA, [group, { ...account, password: 'legacy-cbc' }]), /迁移/)
   assert.throws(() => core.syncUrl('http://example.com/dav/', true), /局域网/)
@@ -301,6 +587,26 @@ test('WebDAV capability probe rejects servers ignoring conditional writes and CA
     assert.deepEqual((await server.transport.read()).envelope, changed)
   } finally { await server.close(); await unsafe.close() }
 })
+
+test('WebDAV object transport creates, reads and protects immutable journal files in both write modes', async () => {
+  const conditional = await serverFixture()
+  const locking = await serverFixture(true, true)
+  const name = 'segment-0123456789abcdef.json'
+  const first = {protocol: 3, ciphertext: 'fictional-ciphertext'}
+  try {
+    assert.equal(await conditional.transport.putObject(name, first), true)
+    const saved = await conditional.transport.readObject(name)
+    assert.deepEqual(saved.envelope, first)
+    assert.equal(await conditional.transport.putObject(name, {protocol: 3, ciphertext: 'replacement'}), false)
+    assert.equal(await locking.transport.probe().then(result => result.writeMode), 'lock')
+    assert.equal(await locking.transport.putObject(name, first), true)
+    assert.deepEqual((await locking.transport.readObject(name)).envelope, first)
+    assert.equal(await locking.transport.putObject(name, {protocol: 3, ciphertext: 'replacement'}), false)
+  } finally {
+    await conditional.close()
+    await locking.close()
+  }
+})
 test('desktop write ledger survives restart, rolls back failed writes and merges a real second client', async () => {
   const server = await serverFixture()
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-'))
@@ -338,7 +644,9 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
     assert.equal(db.allDocs('account/').length, 2)
     assert.equal(controller.getStatus().pending, 0)
     controller.disable()
-    await assert.rejects(controller.enable({ url: server.url, allowHttp: true }), /重新建立/)
+    await controller.enable({ url: server.url, allowHttp: true })
+    assert.equal(controller.getStatus().enabled, true, 'a matching remote vault can be connected without resetting its generation')
+    controller.disable()
     await controller.enable({ url: server.url, allowHttp: true, reset: true })
     const newEpoch = open((await server.transport.read()).envelope, key, config, hash)
     assert.throws(() => core.merge(base, newEpoch), /代次/)
@@ -477,8 +785,20 @@ test('protocol 2 preserves cross-device recovery and safely merges disjoint fiel
   assert.equal(maintenance.stats(checkpoint).tombstones, 0);
   assert.equal(maintenance.stats(checkpoint).recovery, 1);
   assert.throws(() => core.merge(checkpoint, original), /代次/);
-  assert.throws(() => core.validateState({...original, protocol: 3}), /协议/);
+  assert.throws(() => core.validateState({...original, protocol: 4}), /协议/);
 });
+
+test('device sync cursors track content clocks without creating a device-record feedback loop', () => {
+  const initial = maintenance.upgrade(core.createState('cursor-vault-12345', 'cursor-epoch-12345', deviceA, [group, account]))
+  const remote = core.write(initial, deviceB, account._id, {...account, title: field('Remote title')})
+  const merged = core.merge(initial, remote)
+  const withCursor = maintenance.recordSyncCursor(merged, remote, deviceA, 'Fixture desktop', 'bidirectional', 1000)
+  const current = maintenance.rows(withCursor, 'device/').find(device => device._id === 'device/' + deviceA)
+  assert.equal(current.cursor.uploaded[deviceB], 1)
+  assert.equal(current.cursor.pulled[deviceB], 1)
+  assert.equal(current.lastSyncedAt, 1000)
+  assert.equal(maintenance.recordSyncCursor(withCursor, remote, deviceA, 'Fixture desktop', 'bidirectional', 2000), withCursor)
+})
 
 test('selective snapshot restore preserves unrelated edits and requires a fresh explicit confirmation', () => {
   const initial = core.createState('fixture-vault-1234', 'fixture-epoch-1234', deviceA, [{_id: 'group/default', name: 'Fixture'}, {_id: 'account/one', groupId: 'group/default', title: field('One')}, {_id: 'account/two', groupId: 'group/default', title: field('Two')}]);

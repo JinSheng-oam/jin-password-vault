@@ -139,7 +139,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
       const next = await desk.call(method, { url, username, password, allowHttp })
       setPassword('')
       setSyncStatus(next)
-      setSectionFeedback('webdav', 'success', 'WebDAV 同步设置已保存')
+      setSectionFeedback('webdav', 'success', '同步连接已保存')
       await refresh()
     })
 
@@ -160,9 +160,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
 
   const disconnect = () =>
     run('webdav', async () => {
-      const next = await desk.call('sync.disconnect')
+      const next = await desk.call('sync.setMode', { mode: syncStatus?.syncMode === 'paused' ? 'bidirectional' : 'paused' })
       setSyncStatus(next)
-      setSectionFeedback('webdav', 'success', '已暂停同步，本机密码库仍可使用')
+      setSectionFeedback('webdav', 'success', next.syncMode === 'paused' ? '已暂停同步，本机密码库仍可使用' : '已恢复双向同步')
     })
 
   const loadConflicts = () =>
@@ -467,17 +467,21 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
     </div>
   )
 
-  // Tab 3: WebDAV 同步
+  // Tab 3: 多端同步中心
   const renderSyncTab = () => (
     <div className="settings-tab-pane">
       <section className="settings-section">
         <h3>
-          <CloudSyncOutlined /> WebDAV 双向同步
+          <CloudSyncOutlined /> 多端同步中心
         </h3>
+        <p className="settings-help sync-center-intro">
+          uTools、Windows、Edge 独立库和 Android 连接同一 WebDAV 目录，并使用同一主密码。
+        </p>
+        <h4 className="sync-center-section-title">同步状态</h4>
         {syncStatus && (
           <div className="sync-facts">
             <span>同步状态</span>
-            <b>{syncStatus.enabled ? '已连接' : '仅本机'}</b>
+            <b>{syncStatus.busy ? '同步中' : !syncStatus.enabled ? '仅本机' : syncStatus.syncMode === 'paused' ? '已暂停' : syncStatus.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</b>
             <span>待上传 / 冲突</span>
             <b>
               {syncStatus.pending} / {syncStatus.conflicts}
@@ -493,13 +497,35 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 ? new Date(syncStatus.lastSuccess).toLocaleString('zh-CN')
                 : '尚未同步'}
             </b>
+            <span>同步协议 / 写入方式</span>
+            <b>
+              协议 {syncStatus.protocol || '—'} · {syncStatus.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
+            </b>
+            {syncStatus.lastRemoteDevice && (
+              <>
+                <span>最近其他设备</span>
+                <b>{syncStatus.lastRemoteDevice.name} · {new Date(syncStatus.lastRemoteDevice.lastSyncedAt || syncStatus.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{syncStatus.lastRemoteDevice.cursorDevices ? ` · 上传 ${syncStatus.lastRemoteDevice.uploadedCounter} / 拉取 ${syncStatus.lastRemoteDevice.pulledCounter}` : ''}</b>
+              </>
+            )}
+            {syncStatus.busy && syncStatus.action && (
+              <>
+                <span>当前进度</span>
+                <b>{syncStatus.action}</b>
+              </>
+            )}
+            {syncStatus.retryAt > 0 && (
+              <>
+                <span>下次重试</span>
+                <b>{new Date(syncStatus.retryAt).toLocaleTimeString('zh-CN')}</b>
+              </>
+            )}
           </div>
         )}
         {syncStatus?.warning && (
           <Alert className="settings-alert" type="warning" showIcon message={syncStatus.warning} />
         )}
 
-        {/* 同步工具按钮组（手机配对、主密码维护） */}
+        <h4 className="sync-center-section-title">设备与密码库维护</h4>
         <div className="sync-tools-row">
           <SyncManagement manage={params => desk.call('sync.manage', params)} status={syncStatus || {}} onChanged={refresh} />
           <PairingPanel status={syncStatus} />
@@ -510,7 +536,8 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           <Alert className="settings-alert" type="warning" showIcon message="请重新输入 WebDAV 密码后继续同步。" />
         )}
 
-        <label>WebDAV 服务器目录 URL</label>
+        <h4 className="sync-center-section-title">WebDAV 连接</h4>
+        <label>同步目录</label>
         <Input
           value={url}
           onChange={(event) => setUrl(event.target.value)}
@@ -572,8 +599,10 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
               >
                 立即同步
               </Button>
+              <Button type={syncStatus?.syncMode === 'bidirectional' ? 'primary' : 'default'} loading={busy} onClick={() => run('webdav', async () => setSyncStatus(await desk.call('sync.setMode', { mode: 'bidirectional' })))}>双向同步</Button>
+              <Button type={syncStatus?.syncMode === 'pull-only' ? 'primary' : 'default'} loading={busy} onClick={() => run('webdav', async () => setSyncStatus(await desk.call('sync.setMode', { mode: 'pull-only' })))}>只拉取</Button>
               <Button loading={busy} onClick={disconnect}>
-                暂停同步
+                {syncStatus?.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'}
               </Button>
             </>
           )}
@@ -748,7 +777,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             key: 'sync',
             label: (
               <span>
-                <CloudSyncOutlined /> WebDAV 同步
+                <CloudSyncOutlined /> 多端同步
               </span>
             ),
             children: renderSyncTab()

@@ -22,7 +22,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -57,7 +56,7 @@ class VaultFillActivity : FragmentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    ScreenshotPolicy.apply(window, ScreenshotPolicy.allowed(this))
     window.statusBarColor = Color.parseColor("#F8FAFC")
     window.navigationBarColor = Color.parseColor("#F8FAFC")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

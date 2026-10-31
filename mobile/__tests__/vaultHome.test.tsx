@@ -90,9 +90,30 @@ describe('VaultHome Component', () => {
     expect(defaultProps.onOpenHealthCheck).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers onCopyUsername when quick copy username button is pressed', async () => {
+  it('triggers onCopyPassword when primary copy password button is pressed', async () => {
     await act(async () => {
       renderer = create(<VaultHome {...defaultProps} />);
+    });
+    const copyPasswordButton = renderer.root.findByProps({
+      accessibilityLabel: '复制账号 GitHub 密码',
+    });
+    expect(copyPasswordButton).toBeDefined();
+    await act(async () => {
+      copyPasswordButton.props.onPress();
+    });
+    expect(defaultProps.onCopyPassword).toHaveBeenCalledWith(mockAccounts[0]);
+  });
+
+  it('triggers onCopyUsername when copy username action in more menu is pressed', async () => {
+    await act(async () => {
+      renderer = create(<VaultHome {...defaultProps} />);
+    });
+    const moreButton = renderer.root.findByProps({
+      accessibilityLabel: '账号 GitHub 更多操作',
+    });
+    expect(moreButton).toBeDefined();
+    await act(async () => {
+      moreButton.props.onPress();
     });
     const copyUserButtons = renderer.root.findAllByProps({
       accessibilityLabel: '复制账号 GitHub 用户名',

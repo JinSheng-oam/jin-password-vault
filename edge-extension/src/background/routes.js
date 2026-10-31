@@ -49,6 +49,7 @@ export const UI_RPC_METHODS = new Set([
   'session.clearLocal',
   'session.status',
   'sync.status',
+  'sync.setMode',
   'sync.run',
   'sync.manage',
   'sync.pairing',
@@ -98,6 +99,9 @@ export const handleUiMessage = async (message, sender) => {
       return { opened: true }
     case 'GET_STATE':
       return getSnapshot()
+    case 'SYNC_WAKE':
+      if ((await getVaultMode()) === 'standalone') return standalone.call('sync.wake')
+      return { skipped: true }
     case 'EXTENSION_UI_CLOSED':
       if ((await getVaultMode()) === 'standalone') {
         const { extensionUiHandoff } = await chrome.storage.session.get('extensionUiHandoff')

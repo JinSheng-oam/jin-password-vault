@@ -197,7 +197,7 @@ export function App() {
   useEffect(() => {
     refresh()
     const timer = setInterval(refresh, 5000)
-    const onOnline = () => desk.call('sync.run', { automatic: true }).then(refresh).catch(() => {})
+    const onOnline = () => desk.call('sync.wake').then(refresh).catch(() => {})
     window.addEventListener('online', onOnline)
     const off = desk.onEvent((event) => {
       if (event === 'quick-picker') refresh().then(() => setQuick(true))

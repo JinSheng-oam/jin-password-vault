@@ -195,7 +195,7 @@ class Home extends React.Component {
     this.setState({ snackbarMessage: { key: Date.now(), body, type } })
   }
 
-  runMobileSync = () => window.services?.mobileSync?.sync?.({ automatic: true }).catch?.(() => {})
+  runMobileSync = () => window.services?.mobileSync?.wake?.().catch?.(() => {})
 
   flushBeforeMobileSync = () => {
     const area = this.accountAreaRef || this.searchAreaRef

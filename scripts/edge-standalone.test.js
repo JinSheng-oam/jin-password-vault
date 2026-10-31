@@ -114,6 +114,43 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   assert.equal((await restarted.call('accounts.get', { id: created.id })).password, 'fixture-account-secret')
   await assert.rejects(restarted.call('sync.configure', { ...params, url: 'https://other.example.invalid/' }), /没有当前密码库/)
 })
+
+test('Edge and Windows shared vault upgrade to protocol 3 and retain edits in pull-only mode', async t => {
+  const local = storage(); const session = storage(); const dav = fixtureDav()
+  const vault = createStandaloneVault(local, session, dav.request)
+  t.after(() => vault.lock())
+  const params = {url: 'https://dav.example.invalid/journal/', username: 'fixture-user', password: 'fixture-dav-secret', masterPassword: 'fixture-master-secret', create: true}
+  await vault.connect(params)
+  const info = await vault.call('sync.manage', {action: 'status'})
+  await vault.call('sync.manage', {action: 'upgrade', protocol: 3, revision: info.revision, confirmed: true})
+  await vault.call('sync.run')
+  const file = core.syncUrl(params.url) + 'vault.json'
+  assert.equal(JSON.parse(dav.files.get(file).body).protocol, 3)
+  assert.equal(dav.files.size, 2, 'the protocol-3 directory has a manifest and one full snapshot')
+
+  const groups = await vault.call('groups.list')
+  const account = await vault.call('accounts.create', {groupId: groups[0].id, title: '增量账号', username: 'fixture-user', password: 'fixture-password'})
+  await vault.call('sync.run')
+  assert.equal(dav.files.size, 3, 'a record edit adds one immutable journal segment')
+  await vault.call('sync.setMode', {mode: 'pull-only'})
+  await vault.call('accounts.update', {id: account.id, expectedRev: account.rev, username: 'local-only-user'})
+  const savedManifest = dav.files.get(file).body
+  const fileCount = dav.files.size
+  await vault.call('sync.run')
+  assert.equal(dav.files.get(file).body, savedManifest)
+  assert.equal(dav.files.size, fileCount)
+  assert.ok((await vault.call('sync.status')).pending > 0)
+  await vault.call('sync.setMode', {mode: 'bidirectional'})
+  await vault.call('sync.run')
+  assert.equal(dav.files.size, fileCount + 1)
+  assert.equal((await vault.call('sync.status')).pending, 0)
+
+  const second = createStandaloneVault(storage(), storage(), dav.request)
+  t.after(() => second.lock())
+  await second.connect({...params, create: false})
+  assert.equal((await second.call('sync.status')).protocol, 3)
+  assert.ok((await second.call('accounts.search', {query: ''})).some(row => row.title === '增量账号'))
+})
 test('connection refuses unsafe HTTP, wrong passwords and overwriting an existing cloud vault', async t => {
   const dav = fixtureDav(); const first = createStandaloneVault(storage(), storage(), dav.request)
   const params = { url: 'https://dav.example.invalid/', username: 'fake', password: 'fake', masterPassword: 'fixture-master-password', create: true }

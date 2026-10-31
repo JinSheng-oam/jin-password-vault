@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { native, vault } from '../vault';
-import { Button, Field } from '../ui/controls';
+import { Button, Field, SectionHeading } from '../ui/controls';
 import { ModalScreen } from '../ui/ScreenLayout';
 import { Report } from '../vaultPresentation';
 import { s } from '../ui/appStyles';
@@ -32,6 +32,7 @@ export function RestoreBackupModal({
       onInteract={() => native.touch().catch(() => {})}
     >
       <View style={s.card}>
+        <SectionHeading title="离线加密备份数据" icon="folder" />
         <Field
           label="加密备份数据 (JSON)"
           placeholder='粘贴 {"type":"utpm-encrypted-backup",...}'

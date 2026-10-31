@@ -27,8 +27,8 @@ export const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, o
       <Tooltip title="自动填充设置">
         <Button aria-label="自动填充设置" icon={<SettingOutlined />} onClick={onSettings} />
       </Tooltip>
-      <Tooltip title="WebDAV 同步">
-        <Button aria-label="WebDAV 同步" icon={<CloudSyncOutlined />} onClick={onWebdav} />
+      <Tooltip title="多端同步中心">
+        <Button aria-label="多端同步中心" icon={<CloudSyncOutlined />} onClick={onWebdav} />
       </Tooltip>
       <Tooltip title="刷新">
         <Button aria-label="刷新" icon={<ReloadOutlined />} onClick={onRefresh} />

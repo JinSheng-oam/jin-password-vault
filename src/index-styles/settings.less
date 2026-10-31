@@ -277,6 +277,9 @@
     gap: @setting-gap-md;
     height: auto;
   }
+  .setting-sync-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .setting-columns > .setting-panel {
     display: flex;
     flex-direction: column;
@@ -1288,6 +1291,120 @@
       margin-top: @setting-gap-sm;
     }
   }
+
+.sync-pairing-modal {
+  max-width: calc(100vw - 24px);
+
+  .ant-modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 24px);
+    padding: 18px 22px 20px !important;
+    border-radius: 14px !important;
+    box-shadow: 0 20px 32px -8px rgba(0, 0, 0, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.06) !important;
+    overflow: hidden;
+  }
+
+  .ant-modal-header {
+    flex-shrink: 0;
+    margin-bottom: 8px !important;
+    padding-bottom: 0 !important;
+  }
+
+  .sync-pairing-modal-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: @setting-heading;
+
+    .sync-pairing-title-icon {
+      color: @setting-accent;
+      font-size: 17px;
+    }
+  }
+
+  .ant-modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    text-align: center;
+    padding: 0 !important;
+  }
+
+  .sync-pairing-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    width: 100%;
+  }
+
+  .sync-pairing-hint {
+    margin: 0 auto 14px;
+    color: @setting-muted;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: center;
+    max-width: 320px;
+  }
+
+  .sync-pairing-qr-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .ant-qrcode {
+    width: min(240px, 100%, max(130px, calc(100vh - 190px))) !important;
+    height: auto !important;
+    aspect-ratio: 1;
+    margin: 0 auto !important;
+    padding: 10px !important;
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.05) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+
+    canvas {
+      width: 100% !important;
+      height: 100% !important;
+      display: block;
+    }
+  }
+
+  .sync-pairing-expiry-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+
+    .sync-pairing-expiry-icon {
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .sync-pairing-expiry {
+      margin: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+  }
+}
 
 .sync-conflicts-modal {
   max-width: calc(100vw - 24px);

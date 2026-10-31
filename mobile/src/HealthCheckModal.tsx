@@ -20,6 +20,7 @@ import { vault } from './vault';
 import { colors as C } from './ui/theme';
 import { AppIcon } from './ui/icons';
 import { PageHeader } from './ui/ScreenLayout';
+import { feedback } from './ui/feedback';
 
 interface HealthCheckModalProps {
   visible: boolean;
@@ -94,6 +95,7 @@ export function HealthCheckModal({
   };
 
   const handleFixIssue = (issue: HealthIssue) => {
+    feedback.light();
     const rawAccount = docs.find(d => d._id === issue.accountId);
     const decryptedAccount = decryptedAccounts.find(
       d => d._id === issue.accountId,

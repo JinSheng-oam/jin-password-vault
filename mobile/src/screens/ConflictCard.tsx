@@ -39,6 +39,9 @@ export function ConflictCard({
     <View style={s.card}>
       <SectionHeading title="并发修改" icon="warning" />
       <Text style={s.muted}>选择保留版本，或将账号另存以保留两版。</Text>
+      {conflict.fields?.length ? (
+        <Text style={s.muted}>差异字段：{conflict.fields.join('、')}（密码与 TOTP 值不在此显示）</Text>
+      ) : null}
       {conflict.entries.map((entry, i) => (
         <View key={i} style={s.history}>
           <Text style={s.label}>

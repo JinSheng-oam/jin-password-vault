@@ -154,6 +154,19 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   }, [refresh])
 
   useEffect(() => {
+    const wakeSync = () => {
+      if (document.visibilityState === 'visible') sendUiMessage('SYNC_WAKE').catch(() => {})
+    }
+    wakeSync()
+    document.addEventListener('visibilitychange', wakeSync)
+    window.addEventListener('focus', wakeSync)
+    return () => {
+      document.removeEventListener('visibilitychange', wakeSync)
+      window.removeEventListener('focus', wakeSync)
+    }
+  }, [])
+
+  useEffect(() => {
     if (compact && snapshot.connection === 'unlocked') searchInputRef.current?.focus()
   }, [compact, snapshot.connection])
 
@@ -651,7 +664,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         <div className="vault-gate">
           <h1>创建或连接密码库</h1>
           <Button type="primary" block onClick={() => setWebdavOpen(true)}>
-            配置 WebDAV 同步
+            打开同步中心
           </Button>
         </div>
       ) : (

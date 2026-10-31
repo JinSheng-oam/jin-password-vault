@@ -5,7 +5,7 @@ jest.mock('react-native', () => {
   const Buffer = require('buffer').Buffer;
   const core = require('../../public/mobile-sync-core');
   const fixture = require('../android/app/src/test/resources/desktop-vault.json');
-  const state = {local: null as string | null, remote: fixture.envelope, etag: '"1"', connection: {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional' as 'conditional' | 'lock'}, lockToken: null as string | null, paused: null as null | (() => Promise<void>), key: false, failSave: false};
+  const state = {local: null as string | null, remote: fixture.envelope, etag: '"1"', objects: new Map<string, {body: string; etag: string}>(), connection: {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional' as 'conditional' | 'lock'}, lockToken: null as string | null, paused: null as null | (() => Promise<void>), key: false, failSave: false};
   let pendingConfig: any = null;
   let staged: {config: any; envelope: string} | null = null;
   const probes = new Map<string, {body: string; etag: string}>();
@@ -50,6 +50,14 @@ jest.mock('react-native', () => {
     decryptFields: async (text: string) => transform(JSON.parse(text), false), encryptFields: async (text: string) => transform(JSON.parse(text), true), totp: async () => '{"code":"123456"}',
     request: async (method: string, _url: string, headersJson: string, body: string) => {
       const headers = JSON.parse(headersJson);
+      if (_url.includes('/snapshot-') || _url.includes('/segment-')) {
+        const current = state.objects.get(_url);
+        if (method === 'GET') { return JSON.stringify({status: current ? 200 : 404, headers: {etag: current?.etag}, body: current?.body || ''}); }
+        if (method === 'PUT') {
+          if (state.connection.writeMode === 'lock' ? (!state.lockToken || headers.If !== '(' + state.lockToken + ')') : (headers['If-None-Match'] === '*' && current)) { return JSON.stringify({status: 412, headers: {}, body: ''}); }
+          state.objects.set(_url, {body, etag: '"object-' + (++probeRevision) + '"'}); return JSON.stringify({status: 201, headers: {}, body: ''});
+        }
+      }
       if (_url.includes('/probe-')) {
         const current = probes.get(_url);
         if (method === 'GET') { return JSON.stringify({status: current ? 200 : 404, headers: {etag: current?.etag}, body: current?.body || ''}); }
@@ -80,7 +88,7 @@ const setup = async () => {
   bridge.__test.key = false;
   await vault.unlock(fixture.password);
 };
-beforeEach(async () => { jest.useFakeTimers(); await native.cancelConnection(); bridge.__test.connection = {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional'}; bridge.__test.lockToken = null; });
+beforeEach(async () => { jest.useFakeTimers(); await native.cancelConnection(); bridge.__test.objects.clear(); bridge.__test.connection = {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional'}; bridge.__test.lockToken = null; });
 afterEach(async () => { await vault.lock(); jest.clearAllTimers(); jest.useRealTimers(); });
 
 test('offline unlock, edit and restart retain encrypted pending changes and password history', async () => {
@@ -107,7 +115,7 @@ test('lock compatibility survives unlock and preserves pending edits while anoth
   const plain = await vault.decrypt(original);
   await vault.saveAccount({...plain, username: 'lock-compatible-mobile', _base: core.stable(original)});
   bridge.__test.lockToken = '<urn:uuid:other-client>';
-  await expect(vault.sync()).rejects.toThrow('其他设备正在修改密码库');
+  await expect(vault.sync()).rejects.toThrow('其他设备正在同步，请稍后重试');
   expect(vault.view().pending).toBe(1);
   bridge.__test.lockToken = null;
   await vault.sync();
@@ -295,4 +303,39 @@ test('protocol upgrade and shared recovery survive native persistence and a seco
   await vault.unlock(fixture.password);
   expect((await vault.manage({action: 'status'})).protocol).toBe(2);
   expect(vault.view().docs.some(row => row._id === doc._id)).toBe(true);
+});
+
+test('Android protocol 3 stores journal files through native encryption and preserves pull-only edits', async () => {
+  await setup();
+  let info = await vault.manage({action: 'status'});
+  await vault.manage({action: 'upgrade', protocol: 3, revision: info.revision, confirmed: true});
+  await vault.sync();
+  expect(bridge.__test.remote.protocol).toBe(3);
+  expect(bridge.__test.objects.size).toBe(1);
+
+  let account = vault.view().docs.find(row => row._id.startsWith('account/'))!;
+  await vault.saveAccount({...await vault.decrypt(account), username: 'fixture-journal-edit', _base: core.stable(account)});
+  await vault.sync();
+  expect(bridge.__test.objects.size).toBe(2);
+
+  await vault.setSyncMode('pull-only');
+  account = vault.view().docs.find(row => row._id.startsWith('account/'))!;
+  await vault.saveAccount({...await vault.decrypt(account), remark: 'fictional-pull-only-note', _base: core.stable(account)});
+  const remoteBefore = JSON.stringify(bridge.__test.remote);
+  const objectsBefore = bridge.__test.objects.size;
+  await vault.sync();
+  expect(JSON.stringify(bridge.__test.remote)).toBe(remoteBefore);
+  expect(bridge.__test.objects.size).toBe(objectsBefore);
+  expect(vault.view().pending).toBeGreaterThan(0);
+
+  await vault.setSyncMode('bidirectional');
+  await vault.sync();
+  expect(bridge.__test.objects.size).toBe(objectsBefore + 1);
+  expect(vault.view().pending).toBe(0);
+
+  await vault.lock();
+  await vault.connect({url: 'https://nas.example.invalid/dav/', username: 'test', password: 'fixture-dav-password', allowHttp: false});
+  await vault.unlock(fixture.password);
+  expect(vault.view().protocol).toBe(3);
+  expect(vault.view().docs.some(row => row._id.startsWith('account/'))).toBe(true);
 });

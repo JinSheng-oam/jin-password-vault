@@ -10,15 +10,45 @@ function stats (state) {
   const entries = Object.values(state.records).flat()
   return { protocol: state.protocol, minWriter: state.minWriter || 1, records: Object.keys(state.records).length, accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, tombstones: entries.filter(entry => entry.doc === null).length, devices: rows(state, 'device/'), recovery: rows(state, 'recovery/').length, bytes: core.byteLength(JSON.stringify(state)), conflicts: core.conflicts(state).length }
 }
-function upgrade (state) {
-  return core.validateState({ ...core.clone(state), protocol: 2, minWriter: core.WRITER })
+function upgrade (state, protocol = 2) {
+  if (protocol !== 2 && protocol !== core.JOURNAL_PROTOCOL) throw new Error('不支持的同步协议升级')
+  return core.validateState({ ...core.clone(state), protocol, minWriter: protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER })
 }
-function heartbeat (state, deviceId, name, now = Date.now()) {
-  if (state.protocol !== 2) return state
+function contentClock (state) {
+  const clock = {}
+  Object.entries(state.records || {}).filter(([id]) => !id.startsWith('device/')).forEach(([, entries]) => {
+    entries.forEach(entry => Object.entries(entry.clock || {}).forEach(([device, counter]) => { clock[device] = Math.max(clock[device] || 0, counter) }))
+  })
+  return clock
+}
+function heartbeat (state, deviceId, name, now = Date.now(), options = {}) {
+  if (state.protocol < 2) return state
   const id = 'device/' + deviceId
   const old = state.records[id]?.find(entry => entry.doc)?.doc
-  if (old && !old.retired && now - old.lastSeen < 15 * 60000) return state
-  return core.write(state, deviceId, id, { _id: id, name: String(old?.name || name).slice(0, 80), writer: core.WRITER, lastSeen: now, retired: false })
+  const cursor = options.cursor ? core.clone(options.cursor) : old?.cursor
+  const cursorChanged = Boolean(options.cursor && core.stable(options.cursor) !== core.stable(old?.cursor || null))
+  const heartbeatDue = !old || old.retired || now - old.lastSeen >= 15 * 60000
+  const syncDue = Boolean(options.cursor && (!old?.lastSyncedAt || now - old.lastSyncedAt >= 15 * 60000))
+  if (old && !cursorChanged && !heartbeatDue && !syncDue) return state
+  return core.write(state, deviceId, id, {
+    _id: id,
+    name: String(old?.name || name).slice(0, 80),
+    writer: state.protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER,
+    lastSeen: heartbeatDue || cursorChanged ? now : old.lastSeen,
+    retired: false,
+    ...(cursor ? {cursor} : {}),
+    ...(cursorChanged || syncDue ? {lastSyncedAt: now} : old?.lastSyncedAt ? {lastSyncedAt: old.lastSyncedAt} : {})
+  })
+}
+function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.now()) {
+  if (state.protocol < 2 || remoteState.protocol < 2) return state
+  const id = 'device/' + deviceId
+  const old = state.records[id]?.find(entry => entry.doc)?.doc
+  const cursor = {
+    uploaded: mode === 'bidirectional' ? contentClock(state) : core.clone(old?.cursor?.uploaded || {}),
+    pulled: core.joinClocks([old?.cursor?.pulled || {}, contentClock(remoteState)])
+  }
+  return heartbeat(state, deviceId, name, now, {cursor})
 }
 function snapshot (history, state, reason, id, now = Date.now(), options = {}) {
   if (!state || !Object.keys(state.records).length) return history || []
@@ -88,8 +118,8 @@ function checkpoint (state, deviceId, epoch) {
   if (core.conflicts(state).length) throw new Error('请先处理全部冲突')
   const next = core.createState(state.vaultId, epoch, deviceId, core.materialize(state))
   next.protocol = state.protocol
-  if (state.protocol === 2) {
-    next.minWriter = core.WRITER
+  if (state.protocol >= 2) {
+    next.minWriter = state.protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER
     for (const doc of rows(state, 'recovery/')) next.records[doc._id] = [{ clock: { [deviceId]: 1 }, doc }]
   }
   return core.validateState(next)
@@ -124,7 +154,7 @@ function apply (local, deviceId, params) {
   if (params.confirmed !== true) throw new Error('请先预览并明确确认此操作')
   if (params.revision !== (local.managementRevision || 0)) throw new Error('密码库已变化，请刷新后重新确认')
   let state = local.state
-  if (params.action === 'upgrade') state = heartbeat(upgrade(state), deviceId, params.name || '当前设备')
+  if (params.action === 'upgrade') state = heartbeat(upgrade(state, params.protocol || 2), deviceId, params.name || '当前设备')
   else if (params.action === 'restore') {
     const item = (local.snapshots || []).find(row => row.id === params.snapshotId)
     if (!item) throw new Error('快照已变化，请刷新')
@@ -142,4 +172,4 @@ function apply (local, deviceId, params) {
   } else throw new Error('不支持的同步维护操作')
   return { ...local, state, pending: (local.pending || 0) + 1, ...(params.action === 'upgrade' ? { protocolUpgradePending: true } : {}) }
 }
-module.exports = { stats, upgrade, heartbeat, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, changed, inspect, apply, differences, selectable, preview }
+module.exports = { stats, upgrade, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, changed, inspect, apply, differences, selectable, preview }

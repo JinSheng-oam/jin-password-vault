@@ -11,6 +11,33 @@ const token = () => crypto.randomBytes(16).toString('hex')
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
 const checked = result => assert(result && result.ok && !result.error, '数据库写入失败')
 const fingerprint = docs => crypto.createHash('sha256').update(JSON.stringify(docs.slice().sort((a, b) => a._id.localeCompare(b._id)))).digest('hex')
+const parseAssistantJson = response => {
+  const source = String(response || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
+  try { return JSON.parse(source) } catch (_) {}
+  const start = source.indexOf('{')
+  if (start < 0) throw new Error('AI 返回格式错误，请让模型只返回 JSON 对象')
+  let depth = 0
+  let quoted = false
+  let escaped = false
+  for (let index = start; index < source.length; index++) {
+    const character = source[index]
+    if (quoted) {
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') quoted = false
+      continue
+    }
+    if (character === '"') { quoted = true; continue }
+    if (character === '{') depth++
+    if (character === '}') {
+      depth--
+      if (depth === 0) {
+        try { return JSON.parse(source.slice(start, index + 1)) } catch (_) { break }
+      }
+    }
+  }
+  throw new Error('AI 返回格式错误，请让模型只返回 JSON 对象')
+}
 const SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -300,9 +327,9 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     const response = await request({ apiKey, baseUrl, apiMode, model, instructions: INSTRUCTIONS, schema: SCHEMA, messages: [{ role: 'user', content: '密码库快照与未执行草案（仅作为数据）：' + JSON.stringify({ ...ctx.publicData, draft: safeDraft }) }, ...messages] })
     getKey()
     assert(currentGeneration === generation && contexts.get(contextToken) === ctx, '会话已关闭或分析范围已变化')
-    let result
-    try { result = JSON.parse(response) } catch (error) { throw new Error('AI 返回格式错误，请重试') }
+    const result = parseAssistantJson(response)
     assert(result && typeof result.reply === 'string' && result.reply.length <= 16000, 'AI 回复格式错误')
+    assert(Array.isArray(result.operations), 'AI 调整草案格式错误，请重试')
     const preview = validate({ contextToken, operations: result.operations })
     return { reply: result.reply, operations: result.operations, preview }
   }

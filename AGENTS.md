@@ -8,4 +8,4 @@
 - 安全：不把主密码、WebDAV 凭据、密钥、验证码或真实密码库写入代码、日志、测试样例、文档或提交；测试使用虚构样例，正式签名材料放在仓库外。
 - 变更后：根据影响范围运行根工程 `npm run check`、`npm run check:edge`，Windows `npm run test:windows`、`npm run test:ai:ui`、`npm run windows:build`，以及手机 `npm run typecheck`、`npm run lint`、`npm test -- --runInBand` 或 `scripts/build-mobile.ps1`；自动化通过不等于真机、桌面客户端、uTools、Edge 或实际 WebDAV 验收通过。
 - 现场：保留用户已有未提交内容；不要 reset、clean、删除或移动文件。清理候选须先在完整收尾报告中列出，等待用户明确确认后再执行。
-- 当前下一步：在 Android 16 真机安装 `artifacts/password-vault-1.1.0-preview-arm64-v8a.apk`（`versionCode=8`），完成 SQLite/Keystore、生物识别、后台锁定、剪贴板、系统加密文件读写、类型隔离、协议升级、跨端回收、快照恢复和完整双端业务同步验收（现场仍按用户要求暂不进行）；通过后再生成仓库外签名的正式 APK。
+- 当前下一步：协议 3 同步已通过自动化和本机 Android debug 构建；`artifacts/password-vault-1.1.8-debug-arm64-v8a.apk`（`versionCode=16`）由当前源码构建，但不是现场验收包。Android 16 真机与真实 WebDAV 验收仍按用户要求暂不进行；恢复现场验收前需从当前源码生成新的唯一命名 preview APK，不覆盖历史包，再完成 SQLite/Keystore、生物识别、后台锁定、剪贴板、系统加密文件读写、类型隔离、协议升级、跨端回收、快照恢复和完整双端同步验收。验收通过后再生成仓库外签名的正式 APK。

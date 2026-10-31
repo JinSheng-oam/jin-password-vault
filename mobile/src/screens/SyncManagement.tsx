@@ -4,6 +4,17 @@ import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
 import {s} from '../ui/appStyles';
 import {colors as C} from '../ui/theme';
+import type {Connection, VaultView} from '../vault';
+
+type Props = {
+  status: VaultView;
+  connection: Connection;
+  onOpen: () => void;
+  onSync: () => void;
+  onReconnect: () => void;
+  onConflicts: () => void;
+  onInteract: () => void;
+};
 
 type Management = {
   protocol: number;
@@ -24,7 +35,15 @@ type Preview = {
   items: {id: string; title: string; type: string}[];
 };
 
-export function SyncManagement() {
+export function SyncManagement({
+  status,
+  connection,
+  onOpen,
+  onSync,
+  onReconnect,
+  onConflicts,
+  onInteract,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Management | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -97,25 +116,145 @@ export function SyncManagement() {
 
   return (
     <>
-      <Button secondary title="同步与恢复管理" onPress={() => {setOpen(true); run(refresh);}} />
+      <Button
+        secondary
+        title="打开多端同步中心"
+        onPress={() => {
+          onOpen();
+          setOpen(true);
+          run(refresh);
+        }}
+      />
 
       <Modal visible={open} onRequestClose={close} animationType="slide">
-        <ScrollView contentContainerStyle={[s.content, styles.container]}>
+        <ScrollView
+          contentContainerStyle={[s.content, styles.container]}
+          onTouchStart={onInteract}
+        >
           {/* 顶部操作条 */}
           <View style={styles.headerRow}>
             <View style={styles.headerTitleWrap}>
-              <SectionHeading title="同步与恢复管理" icon="cloud" />
+              <SectionHeading title="多端同步中心" icon="cloud" />
             </View>
             <Button secondary title="关闭" disabled={busy} onPress={close} />
           </View>
 
-          {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+          <View style={[s.card, styles.centerCard]}>
+            <SectionHeading title="当前同步状态" icon="cloud" />
+            <Text style={styles.statusTitle}>
+              {status.syncing
+                ? '正在同步…'
+                : status.error
+                ? '同步失败'
+                : status.reconnectRequired
+                ? '需要重新连接'
+                : status.conflicts.length
+                ? `${status.conflicts.length} 条冲突待处理`
+                : status.pending
+                ? `${status.pending} 次修改待上传`
+                : status.lastSuccess
+                ? '所有修改已同步'
+                : '尚未同步'}
+            </Text>
+            <Text style={s.body}>
+              待上传 {status.pending} · 冲突 {status.conflicts.length}
+            </Text>
+            <Text style={s.muted}>
+              {status.lastSuccess
+                ? '最近成功：' + new Date(status.lastSuccess).toLocaleString()
+                : '尚无成功同步记录'}
+            </Text>
+            <Text style={s.muted}>
+              同步协议 {status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
+            </Text>
+            {status.lastRemoteDevice ? (
+              <Text style={s.muted}>
+                最近其他设备：{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
+              </Text>
+            ) : null}
+            {status.action ? (
+              <Text style={s.muted}>
+                {status.action}
+                {status.retryAt
+                  ? ' · ' + new Date(status.retryAt).toLocaleTimeString()
+                  : ''}
+              </Text>
+            ) : null}
+            {status.error ? <Text style={s.error}>{status.error}</Text> : null}
+            {status.reconnectRequired ? (
+              <View style={styles.warningBox}>
+                <Text style={styles.warningText}>
+                  电脑端同步代次已变化。重新连接后本地库会切换到新代次，请先处理待上传修改。
+                </Text>
+              </View>
+            ) : null}
+            {status.warning ? (
+              <View style={styles.warningBox}>
+                <Text style={styles.warningText}>{status.warning}</Text>
+              </View>
+            ) : null}
+            <Button
+              disabled={status.syncing}
+              title={status.syncing ? '正在同步…' : '立即同步 / 重试'}
+              onPress={onSync}
+            />
+            <Text style={s.muted}>本机模式：{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</Text>
+            <Button secondary={status.syncMode !== 'bidirectional'} disabled={status.syncing || busy} title="双向同步" onPress={() => run(async () => { await vault.setSyncMode('bidirectional'); })} />
+            <Button secondary={status.syncMode !== 'pull-only'} disabled={status.syncing || busy} title="只拉取" onPress={() => run(async () => { await vault.setSyncMode('pull-only'); })} />
+            <Button secondary={status.syncMode !== 'paused'} disabled={status.syncing || busy} title={status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'} onPress={() => run(async () => { await vault.setSyncMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'); })} />
+            {status.conflicts.length > 0 ? (
+              <Button
+                secondary
+                danger
+                title={`处理冲突 (${status.conflicts.length})`}
+                disabled={busy}
+                onPress={() => {
+                  close();
+                  onConflicts();
+                }}
+              />
+            ) : null}
+          </View>
 
-          <Button title="刷新维护状态" disabled={busy} onPress={() => run(refresh)} />
+          <View style={[s.card, styles.centerCard]}>
+            <SectionHeading title="远端连接" icon="server" />
+            <View style={styles.connectionRow}>
+              <Text style={styles.connectionLabel}>服务器地址</Text>
+              <Text numberOfLines={2} style={styles.connectionValue}>
+                {connection.url || '尚未绑定远端地址'}
+              </Text>
+            </View>
+            <View style={styles.connectionRow}>
+              <Text style={styles.connectionLabel}>账户用户名</Text>
+              <Text numberOfLines={1} style={styles.connectionValue}>
+                {connection.username || '未配置'}
+              </Text>
+            </View>
+            <Button
+              secondary
+              title={
+                status.reconnectRequired
+                  ? '连接电脑端的新同步代次'
+                  : '重新连接 WebDAV'
+              }
+              onPress={onReconnect}
+            />
+          </View>
+
+          <View style={styles.sectionWrap}>
+            <SectionHeading title="协议与数据维护" icon="cloud" />
+            {error ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+            <Button
+              secondary
+              title="刷新维护状态"
+              disabled={busy}
+              onPress={() => run(refresh)}
+            />
+          </View>
 
           {data ? (
             <>
@@ -149,11 +288,11 @@ export function SyncManagement() {
                 </View>
               ) : null}
 
-              {data.protocol === 1 ? (
+              {data.protocol < 3 ? (
                 <View style={styles.upgradeCard}>
-                  <Text style={styles.upgradeTitle}>可升级到协议 2</Text>
+                  <Text style={styles.upgradeTitle}>可升级到协议 3</Text>
                   <Text style={styles.upgradeDesc}>
-                    跨端回收、设备记录及安全字段合并需要协议 2。升级前请备份并更新所有设备。
+                    加密清单、增量日志和周期快照可减少大密码库的同步流量。升级前请备份并更新所有设备。
                   </Text>
                   <Button
                     secondary
@@ -161,9 +300,9 @@ export function SyncManagement() {
                     disabled={busy}
                     onPress={() =>
                       change(
-                        {action: 'upgrade'},
-                        '升级到协议 2？',
-                        '请先导出加密备份并更新所有设备。旧客户端将不能读写此库；跨端回收仅覆盖升级后的删除。待上传和冲突须先处理。'
+                        {action: 'upgrade', protocol: 3},
+                        '升级到协议 3？',
+                        '请先导出加密备份并更新所有设备。旧客户端将不能读写此库；待上传和冲突须先处理。'
                       )
                     }
                   />
@@ -385,6 +524,26 @@ const styles = StyleSheet.create({
     paddingTop: 40,
     paddingBottom: 48,
     gap: 16,
+  },
+  centerCard: {
+    gap: 10,
+  },
+  statusTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  connectionRow: {
+    gap: 4,
+  },
+  connectionLabel: {
+    fontSize: 12,
+    color: C.muted,
+  },
+  connectionValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.ink,
   },
   headerRow: {
     flexDirection: 'row',

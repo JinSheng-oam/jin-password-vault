@@ -65,30 +65,47 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
     Object.assign(cache, { file, envelope, etag: response.headers.etag, bytes: response.body.length })
     return { envelope, etag: response.headers.etag }
   }
-  const put = async (envelope, etag) => {
+  const objectUrl = name => {
+    if (!/^(snapshot|segment)-[a-f0-9-]{8,100}\.json$/i.test(String(name || ''))) throw new Error('同步对象名称无效')
+    return directory + name
+  }
+  const readObject = async name => {
+    const url = objectUrl(name)
+    const response = await send('GET', url, {}, '')
+    if (response.status === 404) return null
+    if (response.status !== 200) throw new Error('读取同步对象失败（HTTP ' + response.status + '）')
+    if (!response.body) throw new Error('同步对象内容为空')
+    const etag = requireETag(response)
+    let envelope
+    try { envelope = JSON.parse(response.body) } catch (_) { throw new Error('同步对象格式异常') }
+    return {envelope, etag, bytes: byteLength(response.body)}
+  }
+  const writeAt = async (url, envelope, etag) => {
     const body = JSON.stringify(envelope)
     // Authenticated envelope headers and hex ciphertext use ASCII on every host.
     if (byteLength(body) > 32 * 1024 * 1024) throw syncError('SYNC_SIZE', '同步文件超过 32 MiB，请先备份并维护同步代次')
-    delete cache.etag; delete cache.envelope
+    if (url === file) { delete cache.etag; delete cache.envelope }
     if (writeMode === 'lock') {
-      const token = await acquire(file)
+      const token = await acquire(url)
       if (!token) return false
       try {
-        const current = await send('GET', file, {}, '')
-        if (current.status !== 200) throw new Error('读取锁定的同步文件失败（HTTP ' + current.status + '）')
-        if (etag ? requireETag(current) !== etag : current.body !== '') return false
-        await refreshLease(file, token)
-        const response = await send('PUT', file, { 'Content-Type': 'application/json', If: '(' + token + ')' }, body)
+        const current = await send('GET', url, {}, '')
+        if (![200, 404].includes(current.status)) throw new Error('读取锁定的同步文件失败（HTTP ' + current.status + '）')
+        if (etag ? current.status !== 200 || requireETag(current) !== etag : current.status === 200 && current.body !== '') return false
+        await refreshLease(url, token)
+        const response = await send('PUT', url, { 'Content-Type': 'application/json', If: '(' + token + ')' }, body)
         if ([412, 423].includes(response.status)) return false
         if (![200, 201, 204].includes(response.status)) throw new Error('上传同步文件失败（HTTP ' + response.status + '）')
         return true
-      } finally { await release(file, token) }
+      } finally { await release(url, token) }
     }
-    const response = await send('PUT', file, { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) }, body)
+    const response = await send('PUT', url, { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) }, body)
     if (response.status === 412) return false
     if (![200, 201, 204].includes(response.status)) throw new Error('上传同步文件失败（HTTP ' + response.status + '）')
     return true
   }
+  const put = (envelope, etag) => writeAt(file, envelope, etag)
+  const putObject = (name, envelope) => writeAt(objectUrl(name), envelope, null)
   const probe = async () => {
     const collection = await request('MKCOL', directory, {}, '')
     if (![200, 201, 204, 405].includes(collection.status)) throw new Error('创建同步目录失败（HTTP ' + collection.status + '）')
@@ -143,6 +160,6 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
       if (etag) await request('DELETE', url, { 'If-Match': etag }, '').catch(() => {})
     }
   }
-  return { read, put, probe, invalidateCache: () => { delete cache.etag; delete cache.envelope }, getCapabilities: () => ({ writeMode, warning: warning() }) }
+  return { read, put, readObject, putObject, probe, invalidateCache: () => { delete cache.etag; delete cache.envelope }, getCapabilities: () => ({ writeMode, warning: warning() }) }
 }
 module.exports = { createTransport }

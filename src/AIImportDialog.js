@@ -4,7 +4,20 @@ import { isCliMode, readModelCache } from './aiModelCache'
 import React from 'react'
 import AIVaultDialog from './AIVaultDialog'
 import { Alert, AutoComplete, Button, Checkbox, Divider, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd'
-import { CopyOutlined, DeleteOutlined, DownloadOutlined, FileSearchOutlined, ReloadOutlined, RobotOutlined, UploadOutlined } from '@ant-design/icons'
+import {
+  CheckCircleOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  FileSearchOutlined,
+  FileTextOutlined,
+  GlobalOutlined,
+  ReloadOutlined,
+  RobotOutlined,
+  SafetyCertificateOutlined,
+  ThunderboltOutlined,
+  UploadOutlined
+} from '@ant-design/icons'
 
 const normalizeMatchText = (value) => String(value || '').trim().toLocaleLowerCase()
 
@@ -47,6 +60,7 @@ export default class AIImportDialog extends React.Component {
     autoLoadedModels: false,
     analyzeMode: 'builtin',
     sourceType: 'text',
+    browserStrategy: 'local',
     sourceText: '',
     fileName: '',
     fileContent: '',
@@ -311,16 +325,33 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleAnalyze = async () => {
-    const { apiKey, baseUrl, apiMode, model, sourceType, sourceText, fileName, fileContent, privacyAccepted } = this.state
-    const isCli = apiMode?.startsWith('cli_')
-    if (!apiKey && !isCli && !this.props.desktopAi) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
-    if (isCli && !model.trim()) return this.setState({ errorMessage: '请先选择或填写 CLI 模型名称' })
-    if (!privacyAccepted) return this.setState({ errorMessage: '请先确认数据发送范围' })
+    const { apiKey, baseUrl, apiMode, model, sourceType, browserStrategy, sourceText, fileName, fileContent, privacyAccepted } = this.state
     const isFileSource = sourceType === 'file' || sourceType === 'browser_password'
     const content = isFileSource ? fileContent : sourceText
     if (!content.trim()) {
       return this.setState({ errorMessage: isFileSource ? '请先选择要分析的文件' : '请先输入要分析的文字' })
     }
+
+    // 针对浏览器密码 CSV：若选择本地极速规则解析，直接秒级完成，零网络消耗零超时
+    if (sourceType === 'browser_password' && browserStrategy === 'local') {
+      this.setState({ doing: true, errorMessage: '' })
+      try {
+        const result = this.services.parseBrowserCsvHeuristically
+          ? this.services.parseBrowserCsvHeuristically({ fileName, content })
+          : await this.services.analyzeImportWithAI({ apiKey, baseUrl, apiMode, model, sourceType, fileName, content })
+        this.setState({ doing: false })
+        this.applyResult(this.mergeBrowserCredentials(result))
+      } catch (err) {
+        this.setState({ doing: false, errorMessage: err.message || '本地规则解析失败' })
+      }
+      return
+    }
+
+    const isCli = apiMode?.startsWith('cli_')
+    if (!apiKey && !isCli && !this.props.desktopAi) return this.setState({ errorMessage: '请先输入 OpenAI API Key' })
+    if (isCli && !model.trim()) return this.setState({ errorMessage: '请先选择或填写 CLI 模型名称' })
+    if (!privacyAccepted) return this.setState({ errorMessage: '请先确认数据发送范围' })
+
     this.setState({ doing: true, errorMessage: '' })
     try {
       const result = await this.services.analyzeImportWithAI({
@@ -335,6 +366,19 @@ export default class AIImportDialog extends React.Component {
       this.setState({ doing: false })
       this.applyResult(this.mergeBrowserCredentials(result))
     } catch (error) {
+      // 容错降级：若大 CSV 导致 CLI/API 超时或报错，自动使用本地智能规则恢复全部数据，防止流程阻塞
+      if (sourceType === 'browser_password' && this.services.parseBrowserCsvHeuristically) {
+        try {
+          const fallback = this.services.parseBrowserCsvHeuristically({ fileName, content })
+          fallback.warnings = [
+            `AI 执行未完成（${error.message || '执行超时'}），已自动启用本地智能规则解析全部 ${fallback.accounts.length} 条账号`
+          ]
+          fallback.summary = `已使用本地智能规则成功解析 ${fallback.accounts.length} 条账号（AI 异常或超时已自动降级）`
+          this.setState({ doing: false })
+          this.applyResult(this.mergeBrowserCredentials(fallback))
+          return
+        } catch (_) {}
+      }
       this.setState({ doing: false, errorMessage: error.message || 'AI 分析失败' })
     }
   }
@@ -617,174 +661,372 @@ export default class AIImportDialog extends React.Component {
 
   render () {
     const { open, onClose } = this.props
-    const { apiKey, baseUrl, apiMode, model, modelOptions, modelListLoading, analyzeMode, sourceType, sourceText, fileName, browserPasswordCount, doing, errorMessage, result, accountDecisions, externalPromptOpen, externalPromptText, externalResultText, privacyAccepted } = this.state
+    const { apiKey, baseUrl, apiMode, model, modelOptions, modelListLoading, analyzeMode, sourceType, browserStrategy, sourceText, fileName, browserPasswordCount, doing, errorMessage, result, accountDecisions, externalPromptOpen, externalPromptText, externalResultText, privacyAccepted } = this.state
     const pendingImportCount = result ? accountDecisions.filter(item => item.selected).length : 0
     const managing = this.state.workspaceMode === 'manage'
+    const isBrowser = sourceType === 'browser_password'
+    const isLocalBrowser = isBrowser && browserStrategy === 'local'
+    const isCli = apiMode?.startsWith('cli_')
+
     return (
       <Modal
         open={open}
         onCancel={doing ? undefined : onClose}
-        title={<div className='ai-workspace-title'>
-          <span><RobotOutlined /> AI 智能导入</span>
-          <Segmented size='small' aria-label='AI 功能' value={this.state.workspaceMode} disabled={doing || this.state.managerBusy} onChange={this.handleWorkspaceModeChange} options={[
-            { label: '导入账号', value: 'import' }, { label: '管理密码库', value: 'manage' }
-          ]} />
-        </div>}
+        title={
+          <div className='ai-workspace-title'>
+            <span><RobotOutlined /> AI 智能导入</span>
+            <Segmented
+              size='small'
+              aria-label='AI 功能'
+              value={this.state.workspaceMode}
+              disabled={doing || this.state.managerBusy}
+              onChange={this.handleWorkspaceModeChange}
+              options={[
+                { label: '导入账号', value: 'import' },
+                { label: '管理密码库', value: 'manage' }
+              ]}
+            />
+          </div>
+        }
         width='calc(100vw - 24px)'
         centered
         className='ai-import-modal ai-vault-modal ai-workspace-modal'
         footer={managing ? null : [
           <Button key='close' onClick={onClose} disabled={doing}>关闭</Button>,
-          analyzeMode === 'builtin' && <Button key='analyze' type='primary' icon={doing ? <Spin size='small' /> : <RobotOutlined />} onClick={this.handleAnalyze} disabled={doing}>
-            {doing ? '分析中' : '开始分析'}
-          </Button>,
-          <Button key='import' type='primary' icon={<DownloadOutlined />} onClick={this.handleImport} disabled={doing || !result}>
+          result && (
+            <Button
+              key='reset'
+              onClick={() => this.setState(this.getResultResetState())}
+              disabled={doing}
+            >
+              重新配置
+            </Button>
+          ),
+          !result && analyzeMode === 'builtin' && (
+            <Button
+              key='analyze'
+              type='primary'
+              icon={doing ? <Spin size='small' /> : (isLocalBrowser ? <ThunderboltOutlined /> : <RobotOutlined />)}
+              onClick={this.handleAnalyze}
+              disabled={doing}
+            >
+              {doing ? '解析中…' : (isLocalBrowser ? '极速智能解析 (推荐)' : '开始分析')}
+            </Button>
+          ),
+          <Button
+            key='import'
+            type='primary'
+            icon={<DownloadOutlined />}
+            onClick={this.handleImport}
+            disabled={doing || !result}
+          >
             {pendingImportCount > 0 ? ('导入 ' + pendingImportCount + ' 条到密码库') : '导入到密码库'}
           </Button>
         ]}
       >
         <div className='ai-workspace-pane ai-workspace-import' hidden={managing}>
-        <div className='ai-import-dialog'>
-          <Alert message='先预览草案，确认后导入。' type='info' showIcon className='ai-import-alert' />
-          <div className='ai-import-section ai-import-source-section'>
-            <div className='ai-import-section-head'>
-              <div className='ai-import-section-title'>输入内容</div>
-              <Select
-                value={sourceType}
-                onChange={this.handleSourceTypeChange}
-                options={[
-                  { value: 'text', label: '文字' },
-                  { value: 'file', label: '文件' },
-                  { value: 'browser_password', label: '浏览器' }
-                ]}
-              />
-            </div>
-            {sourceType === 'text' ? (
-              <Input.TextArea
-                rows={7}
-                value={sourceText}
-                onChange={this.handleSourceTextChange}
-                placeholder='粘贴登录信息、服务器配置、账号资料、邮件内容、备忘等文本'
-                className='ai-import-source'
-              />
-            ) : (
-              <div className='ai-import-file-box'>
-                <input
-                  ref={c => { this.fileInputRef = c }}
-                  type='file'
-                  accept={sourceType === 'browser_password' ? '.csv' : '.txt,.md,.csv,.json,.log,.ini,.conf,.yaml,.yml,.env'}
-                  hidden
-                  onChange={this.handleFileChange}
-                />
-                <Button icon={<UploadOutlined />} onClick={this.handleSelectFile}>
-                  {sourceType === 'browser_password' ? '选择浏览器密码 CSV' : '选择文本文件'}
-                </Button>
-                <div className='ai-import-file-name'>
-                  {fileName || '尚未选择文件'}
-                  {sourceType === 'browser_password' && browserPasswordCount > 0 ? ('，已识别 ' + browserPasswordCount + ' 条密码记录') : ''}
-                </div>
-                {sourceType === 'browser_password' && <div className='ai-import-file-tip'>支持 Microsoft Edge / Google Chrome 导出的密码 CSV，AI 会按域名和用途建议分组。</div>}
-              </div>
-            )}
-          </div>
-          <div className='ai-import-section'>
-            <div className='ai-import-section-head'>
-              <div className='ai-import-section-title'>分析方式</div>
-              <Segmented
-                value={analyzeMode}
-                onChange={this.handleAnalyzeModeChange}
-                options={[
-                  { label: '内置 API', value: 'builtin' },
-                  { label: '外部 AI', value: 'external' }
-                ]}
-              />
-            </div>
-            {analyzeMode === 'builtin' ? (
-              <div className='ai-import-card'>
-                {this.props.desktopAi ? <Alert type='info' message={`使用设置中的 ${apiMode} / ${model}`} /> : <div className='ai-import-connection-grid'>
-                  <Input.Password
-                    value={apiMode?.startsWith('cli_') ? '' : apiKey}
-                    disabled={apiMode?.startsWith('cli_')}
-                    onChange={this.handleApiKeyChange}
-                    placeholder={apiMode?.startsWith('cli_') ? 'CLI 模式免 API Key' : 'OpenAI API Key'}
-                  />
-                  <Input
-                    value={apiMode?.startsWith('cli_') ? '本地 CLI 执行通道' : baseUrl}
-                    disabled={apiMode?.startsWith('cli_')}
-                    onChange={this.handleBaseUrlChange}
-                    placeholder={apiMode?.startsWith('cli_') ? '本地命令行执行通道' : '接口地址，例如 https://api.openai.com/v1'}
-                  />
-                  <Select
-                    value={apiMode}
-                    onChange={this.handleApiModeChange}
-                    options={[
-                      { value: 'responses', label: 'Responses' },
-                      { value: 'chat_completions', label: 'Chat Completions' },
-                      { value: 'cli_agy', label: 'Antigravity CLI (本地 agy)' },
-                      { value: 'cli_codex', label: 'Codex CLI (本地 codex)' }
-                    ]}
-                  />
-                  <div className='ai-import-model-box'>
-                    <AutoComplete
-                      aria-label='AI 模型'
-                      value={model}
-                      onChange={this.handleModelChange}
-                      options={modelOptions.map(item => ({ value: item }))}
-                      placeholder='模型，例如 gpt-5'
-                      style={{ width: '100%' }}
-                      filterOption={(inputValue, option) => option.value.toLowerCase().includes(inputValue.toLowerCase())}
-                    />
-                    <Button icon={modelListLoading ? <Spin size='small' /> : <ReloadOutlined />} onClick={() => this.handleFetchModels(false)} disabled={modelListLoading}>
-                      {modelListLoading ? '刷新中' : '刷新模型'}
-                    </Button>
+          <div className='ai-import-dialog'>
+            {result ? (
+              // 结果预览阶段：上方折叠为轻量摘要 Banner，让出全部可视空间给列表
+              <div className='ai-import-banner'>
+                <div className='ai-import-banner-left'>
+                  <CheckCircleOutlined className='ai-import-banner-icon' />
+                  <div className='ai-import-banner-info'>
+                    <div className='ai-import-banner-title'>
+                      <span>{fileName || (sourceType === 'text' ? '粘贴文本' : '导入文件')}</span>
+                      <Tag color='cyan'>{this.state.draftAccounts.length} 条识别账号</Tag>
+                      {result.meta?.localRule && <Tag color='green'>本地智能规则</Tag>}
+                      {result.meta?.fallback && <Tag color='orange'>自动降级兜底</Tag>}
+                    </div>
+                    <div className='ai-import-banner-desc'>{result.summary}</div>
                   </div>
-                </div>}
-                {this.props.onOpenSettings && (
-                  <div style={{ textAlign: 'right', marginTop: 4, marginBottom: 8 }}>
-                    <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
-                      前往系统 AI 设置（可管理服务商预设）
-                    </Button>
+                </div>
+                <Button size='small' onClick={() => this.setState(this.getResultResetState())}>
+                  更换文件 / 重新配置
+                </Button>
+              </div>
+            ) : (
+              // 输入与分析配置阶段：紧凑、清晰、一屏之内直接操作
+              <div className='ai-import-config-container'>
+                {/* 1. 输入内容区域 */}
+                <div className='ai-import-section ai-import-source-section'>
+                  <div className='ai-import-section-head'>
+                    <div className='ai-import-section-title'>数据来源</div>
+                    <Segmented
+                      size='small'
+                      value={sourceType}
+                      onChange={this.handleSourceTypeChange}
+                      options={[
+                        { value: 'browser_password', label: '浏览器密码 CSV' },
+                        { value: 'file', label: '文本文件' },
+                        { value: 'text', label: '粘贴文本' }
+                      ]}
+                    />
+                  </div>
+
+                  {sourceType === 'text' ? (
+                    <Input.TextArea
+                      rows={5}
+                      value={sourceText}
+                      onChange={this.handleSourceTextChange}
+                      placeholder='粘贴登录信息、服务器配置、账号资料、邮件内容、备忘等文本'
+                      className='ai-import-source'
+                    />
+                  ) : (
+                    <div className='ai-import-file-box'>
+                      <input
+                        ref={c => { this.fileInputRef = c }}
+                        type='file'
+                        accept={sourceType === 'browser_password' ? '.csv' : '.txt,.md,.csv,.json,.log,.ini,.conf,.yaml,.yml,.env'}
+                        hidden
+                        onChange={this.handleFileChange}
+                      />
+                      {!fileName ? (
+                        <div className='ai-import-dropzone' onClick={this.handleSelectFile}>
+                          <UploadOutlined className='ai-import-dropzone-icon' />
+                          <div className='ai-import-dropzone-text'>
+                            {sourceType === 'browser_password' ? '点击选择 Edge / Google Chrome 导出的密码 CSV' : '点击选择文本文件'}
+                          </div>
+                          <div className='ai-import-dropzone-sub'>
+                            {sourceType === 'browser_password'
+                              ? '密码列仅在本机安全隔离，不会发送到任何云端或 AI'
+                              : '支持 txt, md, csv, json, log, yaml 等 UTF-8 文件'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className='ai-import-file-ready'>
+                          <div className='ai-import-file-info'>
+                            <FileTextOutlined className='ai-import-file-ready-icon' />
+                            <div className='ai-import-file-meta'>
+                              <div className='ai-import-file-name'>{fileName}</div>
+                              <div className='ai-import-file-tags'>
+                                {sourceType === 'browser_password' && browserPasswordCount > 0 && (
+                                  <Tag color='success'>已识别 {browserPasswordCount} 条密码</Tag>
+                                )}
+                                <Tag color='processing'>密码列仅在本机安全隔离</Tag>
+                              </div>
+                            </div>
+                          </div>
+                          <Button size='small' onClick={this.handleSelectFile}>更换文件</Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 浏览器专属策略切换 */}
+                  {isBrowser && (
+                    <div className='ai-import-browser-strategy'>
+                      <span className='ai-import-strategy-label'>解析方式：</span>
+                      <Segmented
+                        size='small'
+                        value={browserStrategy}
+                        onChange={value => this.setState({ browserStrategy: value, errorMessage: '' })}
+                        options={[
+                          { label: '⚡ 本地智能规则 (推荐 · 零超时 · 毫秒完成)', value: 'local' },
+                          { label: '🤖 AI 深度分析 (结合大模型细化)', value: 'ai' }
+                        ]}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. 分析方式卡片 */}
+                {(!isBrowser || browserStrategy === 'ai') && (
+                  <div className='ai-import-section'>
+                    <div className='ai-import-section-head'>
+                      <div className='ai-import-section-title'>分析通道</div>
+                      <Segmented
+                        size='small'
+                        value={analyzeMode}
+                        onChange={this.handleAnalyzeModeChange}
+                        options={[
+                          { label: '内置 API / CLI', value: 'builtin' },
+                          { label: '外部 AI 粘贴', value: 'external' }
+                        ]}
+                      />
+                    </div>
+
+                    {analyzeMode === 'builtin' ? (
+                      <div className='ai-import-card'>
+                        {this.props.desktopAi ? (
+                          <Alert type='info' message={`使用设置中的 ${apiMode} / ${model}`} />
+                        ) : (
+                          <>
+                            {isCli ? (
+                              // CLI 模式：优雅紧凑的一行，彻底去除无效的灰色 disabled 占位框！
+                              <div className='ai-import-cli-row'>
+                                <div className='ai-import-cli-tag-box'>
+                                  <span className='ai-import-cli-dot' />
+                                  <Select
+                                    size='small'
+                                    value={apiMode}
+                                    onChange={this.handleApiModeChange}
+                                    options={[
+                                      { value: 'cli_codex', label: 'Codex CLI (本地)' },
+                                      { value: 'cli_agy', label: 'Antigravity CLI (本地)' },
+                                      { value: 'responses', label: '切换到 API Key 模式' }
+                                    ]}
+                                    className='ai-import-cli-select'
+                                  />
+                                </div>
+                                <div className='ai-import-cli-model-box'>
+                                  <AutoComplete
+                                    size='small'
+                                    aria-label='AI 模型'
+                                    value={model}
+                                    onChange={this.handleModelChange}
+                                    options={modelOptions.map(item => ({ value: item }))}
+                                    placeholder='模型名称，如 default / gpt-5'
+                                    style={{ flex: 1 }}
+                                    filterOption={(inputValue, option) => option.value.toLowerCase().includes(inputValue.toLowerCase())}
+                                  />
+                                  <Button
+                                    size='small'
+                                    icon={modelListLoading ? <Spin size='small' /> : <ReloadOutlined />}
+                                    onClick={() => this.handleFetchModels(false)}
+                                    disabled={modelListLoading}
+                                  >
+                                    {modelListLoading ? '刷新中' : '刷新模型'}
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              // API Key 模式：2x2 网格整齐排列
+                              <div className='ai-import-connection-grid'>
+                                <Input.Password
+                                  value={apiKey}
+                                  onChange={this.handleApiKeyChange}
+                                  placeholder='OpenAI API Key'
+                                />
+                                <Input
+                                  value={baseUrl}
+                                  onChange={this.handleBaseUrlChange}
+                                  placeholder='接口地址，如 https://api.openai.com/v1'
+                                />
+                                <Select
+                                  value={apiMode}
+                                  onChange={this.handleApiModeChange}
+                                  options={[
+                                    { value: 'responses', label: 'Responses 接口' },
+                                    { value: 'chat_completions', label: 'Chat Completions 接口' },
+                                    { value: 'cli_agy', label: 'Antigravity CLI (本地免密)' },
+                                    { value: 'cli_codex', label: 'Codex CLI (本地免密)' }
+                                  ]}
+                                />
+                                <div className='ai-import-model-box'>
+                                  <AutoComplete
+                                    aria-label='AI 模型'
+                                    value={model}
+                                    onChange={this.handleModelChange}
+                                    options={modelOptions.map(item => ({ value: item }))}
+                                    placeholder='模型，例如 gpt-5'
+                                    style={{ width: '100%' }}
+                                    filterOption={(inputValue, option) => option.value.toLowerCase().includes(inputValue.toLowerCase())}
+                                  />
+                                  <Button icon={modelListLoading ? <Spin size='small' /> : <ReloadOutlined />} onClick={() => this.handleFetchModels(false)} disabled={modelListLoading}>
+                                    {modelListLoading ? '刷新中' : '刷新模型'}
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+
+                            {this.props.onOpenSettings && (
+                              <div className='ai-import-settings-link'>
+                                <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
+                                  前往系统 AI 设置（可管理服务商预设）
+                                </Button>
+                              </div>
+                            )}
+
+                            <Checkbox
+                              checked={privacyAccepted}
+                              onChange={this.handlePrivacyAcceptedChange}
+                              className='ai-import-privacy-confirm'
+                            >
+                              我确认当前脱敏内容将发送到所填 AI 接口；浏览器 CSV 的密码列只在本地合并，不会发送。
+                            </Checkbox>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <div className='ai-import-card ai-import-external-section'>
+                        <div className='ai-import-external-actions'>
+                          <Button icon={<FileSearchOutlined />} onClick={this.handleGenerateExternalPrompt}>
+                            生成提示词
+                          </Button>
+                          <Button type='primary' icon={<FileSearchOutlined />} onClick={this.handleParseExternalResult}>
+                            解析结果
+                          </Button>
+                        </div>
+                        <Input.TextArea
+                          rows={4}
+                          value={externalResultText}
+                          onChange={this.handleExternalResultChange}
+                          placeholder='把其他 AI 返回的 JSON 结果粘贴到这里'
+                          className='ai-import-external-result'
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
-                <Checkbox checked={privacyAccepted} onChange={this.handlePrivacyAcceptedChange} className='ai-import-privacy-confirm'>
-                  我确认当前内容将发送到所填 AI 接口；浏览器 CSV 的密码列只在本地合并，不会发送。
-                </Checkbox>
+
+                {/* 浏览器本地规则提示 */}
+                {isLocalBrowser && (
+                  <div className='ai-import-local-tip-card'>
+                    <ThunderboltOutlined className='ai-import-local-tip-icon' />
+                    <div className='ai-import-local-tip-body'>
+                      <div className='ai-import-local-tip-title'>本地智能规则解析（零延迟 · 免等待）</div>
+                      <div className='ai-import-local-tip-desc'>
+                        直接在本地完成全部记录解析与网址域名归纳，无需依赖网络或外部大模型，彻底避免大文件超时问题。
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className='ai-import-card ai-import-external-section'>
-                <div className='ai-import-external-actions'>
-                  <Button icon={<FileSearchOutlined />} onClick={this.handleGenerateExternalPrompt}>
-                    生成提示词
-                  </Button>
-                  <Button type='primary' icon={<FileSearchOutlined />} onClick={this.handleParseExternalResult}>
-                    解析结果
-                  </Button>
-                </div>
-                <Input.TextArea
-                  rows={5}
-                  value={externalResultText}
-                  onChange={this.handleExternalResultChange}
-                  placeholder='把其他 AI 返回的 JSON 结果粘贴到这里'
-                  className='ai-import-external-result'
+            )}
+
+            {/* 错误警告与一键修复 */}
+            {errorMessage && (
+              <div className='ai-import-error-wrap'>
+                <Alert
+                  message={errorMessage}
+                  type='error'
+                  showIcon
+                  className='ai-import-alert'
+                  action={
+                    isBrowser && this.services.parseBrowserCsvHeuristically ? (
+                      <Button
+                        size='small'
+                        type='primary'
+                        danger
+                        icon={<ThunderboltOutlined />}
+                        onClick={() => {
+                          this.setState({ browserStrategy: 'local', errorMessage: '' }, () => this.handleAnalyze())
+                        }}
+                      >
+                        改用本地规则立即解析
+                      </Button>
+                    ) : null
+                  }
                 />
               </div>
             )}
+
+            {result && this.renderResult()}
+
+            <Modal
+              open={externalPromptOpen}
+              title='外部分析提示词'
+              width={760}
+              onCancel={this.handleCloseExternalPrompt}
+              footer={[
+                <Button key='close' onClick={this.handleCloseExternalPrompt}>关闭</Button>,
+                <Button key='copy' type='primary' icon={<CopyOutlined />} onClick={this.handleCopyExternalPrompt}>复制提示词</Button>
+              ]}
+            >
+              <Input.TextArea rows={14} value={externalPromptText} readOnly />
+            </Modal>
           </div>
-          {errorMessage && <Alert message={errorMessage} type='error' showIcon className='ai-import-alert' />}
-          {this.renderResult()}
-          <Modal
-            open={externalPromptOpen}
-            title='外部分析提示词'
-            width={760}
-            onCancel={this.handleCloseExternalPrompt}
-            footer={[
-              <Button key='close' onClick={this.handleCloseExternalPrompt}>关闭</Button>,
-              <Button key='copy' type='primary' icon={<CopyOutlined />} onClick={this.handleCopyExternalPrompt}>复制提示词</Button>
-            ]}
-          >
-            <Input.TextArea rows={14} value={externalPromptText} readOnly />
-          </Modal>
-        </div>
         </div>
         {open && this.state.managerVisited && (
           <div className='ai-workspace-pane' hidden={!managing}>

@@ -18,10 +18,12 @@ export interface VaultDoc {
   [key: string]: unknown;
 }
 export interface Version {clock: Record<string, number>; doc: VaultDoc | null}
-export interface SyncState {protocol: 1 | 2; minWriter?: number; vaultId: string; epoch: string; records: Record<string, Version[]>}
-export interface Conflict {id: string; entries: Version[]}
+export interface SyncState {protocol: 1 | 2 | 3; minWriter?: number; vaultId: string; epoch: string; records: Record<string, Version[]>}
+export interface Conflict {id: string; entries: Version[]; fields?: string[]}
 export interface Envelope {app: string; protocol: number; vaultId: string; epoch: string; salt: string; passwordHash: string; iv: string; tag: string; ciphertext: string}
 export const FIELDS: string[];
+export const JOURNAL_PROTOCOL: 3;
+export const JOURNAL_WRITER: 3;
 export function stable(value: unknown): string;
 export function cleanDoc(doc: VaultDoc): VaultDoc;
 export function isBusinessRecord(id: string): boolean;
