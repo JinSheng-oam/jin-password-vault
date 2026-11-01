@@ -15,6 +15,7 @@ const isRecord = id => typeof id === 'string' && /^(account|group|device|recover
 const isBusinessRecord = id => typeof id === 'string' && /^(account|group)\//.test(id)
 const JOURNAL_PROTOCOL = 3
 const JOURNAL_WRITER = 3
+const DEVICE_DELETE_WRITER = 4
 const compatible = protocol => protocol === 1 || protocol === 2 || protocol === JOURNAL_PROTOCOL
 const cleanDoc = doc => {
   const result = clone(doc)
@@ -40,7 +41,7 @@ const variants = entries => {
 }
 function validateState (state) {
   if (!state || !compatible(state.protocol) || !/^[a-zA-Z0-9-]{8,100}$/.test(state.vaultId || '') || !/^[a-zA-Z0-9-]{8,100}$/.test(state.epoch || '')) throw new Error('不支持的同步协议或密码库标识')
-  if ((state.protocol === 2 && state.minWriter !== WRITER) || (state.protocol === JOURNAL_PROTOCOL && state.minWriter !== JOURNAL_WRITER)) throw new Error('同步格式需要更新客户端')
+  if ((state.protocol === 2 && state.minWriter !== WRITER) || (state.protocol === JOURNAL_PROTOCOL && ![JOURNAL_WRITER, DEVICE_DELETE_WRITER].includes(state.minWriter))) throw new Error('同步格式需要更新客户端')
   if (!state.records || Array.isArray(state.records) || typeof state.records !== 'object' || Object.keys(state.records).length > 100000) throw new Error('同步记录格式异常')
   Object.entries(state.records).forEach(([id, entries]) => {
     if (state.protocol === 1 && !isBusinessRecord(id)) throw new Error('设备及跨端回收需要升级同步协议')
@@ -48,7 +49,7 @@ function validateState (state) {
     entries.forEach(entry => {
       if (entry.parts) {
         if (!Array.isArray(entry.parts) || entry.parts.length < 2 || entry.parts.length > 64 || entry.parts.some(part => part.parts)) throw new Error('字段合并来源格式异常')
-        validateState({ protocol: state.protocol, ...(state.protocol === 2 ? { minWriter: WRITER } : state.protocol === JOURNAL_PROTOCOL ? {minWriter: JOURNAL_WRITER} : {}), vaultId: state.vaultId, epoch: state.epoch, records: { [id]: entry.parts } })
+        validateState({ protocol: state.protocol, ...(state.protocol === 2 ? { minWriter: WRITER } : state.protocol === JOURNAL_PROTOCOL ? {minWriter: state.minWriter || JOURNAL_WRITER} : {}), vaultId: state.vaultId, epoch: state.epoch, records: { [id]: entry.parts } })
         if (stable(entry.clock) !== stable(joinClocks(entry.parts.map(part => part.clock)))) throw new Error('字段合并来源版本异常')
       }
       if (!entry.clock || typeof entry.clock !== 'object' || Array.isArray(entry.clock) || !Object.keys(entry.clock).length || Object.keys(entry.clock).length > 100) throw new Error('同步版本格式异常')
@@ -67,8 +68,12 @@ function validateState (state) {
         if (entry.doc.passwordHistory && (!Array.isArray(entry.doc.passwordHistory) || entry.doc.passwordHistory.some(item => item.value && !/^v2:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]*$/i.test(item.value)))) throw new Error('密码历史密文异常')
       }
       if (entry.doc && id.startsWith('device/')) {
-        if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 80 || ![WRITER, JOURNAL_WRITER].includes(entry.doc.writer) || !Number.isFinite(entry.doc.lastSeen)) throw new Error('设备记录格式异常')
+        const writers = state.protocol === JOURNAL_PROTOCOL ? [WRITER, JOURNAL_WRITER, DEVICE_DELETE_WRITER] : [WRITER, JOURNAL_WRITER]
+        if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 80 || !writers.includes(entry.doc.writer) || !Number.isFinite(entry.doc.lastSeen)) throw new Error('设备记录格式异常')
         if (entry.doc.lastSyncedAt !== undefined && !Number.isFinite(entry.doc.lastSyncedAt)) throw new Error('设备同步时间格式异常')
+        if (entry.doc.platform !== undefined && (typeof entry.doc.platform !== 'string' || entry.doc.platform.length > 40)) throw new Error('设备平台格式异常')
+        if (entry.doc.retired !== undefined && typeof entry.doc.retired !== 'boolean') throw new Error('设备退役状态格式异常')
+        if (entry.doc.deleted !== undefined && typeof entry.doc.deleted !== 'boolean') throw new Error('设备删除状态格式异常')
         if (entry.doc.cursor !== undefined) {
           const cursor = entry.doc.cursor
           if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor) || !cursor.uploaded || !cursor.pulled || Array.isArray(cursor.uploaded) || Array.isArray(cursor.pulled)) throw new Error('设备同步游标格式异常')
@@ -97,7 +102,7 @@ function merge (a, b) {
   if (a.vaultId !== b.vaultId || a.epoch !== b.epoch) throw new Error('密码库或同步代次已变化，请重新连接')
   const result = clone(a)
   result.protocol = Math.max(a.protocol, b.protocol)
-  if (result.protocol === JOURNAL_PROTOCOL) result.minWriter = JOURNAL_WRITER
+  if (result.protocol === JOURNAL_PROTOCOL) result.minWriter = Math.max(JOURNAL_WRITER, a.minWriter || JOURNAL_WRITER, b.minWriter || JOURNAL_WRITER)
   else if (result.protocol === 2) result.minWriter = WRITER
   Object.entries(b.records).forEach(([id, entries]) => { result.records[id] = variants([...(result.records[id] || []), ...entries]) })
   if (result.protocol >= 2) Object.entries(result.records).forEach(([id, entries]) => {
@@ -188,4 +193,4 @@ function syncUrl (url, allowHttp = false) {
   if (parsed.protocol === 'http:' && !/^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\]|[^.]+\.local)$/.test(host)) throw new Error('HTTP 仅允许局域网地址，请使用 HTTPS')
   return parsed.toString().replace(/\/*$/, '/') + 'utpm-sync-v1/'
 }
-module.exports = { PROTOCOL, WRITER, JOURNAL_PROTOCOL, JOURNAL_WRITER, FIELDS, byteLength, stable, clone, cleanDoc, isRecord, isBusinessRecord, dominates, joinClocks, validateState, createState, merge, write, conflicts, materialize, reconcile, resolve, envelopeHeader, syncUrl }
+module.exports = { PROTOCOL, WRITER, JOURNAL_PROTOCOL, JOURNAL_WRITER, DEVICE_DELETE_WRITER, FIELDS, byteLength, stable, clone, cleanDoc, isRecord, isBusinessRecord, dominates, joinClocks, validateState, createState, merge, write, conflicts, materialize, reconcile, resolve, envelopeHeader, syncUrl }

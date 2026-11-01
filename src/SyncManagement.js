@@ -18,6 +18,8 @@ import {
 } from '@ant-design/icons'
 import { selectTextFile } from './ClientBackupActions'
 
+const formatDeviceTime = value => value ? new Date(value).toLocaleString() : '暂无记录'
+
 export default function SyncManagement ({ manage, status = {}, onChanged = () => {} }) {
   const [open, setOpen] = useState(false)
   const [data, setData] = useState(null)
@@ -89,12 +91,12 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
       setSelected([])
     })
 
-  const change = (params, title, content) =>
+  const change = (params, title, content, okText = '确认') =>
     Modal.confirm({
       title,
       content,
       centered: true,
-      okText: '确认',
+      okText,
       cancelText: '取消',
       onOk: () =>
         run(async () => {
@@ -595,9 +597,14 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     children: (
                       <div className='sync-mgmt-tab-pane'>
                         <Alert
-                          type='info'
+                          type={data.protocol < 3 ? 'warning' : 'info'}
                           showIcon
-                          message='退役仅标记设备记录，不会撤销凭据或密钥。设备遗失时应更换 WebDAV 凭据、维护主密码与同步代次，并重新配对。'
+                          message={data.protocol < 3
+                            ? '退役和删除保护需要协议 3。请先更新所有客户端，再升级同步库。'
+                            : '设备下次同步时会被阻止；只能由其他活动设备重新启用。'}
+                          description={data.protocol < 3
+                            ? '协议升级后，旧版本客户端将无法连接。'
+                            : '已退役或超过 30 天未同步的设备可删除。删除后，其他旧版客户端需先更新才能同步；记录会保留阻止旧设备回连的标记。'}
                           className='sync-mgmt-alert'
                           style={{ marginBottom: 8 }}
                         />
@@ -609,28 +616,29 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                             {data.devices.map(row => (
                               <div
                                 key={row._id}
-                                className={`sync-mgmt-device-item ${row.retired ? 'is-retired' : ''}`}
+                                className={`sync-mgmt-device-item ${row.retired ? 'is-retired' : ''} ${row.current && !row.retired ? 'is-current' : ''} ${row.status === 'inactive' ? 'is-inactive' : ''}`}
                               >
                                 <div className='sync-mgmt-device-info'>
-                                  <Input
-                                    aria-label='设备名称'
-                                    maxLength={80}
-                                    value={names[row._id] ?? row.name}
-                                    onChange={event => setNames({ ...names, [row._id]: event.target.value })}
-                                    className='sync-mgmt-device-input'
-                                    placeholder='设备名称'
-                                  />
-                                  <div className='sync-mgmt-device-tags'>
-                                    {row.retired ? (
-                                      <Tag color='default'>已退役</Tag>
-                                    ) : (
-                                      <Tag color='success' icon={<CheckCircleOutlined />}>
-                                        活跃 · {new Date(row.lastSeen).toLocaleString()}
-                                      </Tag>
-                                    )}
+                                  <div className='sync-mgmt-device-primary'>
+                                    <Input
+                                      aria-label='设备名称'
+                                      maxLength={80}
+                                      value={names[row._id] ?? row.name}
+                                      onChange={event => setNames({ ...names, [row._id]: event.target.value })}
+                                      className='sync-mgmt-device-input'
+                                      placeholder='设备名称'
+                                    />
+                                    <Tag color={row.platform ? 'blue' : 'default'}>{row.platform || '未标注'}</Tag>
+                                    <Tag color={row.retired ? 'default' : row.current ? 'processing' : row.status === 'inactive' ? 'warning' : 'success'}>
+                                      {row.retired ? '已退役' : row.current ? '本机' : row.status === 'inactive' ? '30天以上未同步' : '30天内有同步'}
+                                    </Tag>
+                                    {row.conflicted && <Tag color='warning'>并发记录 · {row.versions} 个版本</Tag>}
+                                  </div>
+                                  <div className='sync-mgmt-device-meta'>
+                                    <span>编号 · {row.deviceSuffix} · 最近同步 · {formatDeviceTime(row.lastSyncedAt || row.lastSeen)}</span>
                                   </div>
                                 </div>
-                                <Space className='sync-mgmt-device-actions'>
+                                <Space wrap className='sync-mgmt-device-actions'>
                                   <Button
                                     size='small'
                                     disabled={busy}
@@ -645,19 +653,43 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                   >
                                     保存名称
                                   </Button>
-                                  <Button
-                                    size='small'
-                                    disabled={busy || row.retired}
-                                    onClick={() =>
-                                      change(
-                                        { action: 'device.retire', id: row._id },
-                                        '标记设备退役？',
-                                        '该设备再次连接仍可能恢复活跃状态。需要吊销访问时，请轮换凭据及主密码。'
-                                      )
-                                    }
-                                  >
-                                    标记退役
-                                  </Button>
+                                  {!row.current && (
+                                    <Button
+                                      size='small'
+                                      icon={row.retired ? <UndoOutlined /> : <SafetyCertificateOutlined />}
+                                      disabled={busy || data.protocol < 3}
+                                      onClick={() =>
+                                        change(
+                                          { action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id },
+                                          row.retired ? '重新启用此设备？' : '退役此设备？',
+                                          row.retired
+                                            ? '允许此设备下次连接时恢复同步。操作须由另一台活动设备发起。'
+                                            : '设备下次同步时会被阻止；只能由其他活动设备重新启用。不会擦除本地数据或撤销 WebDAV 凭据。',
+                                          row.retired ? '重新启用' : '退役设备'
+                                        )
+                                      }
+                                    >
+                                      {row.retired ? '重新启用' : '退役设备'}
+                                    </Button>
+                                  )}
+                                  {!row.current && (row.retired || row.status === 'inactive') && (
+                                    <Button
+                                      size='small'
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                      disabled={busy || data.protocol < 3}
+                                      onClick={() =>
+                                        change(
+                                          { action: 'device.delete', id: row._id },
+                                          '删除此设备记录？',
+                                          '设备将从列表移除并被阻止回连。同步库会要求其他客户端更新到支持删除的版本；操作不可撤销，也不会擦除本地数据或撤销 WebDAV 凭据。',
+                                          '删除记录'
+                                        )
+                                      }
+                                    >
+                                      删除记录
+                                    </Button>
+                                  )}
                                 </Space>
                               </div>
                             ))}

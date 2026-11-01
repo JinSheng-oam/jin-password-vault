@@ -504,7 +504,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             {syncStatus.lastRemoteDevice && (
               <>
                 <span>最近其他设备</span>
-                <b>{syncStatus.lastRemoteDevice.name} · {new Date(syncStatus.lastRemoteDevice.lastSyncedAt || syncStatus.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{syncStatus.lastRemoteDevice.cursorDevices ? ` · 上传 ${syncStatus.lastRemoteDevice.uploadedCounter} / 拉取 ${syncStatus.lastRemoteDevice.pulledCounter}` : ''}</b>
+                <b>{syncStatus.lastRemoteDevice.platform ? `${syncStatus.lastRemoteDevice.platform} · ` : ''}{syncStatus.lastRemoteDevice.name} · {new Date(syncStatus.lastRemoteDevice.lastSyncedAt || syncStatus.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{syncStatus.lastRemoteDevice.cursorDevices ? ` · 上传 ${syncStatus.lastRemoteDevice.uploadedCounter} / 拉取 ${syncStatus.lastRemoteDevice.pulledCounter}` : ''}</b>
               </>
             )}
             {syncStatus.busy && syncStatus.action && (

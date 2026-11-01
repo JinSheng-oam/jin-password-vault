@@ -5,6 +5,7 @@ const syncError = (code, message, extra = {}) => Object.assign(new Error(message
 function classifyError (error) {
   const code = String(error?.code || '')
   const text = String(error?.message || '')
+  if (/DEVICE_RETIRED/.test(code)) return { kind: 'attention', retry: false, action: '请在另一台活动设备上重新启用此设备后再同步' }
   if (/AUTH_FAILED|INTEGRITY/.test(code) || /认证失败/.test(text)) return { kind: 'attention', retry: false, action: '请保留本机数据并核对备份，勿覆盖异常云端文件' }
   if (/^SYNC_AUTH$|401/.test(code) || /主密码错误|凭据.*无效/.test(text)) return { kind: 'authentication', retry: false, action: '请重新验证密码和 WebDAV 凭据' }
   if (/GENERATION|PROTOCOL|VERSION/.test(code) || /代次|密钥配置已变化|重新连接|不支持的同步协议|更新客户端/.test(text)) return { kind: 'reconnect', retry: false, action: '请核对密码库与客户端版本后重新连接' }

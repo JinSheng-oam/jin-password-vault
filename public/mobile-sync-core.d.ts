@@ -24,6 +24,7 @@ export interface Envelope {app: string; protocol: number; vaultId: string; epoch
 export const FIELDS: string[];
 export const JOURNAL_PROTOCOL: 3;
 export const JOURNAL_WRITER: 3;
+export const DEVICE_DELETE_WRITER: 4;
 export function stable(value: unknown): string;
 export function cleanDoc(doc: VaultDoc): VaultDoc;
 export function isBusinessRecord(id: string): boolean;

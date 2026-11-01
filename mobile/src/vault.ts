@@ -127,7 +127,7 @@ export interface VaultView {
   lastCheck?: number;
   protocol?: number;
   writeMode?: 'conditional' | 'lock';
-  lastRemoteDevice?: {name: string; lastSeen: number; lastSyncedAt?: number; uploadedCounter?: number; pulledCounter?: number; cursorDevices?: number} | null;
+  lastRemoteDevice?: {platform?: string; name: string; lastSeen: number; lastSyncedAt?: number; uploadedCounter?: number; pulledCounter?: number; cursorDevices?: number} | null;
   syncMode?: 'bidirectional' | 'pull-only' | 'paused';
 }
 
@@ -438,7 +438,7 @@ class VaultController {
       this.assert(generation);
       if (!this.local) { throw new Error('密码库已锁定'); }
       if (params.action === 'status') {
-        const result = maintenance.inspect(this.local);
+        const result = maintenance.inspect(this.local, this.local.deviceId);
         const rows: { _id: string; original: VaultDoc }[] = maintenance.rows(this.local.state, 'recovery/');
         for (const row of result.recovery) { const doc = rows.find(item => item._id === row.id)!.original; row.title = doc.name || (await this.summary(doc)).title || ''; }
         this.assert(generation);
@@ -453,7 +453,7 @@ class VaultController {
       if (params.action === 'upgrade' && (this.local.pending || core.conflicts(this.local.state).length)) { throw new Error('请先同步并处理冲突后升级协议'); }
       await this.persist(maintenance.apply(this.local, this.local.deviceId, params), generation);
       this.schedule();
-      return maintenance.inspect(this.local);
+      return maintenance.inspect(this.local, this.local.deviceId);
     });
   }
   async decrypt(doc: VaultDoc): Promise<VaultDoc> {

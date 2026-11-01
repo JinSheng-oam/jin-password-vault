@@ -24,7 +24,19 @@ type Management = {
   bytes: number;
   snapshots: {id: string; createdAt: number; accounts: number; reason: string}[];
   recovery: {id: string; sourceId: string; title?: string; type: string; deletedAt: number}[];
-  devices: {_id: string; name: string; lastSeen: number; retired: boolean}[];
+  devices: {
+    _id: string;
+    name: string;
+    platform: string;
+    deviceSuffix: string;
+    lastSeen: number;
+    lastSyncedAt: number;
+    retired: boolean;
+    current: boolean;
+    status: 'current' | 'recent' | 'inactive' | 'retired';
+    conflicted: boolean;
+    versions: number;
+  }[];
 };
 
 type Preview = {
@@ -87,11 +99,11 @@ export function SyncManagement({
     }
   };
 
-  const change = (params: Parameters<typeof vault.manage>[0], title: string, message: string) => {
+  const change = (params: Parameters<typeof vault.manage>[0], title: string, message: string, confirmText = '确认') => {
     Alert.alert(title, message, [
       {text: '取消', style: 'cancel'},
       {
-        text: '确认',
+        text: confirmText,
         onPress: () =>
           run(async () => {
             await vault.manage({...params, revision: data?.revision, confirmed: true});
@@ -169,7 +181,7 @@ export function SyncManagement({
             </Text>
             {status.lastRemoteDevice ? (
               <Text style={s.muted}>
-                最近其他设备：{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
+                最近其他设备：{status.lastRemoteDevice.platform ? status.lastRemoteDevice.platform + ' · ' : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
               </Text>
             ) : null}
             {status.action ? (
@@ -463,7 +475,9 @@ export function SyncManagement({
               <View style={styles.sectionWrap}>
                 <SectionHeading title="设备记录" icon="cloud" />
                 <Text style={s.muted}>
-                  标记退役不会撤销凭据或密钥。遗失设备时，请更换 WebDAV 凭据，并到电脑维护主密码和代次、重新配对。
+                  {data.protocol < 3
+                    ? '退役和删除保护需要协议 3。请先更新所有客户端，再升级同步库。'
+                    : '已退役或超过 30 天未同步的设备可删除。删除后，其他旧版客户端需先更新才能同步；记录会保留阻止旧设备回连的标记。'}
                 </Text>
 
                 {!data.devices.length ? (
@@ -472,15 +486,25 @@ export function SyncManagement({
                   </View>
                 ) : (
                   data.devices.map(row => (
-                    <View key={row._id} style={[s.card, styles.deviceCard, row.retired ? styles.deviceCardRetired : null]}>
+                    <View key={row._id} style={[s.card, styles.deviceCard, row.retired ? styles.deviceCardRetired : row.current ? styles.deviceCardCurrent : row.status === 'inactive' ? styles.deviceCardInactive : null]}>
+                      <View style={styles.deviceStatusRow}>
+                        <Text style={styles.devicePlatform}>{row.platform || '未标注'}</Text>
+                        <Text style={[
+                          styles.deviceBadge,
+                          row.retired ? styles.deviceBadgeRetired : row.current ? styles.deviceBadgeCurrent : row.status === 'inactive' ? styles.deviceBadgeInactive : styles.deviceBadgeRecent,
+                        ]}>
+                          {row.retired ? '已退役' : row.current ? '本机' : row.status === 'inactive' ? '30天以上未同步' : '30天内有同步'}
+                        </Text>
+                        {row.conflicted ? <Text style={styles.deviceBadgeConflict}>并发记录 · {row.versions} 个版本</Text> : null}
+                      </View>
+                      <Text style={styles.deviceMeta}>
+                        编号 · {row.deviceSuffix} · 最近同步 · {row.lastSyncedAt || row.lastSeen ? new Date(row.lastSyncedAt || row.lastSeen).toLocaleString() : '暂无记录'}
+                      </Text>
                       <Field
                         label="设备名称"
                         value={names[row._id] ?? row.name}
                         onChange={name => setNames({...names, [row._id]: name})}
                       />
-                      <Text style={styles.deviceStatus}>
-                        {row.retired ? '已退役' : `活跃 · 最近于 ${new Date(row.lastSeen).toLocaleString()}`}
-                      </Text>
                       <View style={styles.deviceActionsRow}>
                         <Button
                           secondary
@@ -494,18 +518,39 @@ export function SyncManagement({
                             )
                           }
                         />
-                        <Button
-                          secondary
-                          title="标记退役"
-                          disabled={busy || row.retired}
-                          onPress={() =>
-                            change(
-                              {action: 'device.retire', id: row._id},
-                              '标记设备退役？',
-                              '不会吊销访问。该设备再次连接仍可能恢复活跃状态。'
-                            )
-                          }
-                        />
+                        {!row.current ? (
+                          <Button
+                            secondary
+                            title={row.retired ? '重新启用' : '退役设备'}
+                            disabled={busy || data.protocol < 3}
+                            onPress={() =>
+                              change(
+                                {action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id},
+                                row.retired ? '重新启用此设备？' : '退役此设备？',
+                                row.retired
+                                  ? '允许此设备下次连接时恢复同步。操作须由另一台活动设备发起。'
+                                  : '设备下次同步时会被阻止；只能由其他活动设备重新启用。不会擦除本地数据或撤销 WebDAV 凭据。',
+                                row.retired ? '重新启用' : '退役设备'
+                              )
+                            }
+                          />
+                        ) : null}
+                        {!row.current && (row.retired || row.status === 'inactive') ? (
+                          <Button
+                            secondary
+                            danger
+                            title="删除记录"
+                            disabled={busy || data.protocol < 3}
+                            onPress={() =>
+                              change(
+                                {action: 'device.delete', id: row._id},
+                                '删除此设备记录？',
+                                '设备将从列表移除并被阻止回连。同步库会要求其他客户端更新到支持删除的版本；操作不可撤销，也不会擦除本地数据或撤销 WebDAV 凭据。',
+                                '删除记录'
+                              )
+                            }
+                          />
+                        ) : null}
                       </View>
                     </View>
                   ))
@@ -754,14 +799,66 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   deviceCardRetired: {
-    opacity: 0.7,
+    backgroundColor: C.soft,
+    borderColor: C.line,
   },
-  deviceStatus: {
+  deviceCardCurrent: {
+    borderColor: C.accentBorder,
+    backgroundColor: C.accentSurface,
+  },
+  deviceCardInactive: {
+    borderColor: C.warningBorder,
+  },
+  deviceStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  devicePlatform: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: C.ink,
+  },
+  deviceBadge: {
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  deviceBadgeCurrent: {
+    color: C.primary,
+    backgroundColor: C.accentSurface,
+  },
+  deviceBadgeRecent: {
+    color: C.primary,
+    backgroundColor: C.accentSurface,
+  },
+  deviceBadgeInactive: {
+    color: C.warning,
+    backgroundColor: C.warningSurface,
+  },
+  deviceBadgeRetired: {
+    color: C.muted,
+    backgroundColor: C.soft,
+  },
+  deviceBadgeConflict: {
+    fontSize: 12,
+    color: C.warning,
+    backgroundColor: C.warningSurface,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  deviceMeta: {
     fontSize: 12,
     color: C.muted,
   },
   deviceActionsRow: {
     flexDirection: 'row',
     gap: 10,
+    flexWrap: 'wrap',
   },
 });

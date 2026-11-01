@@ -19,8 +19,13 @@ function createSyncCoordinator ({ runtime, syncNow, getStatus, getConflicts, set
 }
 
 function syncDiagnostics ({ state, deviceId, writeMode, maintenance }) {
-  const peer = state && typeof maintenance?.rows === 'function'
-    ? maintenance.rows(state, 'device/')
+  const devices = state && typeof maintenance?.deviceList === 'function'
+    ? maintenance.deviceList(state, deviceId)
+    : state && typeof maintenance?.rows === 'function'
+      ? maintenance.rows(state, 'device/')
+      : []
+  const peer = devices.length
+    ? devices
       .filter(device => device._id !== 'device/' + deviceId && !device.retired)
       .sort((left, right) => (right.lastSeen || 0) - (left.lastSeen || 0))[0]
     : null
@@ -31,6 +36,7 @@ function syncDiagnostics ({ state, deviceId, writeMode, maintenance }) {
     protocol: state?.protocol || 0,
     writeMode: writeMode || 'conditional',
     lastRemoteDevice: peer ? {
+      platform: peer.platform || '',
       name: peer.name || '未命名设备',
       lastSeen: peer.lastSeen || 0,
       lastSyncedAt: peer.lastSyncedAt || 0,

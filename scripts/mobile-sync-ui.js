@@ -192,14 +192,59 @@ async function main () {
       await page.waitForFunction(() => [...document.querySelectorAll('.ant-modal-wrap')].every(el => getComputedStyle(el).display === 'none'))
       await page.evaluate(() => {
         window.maintenanceCalls = []
+        window.deviceFixture = [
+          {_id: 'device/windows-current-1234', name: '主电脑', platform: 'Windows', deviceSuffix: 'nt-1234', lastSeen: Date.now(), lastSyncedAt: Date.now(), retired: false, current: true, status: 'current', conflicted: false, versions: 1},
+          {_id: 'device/android-idle-1234', name: '旅行手机', platform: 'Android', deviceSuffix: 'le-1234', lastSeen: Date.now() - 40 * 86400000, lastSyncedAt: Date.now() - 40 * 86400000, retired: false, current: false, status: 'inactive', conflicted: true, versions: 2},
+          {_id: 'device/edge-retired-1234', name: '旧浏览器', platform: 'Edge', deviceSuffix: 'ed-1234', lastSeen: Date.now() - 70 * 86400000, lastSyncedAt: Date.now() - 70 * 86400000, retired: true, current: false, status: 'retired', conflicted: false, versions: 1}
+        ]
         window.services.mobileSync.manage = async params => {
           window.maintenanceCalls.push(params)
           if (params.action === 'preview') return { revision: 5, items: [{ id: 'account/fixture', title: 'Fixture restore', type: 'login' }] }
-          return { protocol: 2, revision: 5, accounts: 1, tombstones: 1, bytes: 1024, devices: [], recovery: [], snapshots: [{ id: 'fixture-snapshot', createdAt: 1000, accounts: 1, reason: '测试快照' }] }
+          if (params.action === 'device.delete') window.deviceFixture = window.deviceFixture.filter(row => row._id !== params.id)
+          return {
+            protocol: 3, revision: 5, accounts: 1, tombstones: 1, bytes: 1024,
+            devices: window.deviceFixture,
+            recovery: [], snapshots: [{ id: 'fixture-snapshot', createdAt: 1000, accounts: 1, reason: '测试快照' }]
+          }
         }
       })
       await page.getByText('同步与恢复管理', { exact: true }).click()
       const management = page.getByRole('dialog').filter({hasText: '同步与恢复管理'})
+      await management.getByRole('tab', {name: /设备记录/}).click()
+      const deviceRows = management.locator('.sync-mgmt-device-item')
+      assert.equal(await deviceRows.count(), 3)
+      assert.equal(await deviceRows.nth(0).getByText('本机', {exact: true}).count(), 1)
+      assert.equal(await deviceRows.nth(1).getByText('30天以上未同步', {exact: true}).count(), 1)
+      assert.equal(await deviceRows.nth(1).getByText(/并发记录/).count(), 1)
+      assert.equal(await deviceRows.nth(2).getByRole('button', {name: '重新启用'}).count(), 1)
+      assert.equal(await deviceRows.nth(0).getByRole('button', {name: '删除记录'}).count(), 0)
+      assert.equal(await deviceRows.nth(1).getByRole('button', {name: '删除记录'}).count(), 1)
+      for (const width of [683, 360]) {
+        await page.setViewportSize({width, height: 720})
+        await deviceRows.first().evaluate(el => {
+          const scrollable = (node) => {
+            for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+              if (parent.scrollHeight > parent.clientHeight + 1) return parent
+            }
+            return null
+          }
+          const parent = scrollable(el)
+          if (parent) parent.scrollTop += el.getBoundingClientRect().top - parent.getBoundingClientRect().top - 12
+        })
+        await page.screenshot({path: path.join(out, `devices-${width}.png`), animations: 'disabled'})
+      }
+      await page.setViewportSize({width: 1100, height: 820})
+      await deviceRows.nth(2).getByRole('button', {name: '重新启用'}).click()
+      await page.locator('.ant-modal-confirm').filter({hasText: '重新启用此设备？'}).getByRole('button', {name: '重新启用', exact: true}).click()
+      await page.waitForFunction(() => window.maintenanceCalls.some(call => call.action === 'device.reactivate'))
+      await deviceRows.nth(2).getByRole('button', {name: '删除记录'}).click()
+      await page.locator('.ant-modal-confirm').filter({hasText: '删除此设备记录？'}).getByRole('button', {name: '删除记录', exact: true}).click()
+      await page.waitForFunction(() => window.maintenanceCalls.some(call => call.action === 'device.delete'))
+      await page.waitForFunction(() => document.querySelectorAll('.sync-mgmt-device-item').length === 2)
+      await deviceRows.nth(1).getByRole('button', {name: '退役设备'}).click()
+      await page.locator('.ant-modal-confirm').filter({hasText: '退役此设备？'}).getByRole('button', {name: '退役设备', exact: true}).click()
+      await page.waitForFunction(() => window.maintenanceCalls.some(call => call.action === 'device.retire'))
+      await management.getByRole('tab', {name: /本机快照/}).click()
       await management.getByRole('button', {name: /预览恢复/}).click()
       assert.equal(await management.getByRole('button', {name: '确认选择性恢复', exact: true}).isDisabled(), true)
       await management.getByRole('checkbox', {name: 'Fixture restore · login'}).check()
@@ -217,7 +262,7 @@ async function main () {
       assert.deepEqual(errors, [])
       await page.close()
     }
-    console.log('手机同步界面回归通过：初始化解锁、取消、重试、有效会话、配对二维码、到期关闭、快照预览和显式选择性恢复')
+    console.log('同步界面回归通过：会话、配对、设备状态、退役/重新启用/删除与快照恢复')
   } finally { await browser.close() }
 }
 

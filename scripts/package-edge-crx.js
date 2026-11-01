@@ -6,7 +6,12 @@ const { spawnSync } = require('node:child_process')
 
 const root = path.resolve(__dirname, '..')
 const dist = path.join(root, 'dist-edge')
-const artifacts = path.join(root, 'artifacts')
+const artifactRoot = path.join(root, 'artifacts')
+const artifacts = path.resolve(process.env.UTPM_ARTIFACTS_DIR || artifactRoot)
+const relativeArtifacts = path.relative(artifactRoot, artifacts)
+if (relativeArtifacts === '..' || relativeArtifacts.startsWith('..' + path.sep) || path.isAbsolute(relativeArtifacts)) {
+  throw new Error(`安装包输出目录必须在 artifacts 下：${artifacts}`)
+}
 const temporary = path.join(root, 'tmp')
 const manifestPath = path.join(dist, 'manifest.json')
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))

@@ -475,7 +475,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       return Buffer.concat([cipher.update(Buffer.from(text, 'hex')), cipher.final()]).toString('utf8')
     }
     if (params.action === 'status') {
-      const result = maintenance.inspect(local)
+      const result = maintenance.inspect(local, deviceId)
       const rows = maintenance.rows(local.state, 'recovery/')
       result.recovery.forEach(row => { row.title = title(rows.find(item => item._id === row.id).original) })
       return result
@@ -504,7 +504,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     if (params.action === 'upgrade' && (local.pending || core.conflicts(local.state).length)) throw new Error('请先同步并处理冲突后升级协议')
     const next = maintenance.apply(local, deviceId, params)
     transaction(next, core.materialize(next.state)); onChanged(); schedule()
-    return maintenance.inspect({ ...load(), snapshots: snapshotHistory(load()) })
+    return maintenance.inspect({ ...load(), snapshots: snapshotHistory(load()) }, deviceId)
   }
   const prepareMasterPasswordChange = ({ oldKey, newKey, newHash, migrateDoc, backup }) => {
     const previous = load()

@@ -6,13 +6,56 @@ const SNAPSHOT_BUDGET = 8 * 1024 * 1024
 const rows = (state, prefix) => Object.entries(state.records).filter(([id]) => id.startsWith(prefix)).flatMap(([, entries]) => entries.filter(entry => entry.doc).map(entry => core.clone(entry.doc)))
 const relevant = state => Object.fromEntries(Object.entries(state.records).filter(([id]) => !id.startsWith('device/')))
 const changed = (a, b) => a.epoch !== b.epoch || a.protocol !== b.protocol || core.stable(relevant(a)) !== core.stable(relevant(b))
+const DEVICE_RECENT_WINDOW = 30 * 24 * 60 * 60 * 1000
+const knownPlatforms = new Set(['uTools', 'Windows', 'Edge', 'Android'])
+function isDeviceRetired (state, deviceId) {
+  return (state?.records?.['device/' + deviceId] || []).some(entry => entry.doc?.retired === true || entry.doc?.deleted === true)
+}
+function deviceList (state, currentDeviceId = '', now = Date.now()) {
+  return Object.entries(state.records || {}).filter(([id]) => id.startsWith('device/')).flatMap(([id, entries]) => {
+    const docs = entries.filter(entry => entry.doc).map(entry => entry.doc)
+    if (!docs.length || docs.some(doc => doc.deleted === true)) return []
+    const retiredDocs = docs.filter(doc => doc.retired === true)
+    const latest = [...docs].sort((left, right) =>
+      Math.max(right.lastSeen || 0, right.lastSyncedAt || 0) - Math.max(left.lastSeen || 0, left.lastSyncedAt || 0) ||
+      core.stable(left).localeCompare(core.stable(right))
+    )[0]
+    const lastSeen = Math.max(...docs.map(doc => doc.lastSeen || 0))
+    const lastSyncedAt = Math.max(...docs.map(doc => doc.lastSyncedAt || 0))
+    const deviceId = id.slice('device/'.length)
+    const retired = retiredDocs.length > 0
+    const current = Boolean(currentDeviceId && currentDeviceId === deviceId)
+    const status = retired ? 'retired' : current ? 'current' : lastSeen > 0 && now - lastSeen <= DEVICE_RECENT_WINDOW ? 'recent' : 'inactive'
+    const platform = latest.platform || (knownPlatforms.has(latest.name) ? latest.name : '')
+    return [{
+      _id: id,
+      name: latest.name || '未命名设备',
+      platform,
+      deviceSuffix: deviceId.slice(-8),
+      lastSeen,
+      lastSyncedAt,
+      retired,
+      current,
+      status,
+      conflicted: entries.length > 1,
+      versions: entries.length,
+      cursor: latest.cursor ? core.clone(latest.cursor) : null
+    }]
+  }).sort((left, right) => {
+    const rank = { current: 0, recent: 1, inactive: 2, retired: 3 }
+    return rank[left.status] - rank[right.status] || right.lastSeen - left.lastSeen || left._id.localeCompare(right._id)
+  })
+}
 function stats (state) {
   const entries = Object.values(state.records).flat()
-  return { protocol: state.protocol, minWriter: state.minWriter || 1, records: Object.keys(state.records).length, accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, tombstones: entries.filter(entry => entry.doc === null).length, devices: rows(state, 'device/'), recovery: rows(state, 'recovery/').length, bytes: core.byteLength(JSON.stringify(state)), conflicts: core.conflicts(state).length }
+  return { protocol: state.protocol, minWriter: state.minWriter || 1, records: Object.keys(state.records).length, accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, tombstones: entries.filter(entry => entry.doc === null).length, devices: deviceList(state), recovery: rows(state, 'recovery/').length, bytes: core.byteLength(JSON.stringify(state)), conflicts: core.conflicts(state).length }
 }
 function upgrade (state, protocol = 2) {
   if (protocol !== 2 && protocol !== core.JOURNAL_PROTOCOL) throw new Error('不支持的同步协议升级')
-  return core.validateState({ ...core.clone(state), protocol, minWriter: protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER })
+  const minWriter = protocol === core.JOURNAL_PROTOCOL
+    ? Math.max(core.JOURNAL_WRITER, state.protocol === core.JOURNAL_PROTOCOL ? state.minWriter || core.JOURNAL_WRITER : core.JOURNAL_WRITER)
+    : core.WRITER
+  return core.validateState({ ...core.clone(state), protocol, minWriter })
 }
 function contentClock (state) {
   const clock = {}
@@ -24,16 +67,20 @@ function contentClock (state) {
 function heartbeat (state, deviceId, name, now = Date.now(), options = {}) {
   if (state.protocol < 2) return state
   const id = 'device/' + deviceId
-  const old = state.records[id]?.find(entry => entry.doc)?.doc
+  if (isDeviceRetired(state, deviceId)) return state
+  const oldDocs = (state.records[id] || []).filter(entry => entry.doc).map(entry => entry.doc)
+  const old = oldDocs.sort((left, right) => Math.max(right.lastSeen || 0, right.lastSyncedAt || 0) - Math.max(left.lastSeen || 0, left.lastSyncedAt || 0))[0]
   const cursor = options.cursor ? core.clone(options.cursor) : old?.cursor
   const cursorChanged = Boolean(options.cursor && core.stable(options.cursor) !== core.stable(old?.cursor || null))
-  const heartbeatDue = !old || old.retired || now - old.lastSeen >= 15 * 60000
+  const heartbeatDue = !old || now - old.lastSeen >= 15 * 60000
   const syncDue = Boolean(options.cursor && (!old?.lastSyncedAt || now - old.lastSyncedAt >= 15 * 60000))
-  if (old && !cursorChanged && !heartbeatDue && !syncDue) return state
+  const platformChanged = Boolean(options.platform && old?.platform !== options.platform)
+  if (old && !cursorChanged && !heartbeatDue && !syncDue && !platformChanged) return state
   return core.write(state, deviceId, id, {
     _id: id,
     name: String(old?.name || name).slice(0, 80),
-    writer: state.protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER,
+    ...(options.platform || old?.platform ? { platform: options.platform || old?.platform } : {}),
+    writer: state.protocol === core.JOURNAL_PROTOCOL ? Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER) : core.WRITER,
     lastSeen: heartbeatDue || cursorChanged ? now : old.lastSeen,
     retired: false,
     ...(cursor ? {cursor} : {}),
@@ -42,13 +89,16 @@ function heartbeat (state, deviceId, name, now = Date.now(), options = {}) {
 }
 function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.now()) {
   if (state.protocol < 2 || remoteState.protocol < 2) return state
+  if (isDeviceRetired(state, deviceId)) {
+    throw Object.assign(new Error('此设备已退役，不能继续同步。请在另一台活动设备上重新启用本机记录'), { code: 'SYNC_DEVICE_RETIRED' })
+  }
   const id = 'device/' + deviceId
   const old = state.records[id]?.find(entry => entry.doc)?.doc
   const cursor = {
     uploaded: mode === 'bidirectional' ? contentClock(state) : core.clone(old?.cursor?.uploaded || {}),
     pulled: core.joinClocks([old?.cursor?.pulled || {}, contentClock(remoteState)])
   }
-  return heartbeat(state, deviceId, name, now, {cursor})
+  return heartbeat(state, deviceId, name, now, {cursor, platform: name})
 }
 function snapshot (history, state, reason, id, now = Date.now(), options = {}) {
   if (!state || !Object.keys(state.records).length) return history || []
@@ -119,7 +169,7 @@ function checkpoint (state, deviceId, epoch) {
   const next = core.createState(state.vaultId, epoch, deviceId, core.materialize(state))
   next.protocol = state.protocol
   if (state.protocol >= 2) {
-    next.minWriter = state.protocol === core.JOURNAL_PROTOCOL ? core.JOURNAL_WRITER : core.WRITER
+    next.minWriter = state.protocol === core.JOURNAL_PROTOCOL ? Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER) : core.WRITER
     for (const doc of rows(state, 'recovery/')) next.records[doc._id] = [{ clock: { [deviceId]: 1 }, doc }]
   }
   return core.validateState(next)
@@ -133,8 +183,8 @@ function recoveryRestore (state, deviceId, id, groupId) {
   if (doc.groupId && !core.materialize(state).some(group => group._id === doc.groupId)) throw new Error('请先恢复原分组或选择目标分组')
   return core.write(core.write(state, deviceId, doc._id, doc), deviceId, id, null)
 }
-function inspect (local) {
-  return { ...stats(local.state), revision: local.managementRevision || 0, snapshots: (local.snapshots || []).map(({ id, createdAt, reason, state }) => ({ id, createdAt, reason, accounts: stats(state).accounts, epoch: state.epoch })), recovery: rows(local.state, 'recovery/').slice(0, 100).map(doc => ({ id: doc._id, sourceId: doc.sourceId, deletedAt: doc.deletedAt, type: doc.original.templateType || (doc.sourceId.startsWith('group/') ? 'group' : 'login') })) }
+function inspect (local, deviceId = local.deviceId || '') {
+  return { ...stats(local.state), devices: deviceList(local.state, deviceId), revision: local.managementRevision || 0, snapshots: (local.snapshots || []).map(({ id, createdAt, reason, state }) => ({ id, createdAt, reason, accounts: stats(state).accounts, epoch: state.epoch })), recovery: rows(local.state, 'recovery/').slice(0, 100).map(doc => ({ id: doc._id, sourceId: doc.sourceId, deletedAt: doc.deletedAt, type: doc.original.templateType || (doc.sourceId.startsWith('group/') ? 'group' : 'login') })) }
 }
 function differences (entries) {
   const labels = { title: '名称', name: '分组或设备名称', username: '用户名', password: '密码', passwordHistory: '密码历史', totp: 'TOTP', link: '网址', remark: '备注', groupId: '分组', parentId: '上级分组', favorite: '收藏', templateType: '类型', tags: '标签' }
@@ -163,13 +213,28 @@ function apply (local, deviceId, params) {
   else if (params.action === 'recovery.purge') {
     if (!rows(state, 'recovery/').some(doc => doc._id === params.id)) throw new Error('回收记录已变化')
     state = core.write(state, deviceId, params.id, null)
-  } else if (params.action === 'device.rename' || params.action === 'device.retire') {
-    const item = rows(state, 'device/').find(doc => doc._id === params.id)
-    if (!item || (state.records[params.id] || []).length !== 1) throw new Error('设备记录已变化，请刷新')
-    if (params.action === 'device.retire' && params.id === 'device/' + deviceId) throw new Error('不能退役当前设备')
+  } else if (params.action === 'device.rename' || params.action === 'device.retire' || params.action === 'device.reactivate' || params.action === 'device.delete') {
+    const docs = (state.records[params.id] || []).filter(entry => entry.doc).map(entry => entry.doc)
+    if (typeof params.id !== 'string' || !params.id.startsWith('device/') || !docs.length) throw new Error('设备记录已变化，请刷新')
+    const protectedAction = ['device.retire', 'device.reactivate', 'device.delete'].includes(params.action)
+    if (protectedAction && params.id === 'device/' + deviceId) throw new Error('不能退役、重新启用或删除当前设备记录')
+    if (protectedAction && state.protocol !== core.JOURNAL_PROTOCOL) throw new Error('设备退役保护需要协议 3，请先更新所有客户端并升级同步库')
+    if (docs.some(doc => doc.deleted === true)) throw new Error('此设备记录已删除，不能继续操作')
     if (params.action === 'device.rename' && (typeof params.name !== 'string' || !params.name.trim() || params.name.length > 80)) throw new Error('设备名称需为 1 至 80 个字符')
-    state = core.write(state, deviceId, params.id, { ...item, ...(params.action === 'device.retire' ? { retired: true } : { name: params.name.trim() }) })
+    if (params.action === 'device.delete') {
+      const target = deviceList(state, deviceId).find(row => row._id === params.id)
+      if (!target || (!target.retired && target.status !== 'inactive')) throw new Error('设备最近 30 天内有同步，请先退役后再删除')
+    }
+    const retired = isDeviceRetired(state, params.id.slice('device/'.length))
+    const item = docs.sort((left, right) => Math.max(right.lastSeen || 0, right.lastSyncedAt || 0) - Math.max(left.lastSeen || 0, left.lastSyncedAt || 0))[0]
+    const next = params.action === 'device.rename'
+      ? { ...item, name: params.name.trim(), ...(retired ? { retired: true } : {}) }
+      : params.action === 'device.delete'
+        ? { _id: item._id, name: '已删除设备', writer: core.DEVICE_DELETE_WRITER, lastSeen: 0, retired: true, deleted: true }
+        : { ...item, retired: params.action === 'device.retire' }
+    if (params.action === 'device.delete') state = core.validateState({ ...state, minWriter: core.DEVICE_DELETE_WRITER })
+    state = core.write(state, deviceId, params.id, next)
   } else throw new Error('不支持的同步维护操作')
   return { ...local, state, pending: (local.pending || 0) + 1, ...(params.action === 'upgrade' ? { protocolUpgradePending: true } : {}) }
 }
-module.exports = { stats, upgrade, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, changed, inspect, apply, differences, selectable, preview }
+module.exports = { stats, upgrade, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, deviceList, isDeviceRetired, changed, inspect, apply, differences, selectable, preview }

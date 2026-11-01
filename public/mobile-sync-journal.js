@@ -9,12 +9,14 @@ const SNAPSHOT_INTERVAL = 64
 const MAX_SEGMENTS = 128
 const MAX_SEGMENT_BYTES = 4 * 1024 * 1024
 const MAX_RECORDS_PER_SEGMENT = 1000
-const emptyState = (vaultId, epoch) => ({protocol: core.JOURNAL_PROTOCOL, minWriter: core.JOURNAL_WRITER, vaultId, epoch, records: {}})
-const toJournalState = state => core.validateState({...core.clone(state), protocol: core.JOURNAL_PROTOCOL, minWriter: core.JOURNAL_WRITER})
+const emptyState = (vaultId, epoch, minWriter = core.JOURNAL_WRITER) => ({protocol: core.JOURNAL_PROTOCOL, minWriter, vaultId, epoch, records: {}})
+const toJournalState = state => core.validateState({...core.clone(state), protocol: core.JOURNAL_PROTOCOL, minWriter: Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER)})
 const safeFile = value => typeof value === 'string' && /^(snapshot|segment)-[a-f0-9-]{8,100}\.json$/i.test(value)
 
 function validateManifest (manifest, expected = {}) {
+  const minWriter = manifest?.minWriter ?? core.JOURNAL_WRITER
   if (!manifest || manifest.kind !== MANIFEST_KIND || manifest.version !== 3 || manifest.protocol !== core.JOURNAL_PROTOCOL ||
+      ![core.JOURNAL_WRITER, core.DEVICE_DELETE_WRITER].includes(minWriter) ||
       manifest.vaultId !== expected.vaultId || manifest.epoch !== expected.epoch ||
       !Number.isSafeInteger(manifest.revision) || manifest.revision < 1 ||
       !manifest.snapshot || !safeFile(manifest.snapshot.file) ||
@@ -39,6 +41,7 @@ function makeManifest (state, file, revision, now = Date.now()) {
     kind: MANIFEST_KIND,
     version: 3,
     protocol: core.JOURNAL_PROTOCOL,
+    minWriter: Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER),
     vaultId: state.vaultId,
     epoch: state.epoch,
     revision,
@@ -59,20 +62,21 @@ function makeSegment (state, outboxEntries, revision, parentRevision, file, now 
     if (!core.isRecord(id) || !Array.isArray(state.records[id])) throw new Error('待同步日志记录无效')
     records[id] = core.clone(state.records[id])
   })
-  const segment = {kind: SEGMENT_KIND, version: 3, protocol: core.JOURNAL_PROTOCOL, vaultId: state.vaultId, epoch: state.epoch, revision, parentRevision, file, createdAt: now, records}
+  const segment = {kind: SEGMENT_KIND, version: 3, protocol: core.JOURNAL_PROTOCOL, minWriter: Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER), vaultId: state.vaultId, epoch: state.epoch, revision, parentRevision, file, createdAt: now, records}
   if (core.byteLength(JSON.stringify(segment)) > MAX_SEGMENT_BYTES) return null
   return segment
 }
 
 function applySegment (state, segment, reference) {
   if (!segment || segment.kind !== SEGMENT_KIND || segment.version !== 3 || segment.protocol !== core.JOURNAL_PROTOCOL || segment.vaultId !== state.vaultId || segment.epoch !== state.epoch ||
+      (segment.minWriter !== undefined && ![core.JOURNAL_WRITER, core.DEVICE_DELETE_WRITER].includes(segment.minWriter)) ||
       segment.file !== reference.file || segment.revision !== reference.revision ||
       segment.parentRevision !== reference.parentRevision || !Number.isFinite(segment.createdAt) ||
       !segment.records || typeof segment.records !== 'object' || Array.isArray(segment.records) ||
       Object.keys(segment.records).length > MAX_RECORDS_PER_SEGMENT) throw new Error('同步日志格式异常')
   const delta = core.validateState({
     protocol: core.JOURNAL_PROTOCOL,
-    minWriter: core.JOURNAL_WRITER,
+    minWriter: segment.minWriter || core.JOURNAL_WRITER,
     vaultId: state.vaultId,
     epoch: state.epoch,
     records: segment.records
@@ -109,7 +113,7 @@ async function readJournalRemote ({remote, transport, decrypt, cursor = null}) {
     if (state.protocol !== core.JOURNAL_PROTOCOL || state.vaultId !== identity.vaultId || state.epoch !== identity.epoch) throw new Error('恢复快照标识不一致')
     appliedRevision = manifest.snapshot.revision
   } else {
-    state = core.validateState(emptyState(identity.vaultId, identity.epoch))
+    state = core.validateState(emptyState(identity.vaultId, identity.epoch, manifest.minWriter || core.JOURNAL_WRITER))
     appliedRevision = cursor.revision
   }
   for (const reference of manifest.segments) {
@@ -163,6 +167,7 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
   }
   const manifest = validateManifest({
     ...current,
+    minWriter: Math.max(core.JOURNAL_WRITER, nextState.minWriter || core.JOURNAL_WRITER),
     revision,
     segments: [...current.segments, {file: segment, revision, parentRevision: current.revision, createdAt: now()}]
   }, {vaultId: current.vaultId, epoch: current.epoch})

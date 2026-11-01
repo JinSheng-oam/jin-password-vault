@@ -15,7 +15,7 @@ const { createTransport } = require('../public/mobile-sync-transport')
 const bcrypt = require('../public/bcrypt/bcrypt')
 const { createPairing } = require('../public/mobile-pairing')
 const maintenance = require('../public/mobile-sync-maintenance')
-const { createSyncRuntime, createConflictRetry, syncError } = require('../public/mobile-sync-runtime')
+const { createSyncRuntime, createConflictRetry, classifyError, syncError } = require('../public/mobile-sync-runtime')
 const { createSyncCoordinator, runSyncCoordinator } = require('../public/mobile-sync-coordinator')
 const outbox = require('../public/mobile-sync-outbox')
 const journal = require('../public/mobile-sync-journal')
@@ -401,6 +401,29 @@ test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only late
   assert.equal(compacted.manifest.revision, journal.SNAPSHOT_INTERVAL + 1)
   assert.equal(compacted.manifest.segments.length, 0)
   assert.equal(compacted.manifest.snapshot.revision, journal.SNAPSHOT_INTERVAL + 1)
+
+  const protectedState = maintenance.heartbeat(
+    core.validateState({...changed, minWriter: core.DEVICE_DELETE_WRITER}),
+    deviceA,
+    'uTools',
+    6000,
+    {platform: 'uTools'}
+  )
+  const protectedRemote = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: compacted.cursor})
+  const protectedWrite = await journal.publishJournal({
+    remote: protectedRemote,
+    transport,
+    state: protectedState,
+    outboxEntries: [{deviceId: deviceA, counter: 1, recordId: 'device/' + deviceA}],
+    encode,
+    randomId: ids,
+    now: () => 6000
+  })
+  assert.equal(protectedWrite.ok, true)
+  assert.equal(protectedWrite.manifest.minWriter, core.DEVICE_DELETE_WRITER)
+  const protectedDelta = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: compacted.cursor})
+  assert.equal(protectedDelta.state.minWriter, core.DEVICE_DELETE_WRITER)
+  assert.equal(protectedDelta.state.records['device/' + deviceA][0].doc.writer, core.DEVICE_DELETE_WRITER)
 })
 
 test('uTools protocol-3 sync uploads local journal deltas and pull-only mode keeps its outbox', async () => {
@@ -798,6 +821,64 @@ test('device sync cursors track content clocks without creating a device-record 
   assert.equal(current.cursor.pulled[deviceB], 1)
   assert.equal(current.lastSyncedAt, 1000)
   assert.equal(maintenance.recordSyncCursor(withCursor, remote, deviceA, 'Fixture desktop', 'bidirectional', 2000), withCursor)
+})
+
+test('device records show platform and activity, and retirement requires explicit reactivation from another device', () => {
+  const now = 2_000_000_000_000
+  const initial = maintenance.upgrade(core.createState('device-vault-12345', 'device-epoch-12345', deviceA, [group, account]), 3)
+  let state = maintenance.heartbeat(initial, deviceA, 'uTools', now, {platform: 'uTools'})
+  state = maintenance.heartbeat(state, deviceB, 'Android', now - 40 * 24 * 60 * 60 * 1000, {platform: 'Android'})
+  const phoneId = 'device/' + deviceB
+  const phone = maintenance.rows(state, 'device/').find(row => row._id === phoneId)
+  state = core.write(state, deviceA, phoneId, {...phone, name: '旅行手机'})
+
+  const listed = maintenance.deviceList(state, deviceA, now)
+  assert.equal(listed[0].status, 'current')
+  assert.equal(listed[0].platform, 'uTools')
+  const listedPhone = listed.find(row => row._id === phoneId)
+  assert.equal(listedPhone.name, '旅行手机')
+  assert.equal(listedPhone.platform, 'Android')
+  assert.equal(listedPhone.status, 'inactive')
+
+  const retiredBranch = core.write(state, deviceA, phoneId, {...phone, retired: true})
+  const activeBranch = core.write(state, deviceB, phoneId, {...phone, lastSeen: now})
+  const concurrent = core.merge(retiredBranch, activeBranch)
+  const conflictedPhone = maintenance.deviceList(concurrent, deviceA, now).find(row => row._id === phoneId)
+  assert.equal(conflictedPhone.retired, true, 'a concurrent retired version must remain blocked')
+  assert.equal(conflictedPhone.conflicted, true)
+  assert.equal(maintenance.isDeviceRetired(concurrent, deviceB), true)
+  assert.equal(maintenance.heartbeat(concurrent, deviceB, 'Android', now + 60 * 60 * 1000), concurrent)
+  assert.throws(() => maintenance.recordSyncCursor(concurrent, concurrent, deviceB, 'Android', 'bidirectional', now), error => error.code === 'SYNC_DEVICE_RETIRED')
+  assert.deepEqual(classifyError(Object.assign(new Error('retired'), {code: 'SYNC_DEVICE_RETIRED'})), {
+    kind: 'attention', retry: false, action: '请在另一台活动设备上重新启用此设备后再同步'
+  })
+
+  const local = {state: concurrent, managementRevision: 7, pending: 0}
+  assert.throws(() => maintenance.apply(local, deviceB, {action: 'device.reactivate', id: phoneId, revision: 7, confirmed: true}), /当前设备/)
+  const reactivated = maintenance.apply(local, deviceA, {action: 'device.reactivate', id: phoneId, revision: 7, confirmed: true})
+  assert.equal(maintenance.isDeviceRetired(reactivated.state, deviceB), false)
+  assert.equal(reactivated.state.records[phoneId].length, 1, 'explicit reactivation joins concurrent versions')
+  const afterReconnect = core.merge(concurrent, reactivated.state)
+  assert.doesNotThrow(() => maintenance.recordSyncCursor(afterReconnect, reactivated.state, deviceB, 'Android', 'bidirectional', now + 2 * 60 * 60 * 1000))
+
+  const recentPhone = maintenance.heartbeat(initial, deviceB, 'Android', Date.now(), {platform: 'Android'})
+  assert.throws(() => maintenance.apply({state: recentPhone, managementRevision: 1}, deviceA, {action: 'device.delete', id: phoneId, revision: 1, confirmed: true}), /30 天内有同步/)
+  const retiredForDelete = maintenance.apply({...local, state: reactivated.state}, deviceA, {action: 'device.retire', id: phoneId, revision: 7, confirmed: true})
+  const deleted = maintenance.apply({...local, state: retiredForDelete.state}, deviceA, {action: 'device.delete', id: phoneId, revision: 7, confirmed: true})
+  assert.equal(deleted.state.minWriter, core.DEVICE_DELETE_WRITER)
+  assert.equal(deleted.state.records[phoneId][0].doc.writer, core.DEVICE_DELETE_WRITER)
+  assert.equal(deleted.state.records[phoneId][0].doc.name, '已删除设备')
+  assert.equal(deleted.state.records[phoneId][0].doc.cursor, undefined, 'deletion keeps only the private minimum blocker data')
+  assert.equal(maintenance.deviceList(deleted.state, deviceA).some(row => row._id === phoneId), false)
+  assert.equal(maintenance.isDeviceRetired(deleted.state, deviceB), true, 'a hidden deletion marker must keep stale clients blocked')
+  assert.equal(maintenance.heartbeat(deleted.state, deviceB, 'Android'), deleted.state)
+  assert.throws(() => maintenance.recordSyncCursor(deleted.state, deleted.state, deviceB, 'Android', 'bidirectional'), error => error.code === 'SYNC_DEVICE_RETIRED')
+  assert.throws(() => maintenance.apply({...local, state: deleted.state}, deviceA, {action: 'device.reactivate', id: phoneId, revision: 7, confirmed: true}), /已删除/)
+  assert.equal(maintenance.deviceList(core.merge(deleted.state, state), deviceA).some(row => row._id === phoneId), false, 'stale records must not make a deleted device reappear')
+
+  const protocolTwo = maintenance.upgrade(core.createState('device-vault-v2-1234', 'device-epoch-v2-1234', deviceA, [group, account]), 2)
+  const oldPhone = maintenance.heartbeat(protocolTwo, deviceB, 'Android', now, {platform: 'Android'})
+  assert.throws(() => maintenance.apply({state: oldPhone, managementRevision: 1}, deviceA, {action: 'device.retire', id: phoneId, revision: 1, confirmed: true}), /协议 3/)
 })
 
 test('selective snapshot restore preserves unrelated edits and requires a fresh explicit confirmation', () => {

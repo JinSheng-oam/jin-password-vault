@@ -618,7 +618,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         return rpc('backup.importEncrypted', params)
       }
       if (params.action === 'status') {
-        const result = maintenance.inspect(local)
+        const result = maintenance.inspect(local, local.deviceId)
         const rows = maintenance.rows(local.state, 'recovery/')
         for (const row of result.recovery) { const doc = rows.find(item => item._id === row.id).original; row.title = doc.name || await decodeField(doc.title) }
         return result
@@ -630,7 +630,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (params.action === 'upgrade' && (local.pending || core.conflicts(local.state).length)) throw new Error('请先同步并处理冲突后升级协议')
       await persist(maintenance.apply(local, local.deviceId, params))
       schedule()
-      return maintenance.inspect(local)
+      return maintenance.inspect(local, local.deviceId)
     }
     if (method === 'sync.pairing') {
       if (!local.connection || !local.connection.password) throw new Error('请先配置可用的 WebDAV 同步')

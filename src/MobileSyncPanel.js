@@ -215,7 +215,7 @@ export default function MobileSyncPanel ({ keyIV }) {
               <div className='setting-mobile-status-item setting-mobile-status-item-full'>
                 <span className='setting-mobile-status-label'>最近其他设备</span>
                 <span className='setting-mobile-status-sub'>
-                  {status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}
+                  {status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}
                   {status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
                 </span>
               </div>
