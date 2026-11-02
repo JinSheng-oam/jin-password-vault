@@ -141,16 +141,46 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       if (requestId !== snapshotRequestRef.current) return
       setSnapshot(next)
       setRefreshError('')
-      if (next.groups && next.groups.length && !importGroupId) setImportGroupId(next.groups[0].id)
+      if (next.groups && next.groups.length) setImportGroupId(current => current || next.groups[0].id)
     } catch (refreshError) {
       if (requestId === snapshotRequestRef.current) setRefreshError(refreshError.message || '连接失败，请重试')
     }
-  }, [importGroupId])
+  }, [])
 
   useEffect(() => {
-    refresh()
-    const timer = setInterval(refresh, 5000)
-    return () => clearInterval(timer)
+    let disposed = false
+    let timer = null
+    let polling = false
+    const schedule = () => {
+      if (disposed || document.visibilityState === 'hidden') return
+      timer = setTimeout(poll, 15000)
+    }
+    const poll = async () => {
+      if (disposed || document.visibilityState === 'hidden' || polling) return
+      polling = true
+      try {
+        await refresh()
+      } finally {
+        polling = false
+        schedule()
+      }
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        clearTimeout(timer)
+        timer = null
+        return
+      }
+      clearTimeout(timer)
+      void poll()
+    }
+    void poll()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [refresh])
 
   useEffect(() => {
@@ -319,18 +349,25 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     return ids
   }, [groupFilter, snapshot.groups])
 
+  const accountSearchIndex = useMemo(() => {
+    const index = new Map()
+    for (const account of snapshot.accounts) {
+      index.set(account.id, [account.title, account.username, account.link, ...(account.groupPath || [])]
+        .join('\n')
+        .toLocaleLowerCase())
+    }
+    return index
+  }, [snapshot.accounts])
+
   const filteredAccounts = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
     const matched = snapshot.accounts.filter((account) => {
       if (descendantGroupIds && !descendantGroupIds.has(account.groupId)) return false
       if (!normalized) return true
-      return [account.title, account.username, account.link, ...(account.groupPath || [])]
-        .join('\n')
-        .toLocaleLowerCase()
-        .includes(normalized)
+      return accountSearchIndex.get(account.id)?.includes(normalized) || false
     })
     return sortAccountList(matched, accountSort)
-  }, [snapshot.accounts, query, descendantGroupIds, accountSort])
+  }, [snapshot.accounts, accountSearchIndex, query, descendantGroupIds, accountSort])
 
   const sortedMatchedAccounts = useMemo(
     () =>

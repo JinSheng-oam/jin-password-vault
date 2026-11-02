@@ -24,6 +24,150 @@ import { AccountMark } from '../service-icons'
 import { AccountInspector } from './AccountInspector'
 import { BrowserImportPreview } from './BrowserImportPreview'
 
+const ACCOUNT_ROW_HEIGHT = 72
+const ACCOUNT_ROW_OVERSCAN = 8
+
+const AccountRowItem = React.memo(function AccountRowItem ({
+  account,
+  groupName,
+  index,
+  selected,
+  rowRefs,
+  onKeyDown,
+  onSelect
+}) {
+  return (
+    <button
+      ref={node => {
+        if (node) rowRefs.current.set(account.id, node)
+        else rowRefs.current.delete(account.id)
+      }}
+      type="button"
+      aria-pressed={selected}
+      className={'account-row' + (selected ? ' is-active' : '')}
+      onKeyDown={event => onKeyDown(event, index)}
+      onClick={() => onSelect(account)}
+    >
+      <div className="account-row-head">
+        <AccountMark account={account} />
+        <div className="account-row-content">
+          <span className="account-row-title">
+            <strong>{account.title || '未命名账号'}</strong>
+            {account.favorite && <StarFilled className="account-row-favorite" aria-label="已收藏" />}
+          </span>
+          <span className="account-row-user">{account.username || '未填写用户名'}</span>
+          <span className="account-row-link">
+            {account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}
+          </span>
+        </div>
+        <span className="account-group-tag" title={account.groupPath?.join(' / ')}>
+          {account.groupPath?.at(-1) || groupName || '未分组'}
+        </span>
+      </div>
+    </button>
+  )
+})
+
+function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey, onSelect }) {
+  const viewportRef = useRef(null)
+  const rowRefs = useRef(new Map())
+  const pendingFocusId = useRef('')
+  const [range, setRange] = useState({ start: 0, end: 24 })
+  const updateRange = useCallback(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const start = Math.max(0, Math.floor(viewport.scrollTop / ACCOUNT_ROW_HEIGHT) - ACCOUNT_ROW_OVERSCAN)
+    const end = Math.min(
+      accounts.length,
+      Math.ceil((viewport.scrollTop + viewport.clientHeight) / ACCOUNT_ROW_HEIGHT) + ACCOUNT_ROW_OVERSCAN
+    )
+    setRange(current => current.start === start && current.end === end ? current : { start, end })
+  }, [accounts.length])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return undefined
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(updateRange) : null
+    observer?.observe(viewport)
+    window.addEventListener('resize', updateRange)
+    updateRange()
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', updateRange)
+    }
+  }, [updateRange])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    viewport.scrollTop = 0
+    pendingFocusId.current = ''
+    updateRange()
+  }, [resetKey, updateRange])
+
+  useEffect(() => {
+    const id = pendingFocusId.current
+    if (!id) return
+    const row = rowRefs.current.get(id)
+    if (!row) return
+    pendingFocusId.current = ''
+    row.focus()
+  }, [range])
+
+  const onRowKeyDown = useCallback((event, index) => {
+    const viewport = viewportRef.current
+    if (!viewport || !accounts.length) return
+    const pageRows = Math.max(1, Math.floor(viewport.clientHeight / ACCOUNT_ROW_HEIGHT))
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? accounts.length - 1
+        : event.key === 'PageUp'
+          ? Math.max(0, index - pageRows)
+          : event.key === 'PageDown'
+            ? Math.min(accounts.length - 1, index + pageRows)
+            : event.key === 'ArrowUp'
+              ? index - 1
+              : event.key === 'ArrowDown'
+                ? index + 1
+                : index
+    if (nextIndex === index || nextIndex < 0 || nextIndex >= accounts.length) return
+    event.preventDefault()
+    const next = accounts[nextIndex]
+    const nextRow = rowRefs.current.get(next.id)
+    if (nextRow) {
+      nextRow.focus()
+      return
+    }
+    pendingFocusId.current = next.id
+    viewport.scrollTop = nextIndex * ACCOUNT_ROW_HEIGHT
+    updateRange()
+  }, [accounts, updateRange])
+
+  const start = Math.min(range.start, accounts.length)
+  const end = Math.min(Math.max(start, range.end), accounts.length)
+  const visibleAccounts = accounts.slice(start, end)
+
+  return (
+    <div ref={viewportRef} className="account-list-scroll" onScroll={updateRange}>
+      <div aria-hidden="true" style={{ height: start * ACCOUNT_ROW_HEIGHT }} />
+      {visibleAccounts.map((account, offset) => (
+        <AccountRowItem
+          key={account.id}
+          account={account}
+          groupName={groupNames.get(account.groupId)}
+          index={start + offset}
+          selected={selectedAccountId === account.id}
+          rowRefs={rowRefs}
+          onKeyDown={onRowKeyDown}
+          onSelect={onSelect}
+        />
+      ))}
+      <div aria-hidden="true" style={{ height: (accounts.length - end) * ACCOUNT_ROW_HEIGHT }} />
+    </div>
+  )
+}
+
 export function FullVault({ model, actions }) {
   const {
     themeStyle,
@@ -145,6 +289,11 @@ export function FullVault({ model, actions }) {
     }
     return map
   }, [snapshot.groups])
+
+  const groupNameById = useMemo(
+    () => new Map(snapshot.groups.map(group => [group.id, group.name])),
+    [snapshot.groups]
+  )
 
   const getGroupAccountCount = useCallback(
     (groupId) => {
@@ -446,42 +595,19 @@ export function FullVault({ model, actions }) {
                 options={ACCOUNT_SORT_OPTIONS}
               />
             </div>
-            <div className="account-list-scroll">
-              {filteredAccounts.length === 0 ? (
+            {filteredAccounts.length === 0 ? (
+              <div className="account-list-scroll">
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyAccountHint()} />
-              ) : (
-                filteredAccounts.map((account) => (
-                  <button
-                    type="button"
-                    key={account.id}
-                    aria-pressed={Boolean(selectedAccount && selectedAccount.id === account.id)}
-                    className={
-                      'account-row' + (selectedAccount && selectedAccount.id === account.id ? ' is-active' : '')
-                    }
-                    onClick={() => selectAccount(account)}
-                  >
-                    <div className="account-row-head">
-                      <AccountMark account={account} />
-                      <div className="account-row-content">
-                        <span className="account-row-title">
-                          <strong>{account.title || '未命名账号'}</strong>
-                          {account.favorite && <StarFilled className="account-row-favorite" aria-label="已收藏" />}
-                        </span>
-                        <span className="account-row-user">{account.username || '未填写用户名'}</span>
-                        <span className="account-row-link">
-                          {account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}
-                        </span>
-                      </div>
-                      <span className="account-group-tag" title={account.groupPath?.join(' / ')}>
-                        {account.groupPath?.at(-1) ||
-                          snapshot.groups.find((group) => group.id === account.groupId)?.name ||
-                          '未分组'}
-                      </span>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
+              </div>
+            ) : (
+              <VirtualAccountList
+                accounts={filteredAccounts}
+                groupNames={groupNameById}
+                selectedAccountId={selectedAccount?.id || ''}
+                resetKey={JSON.stringify([query, groupFilter, accountSort])}
+                onSelect={selectAccount}
+              />
+            )}
           </section>
           <AccountInspector
             model={{

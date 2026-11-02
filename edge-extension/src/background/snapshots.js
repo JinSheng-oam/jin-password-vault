@@ -3,9 +3,8 @@ import { hasStoredPairing, callBridge, getPreferences, getVaultMode } from './ru
 import { activeTab, sanitizeTab } from './tabs'
 import { getSessionMaps, captureIsFresh } from './state'
 
-export const getSnapshotCurrent = async () => {
-  const paired = await hasStoredPairing()
-  const tab = await activeTab()
+export const getSnapshotCurrent = async (preferencesRequest = null) => {
+  const [paired, tab] = await Promise.all([hasStoredPairing(), activeTab()])
   if (!paired)
     return {
       connection: 'unpaired',
@@ -44,7 +43,7 @@ export const getSnapshotCurrent = async () => {
     callBridge('groups.list'),
     callBridge('accounts.search', { query: '' }),
     getSessionMaps(),
-    getPreferences()
+    preferencesRequest || getPreferences()
   ])
   const rawPending = tab && maps.pendingLogins[String(tab.id)]
   let pending = null
@@ -74,10 +73,20 @@ export const getSnapshotCurrent = async () => {
   }
 }
 
-export const getSnapshot = async () => ({
-  ...(await getSnapshotCurrent()),
-  preferences: await getPreferences(),
-  shortcuts: await chrome.commands.getAll(),
-  vaultMode: await getVaultMode(),
-  standaloneExists: Boolean((await chrome.storage.local.get('standaloneVault')).standaloneVault)
-})
+export const getSnapshot = async () => {
+  const preferencesRequest = getPreferences()
+  const [snapshot, preferences, shortcuts, vaultMode, local] = await Promise.all([
+    getSnapshotCurrent(preferencesRequest),
+    preferencesRequest,
+    chrome.commands.getAll(),
+    getVaultMode(),
+    chrome.storage.local.get('standaloneVault')
+  ])
+  return {
+    ...snapshot,
+    preferences,
+    shortcuts,
+    vaultMode,
+    standaloneExists: Boolean(local.standaloneVault)
+  }
+}

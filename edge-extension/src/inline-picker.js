@@ -6,7 +6,8 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
   let matches = []
   let formToken = ''
   let listeners = null
-  let positionTimer = null
+  let positionFrame = null
+  let positionObserver = null
   let shadow = null
   let matchSignature = ''
   let dismissedField = null
@@ -14,7 +15,8 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
 
   const hide = () => {
     if (listeners) listeners.abort()
-    if (positionTimer) clearInterval(positionTimer)
+    if (positionFrame !== null) cancelAnimationFrame(positionFrame)
+    positionObserver?.disconnect()
     if (host) host.remove()
     host = null
     shadow = null
@@ -22,7 +24,8 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     menu = null
     field = null
     listeners = null
-    positionTimer = null
+    positionFrame = null
+    positionObserver = null
   }
 
   const position = () => {
@@ -50,6 +53,14 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     const height = menu.hidden ? 220 : menu.getBoundingClientRect().height
     const below = rect.bottom + 6
     menu.style.top = `${below + height <= window.innerHeight - 8 ? below : Math.max(8, rect.top - height - 6)}px`
+  }
+
+  const schedulePosition = () => {
+    if (positionFrame !== null) return
+    positionFrame = requestAnimationFrame(() => {
+      positionFrame = null
+      position()
+    })
   }
 
   const select = async account => {
@@ -117,6 +128,10 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     menu.hidden = true
     menu.setAttribute('role', 'region')
     menu.setAttribute('aria-label', '此网站的账号选择')
+    positionObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(schedulePosition) : null
+    for (const target of [document.documentElement, document.body, menu]) {
+      if (target) positionObserver?.observe(target)
+    }
     trigger.addEventListener('click', event => {
       if (!event.isTrusted) return
       menu.hidden = !menu.hidden
@@ -128,11 +143,8 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     shadow.append(style, trigger, menu)
     document.documentElement.appendChild(host)
     listeners = new AbortController()
-    window.addEventListener('scroll', position, { capture: true, passive: true, signal: listeners.signal })
-    window.addEventListener('resize', position, { signal: listeners.signal })
-    positionTimer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') position()
-    }, 400)
+    window.addEventListener('scroll', schedulePosition, { capture: true, passive: true, signal: listeners.signal })
+    window.addEventListener('resize', schedulePosition, { signal: listeners.signal })
     document.addEventListener('keydown', event => {
       if (!event.isTrusted) return
       if (event.key === 'Escape') { menu.hidden = true; dismissedField = field; trigger.setAttribute('aria-expanded', 'false') }
@@ -176,9 +188,14 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     }
     if (host && !host.isConnected) hide()
     if (!host) create()
+    const previousField = field
     host.dataset.themeStyle = activeTheme
     matches = nextMatches
     field = nextField
+    if (previousField !== field) {
+      if (previousField) positionObserver?.unobserve(previousField)
+      positionObserver?.observe(field)
+    }
     formToken = nextFormToken
     matchSignature = signature
     trigger.textContent = matches.length ? `${matches.length} 账号` : state?.state === 'locked' ? '解锁' : '账号'
@@ -237,5 +254,10 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     position()
   }
 
-  return { show, hide, reposition: position }
+  return {
+    show,
+    hide,
+    reposition: schedulePosition,
+    hasField: () => Boolean(host && field)
+  }
 }

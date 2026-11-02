@@ -158,12 +158,15 @@ const handle = (channel, callback) =>
   })
 
 const safeSnapshot = async () => {
-  const status = await vault.call('session.status')
+  const heartbeat = vault.heartbeat()
+  const status = heartbeat.session
+  const localRevision = heartbeat.sync.localRevision
   const stored = await storage.get('standaloneVault')
   const initialized = Boolean(stored.standaloneVault)
   if (!initialized)
     return {
       ...status,
+      localRevision,
       initialized: false,
       connection: 'unpaired',
       vaultMode: 'standalone',
@@ -174,6 +177,7 @@ const safeSnapshot = async () => {
   if (!status.unlocked)
     return {
       ...status,
+      localRevision,
       initialized: true,
       connection: 'locked',
       vaultMode: 'standalone',
@@ -185,7 +189,7 @@ const safeSnapshot = async () => {
     vault.call('groups.list'),
     vault.call('accounts.search', { query: '' })
   ])
-  return { ...status, connection: 'unlocked', vaultMode: 'standalone', groups, accounts, standaloneExists: true }
+  return { ...status, localRevision, connection: 'unlocked', vaultMode: 'standalone', groups, accounts, standaloneExists: true }
 }
 
 const readUtoolsBackup = async (password) => {
@@ -221,6 +225,7 @@ const applyAutoLockPolicy = () => {
 }
 
 handle('desktop:status', safeSnapshot)
+handle('desktop:heartbeat', () => vault.heartbeat())
 
 handle('desktop:create-local', async (_, password) => {
   const secret = String(password || '')
@@ -276,6 +281,7 @@ handle('desktop:rpc', async (_, method, params = {}) => {
       'accounts.create',
       'accounts.update',
       'accounts.delete',
+      'accounts.markUsed',
       'groups.create',
       'groups.update',
       'groups.delete',
@@ -494,7 +500,9 @@ handle('desktop:copy-account-field', async (_, accountId, field) => {
   try {
     if (!account[field]) throw new Error(field === 'password' ? '该账号没有保存密码' : '该账号没有填写用户名')
     copyToClipboard(account[field])
-    await vault.call('accounts.markUsed', { id: account.id, expectedRev: account.rev }).catch(() => {})
+    await vault.call('accounts.markUsed', { id: account.id, expectedRev: account.rev })
+      .then(() => emit('state-changed'))
+      .catch(() => {})
     return true
   } finally {
     if (Object.prototype.hasOwnProperty.call(account, 'password')) account.password = ''

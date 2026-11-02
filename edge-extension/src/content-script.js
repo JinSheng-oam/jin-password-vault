@@ -31,11 +31,14 @@ const installContent = () => {
   let nextFieldToken = 0
   const fieldTokens = new WeakMap()
   const autoAttemptedFields = new WeakSet()
+  const loginInputs = new Set()
   let lastFocusedField = null
-  const loginFields = () => findLoginFields(document, lastFocusedField?.isConnected ? lastFocusedField : undefined)
+  const loginFields = () => findLoginFields(document, lastFocusedField?.isConnected ? lastFocusedField : undefined, loginInputs)
   const anchorFor = fields => fields.password || fields.username
   const pickerField = fields => lastFocusedField === fields.username ? fields.username : anchorFor(fields)
-  const observedRoots = new WeakSet()
+  const observedRoots = new Set()
+  let structureObserver = null
+  let fieldObserver = null
   let promptSerial = 0
   const savePrompt = createSavePrompt(async (type, payload) => {
     try {
@@ -81,18 +84,20 @@ const installContent = () => {
     const response = await sendRuntimeMessage({ source: 'utpm-content', type: 'OPEN_INLINE_VAULT', payload: { pageUrl: location.href } })
     if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的墨闸打开密码库')
   }, () => scheduleFormStateReport(true))
+  let pickerRepositionTimer = null
+  const schedulePickerReposition = () => {
+    if (!picker.hasField() || document.visibilityState === 'hidden' || pickerRepositionTimer) return
+    pickerRepositionTimer = setTimeout(() => {
+      pickerRepositionTimer = null
+      picker.reposition()
+    }, 400)
+  }
 
   const reportFormState = async (force = false) => {
     if (!isExtensionContextValid()) return
     const fields = loginFields()
     const anchor = anchorFor(fields)
     const formToken = tokenFor(anchor)
-    for (const root of collectLoginRoots()) {
-      if (!observedRoots.has(root)) {
-        observedRoots.add(root)
-        observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'autocomplete', 'disabled', 'readonly', 'hidden', 'style', 'class'] })
-      }
-    }
     const pageUrl = location.href
     const signature = [formToken, tokenFor(fields.username), tokenFor(pickerField(fields)), fields.passwordCount, pageUrl].join('|')
     if (!force && signature === lastFormSignature) return picker.reposition()
@@ -136,6 +141,133 @@ const installContent = () => {
     }, 180)
   }
 
+  const isElement = node => node?.nodeType === Node.ELEMENT_NODE
+  const scopeHasLoginControl = scope =>
+    scope instanceof HTMLInputElement || scope instanceof HTMLFormElement || Boolean(scope.querySelector?.('input, form'))
+  const addScopeInputs = scope => {
+    let changed = false
+    if (scope instanceof HTMLInputElement && !loginInputs.has(scope)) {
+      loginInputs.add(scope)
+      changed = true
+    }
+    for (const input of scope.querySelectorAll('input')) {
+      if (loginInputs.has(input)) continue
+      loginInputs.add(input)
+      changed = true
+    }
+    return changed
+  }
+  const observeRoot = root => {
+    if (!structureObserver || observedRoots.has(root)) return
+    if (root.nodeType !== Node.DOCUMENT_NODE && root.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return
+    observedRoots.add(root)
+    structureObserver.observe(root, { childList: true, subtree: true })
+  }
+  const refreshFieldObservation = () => {
+    if (!fieldObserver) return
+    fieldObserver.disconnect()
+    const targets = new Set()
+    for (const input of loginInputs) {
+      if (!input.isConnected) continue
+      let current = input
+      while (current && current.nodeType === Node.ELEMENT_NODE) {
+        targets.add(current)
+        current = current.parentElement || current.getRootNode().host || null
+      }
+    }
+    for (const target of targets) {
+      fieldObserver.observe(target, {
+        attributes: true,
+        attributeFilter: ['type', 'autocomplete', 'disabled', 'readonly', 'hidden', 'inert', 'aria-hidden', 'style', 'class']
+      })
+    }
+  }
+  const registerRoots = roots => {
+    let inputsChanged = false
+    for (const root of roots) {
+      observeRoot(root)
+      inputsChanged = addScopeInputs(root) || inputsChanged
+    }
+    if (inputsChanged) refreshFieldObservation()
+    return inputsChanged
+  }
+  const discoverPageRoots = () => registerRoots(collectLoginRoots(document))
+  const discoverRoot = root => registerRoots(collectLoginRoots(root))
+  const removeSubtree = node => {
+    if (!isElement(node)) return { relevant: false, inputsChanged: false, removedRoot: false }
+    let relevant = false
+    let inputsChanged = false
+    let removedRoot = false
+    for (const scope of collectLoginRoots(node)) {
+      relevant = scopeHasLoginControl(scope) || relevant
+      if (scope instanceof HTMLInputElement && loginInputs.delete(scope)) inputsChanged = true
+      for (const input of scope.querySelectorAll('input')) {
+        if (loginInputs.delete(input)) inputsChanged = true
+      }
+      if (scope.nodeType === Node.DOCUMENT_FRAGMENT_NODE && scope.host) {
+        observedRoots.delete(scope)
+        removedRoot = true
+      }
+    }
+    return { relevant, inputsChanged, removedRoot }
+  }
+  const addSubtree = node => {
+    if (!isElement(node)) return { relevant: false, inputsChanged: false }
+    let relevant = false
+    let inputsChanged = false
+    for (const scope of collectLoginRoots(node)) {
+      relevant = scopeHasLoginControl(scope) || relevant
+      inputsChanged = addScopeInputs(scope) || inputsChanged
+      if (scope.nodeType === Node.DOCUMENT_FRAGMENT_NODE) observeRoot(scope)
+    }
+    return { relevant, inputsChanged }
+  }
+  structureObserver = new MutationObserver(mutations => {
+    if (!isExtensionContextValid()) {
+      structureObserver.disconnect()
+      fieldObserver?.disconnect()
+      return
+    }
+    if (mutations.length) schedulePickerReposition()
+    let relevant = false
+    let inputsChanged = false
+    let removedRoot = false
+    for (const mutation of mutations) {
+      if (mutation.target instanceof HTMLFormElement) relevant = true
+      const targetRoot = mutation.target.getRootNode()
+      if (targetRoot.nodeType === Node.DOCUMENT_FRAGMENT_NODE && targetRoot.host && !observedRoots.has(targetRoot)) {
+        registerRoots(collectLoginRoots(targetRoot))
+      } else if (mutation.target instanceof Element && mutation.target.shadowRoot && !observedRoots.has(mutation.target.shadowRoot)) {
+        registerRoots(collectLoginRoots(mutation.target.shadowRoot))
+      }
+      for (const node of mutation.removedNodes) {
+        const result = removeSubtree(node)
+        relevant = result.relevant || relevant
+        inputsChanged = result.inputsChanged || inputsChanged
+        removedRoot = result.removedRoot || removedRoot
+      }
+      for (const node of mutation.addedNodes) {
+        const result = addSubtree(node)
+        relevant = result.relevant || relevant
+        inputsChanged = result.inputsChanged || inputsChanged
+      }
+    }
+    if (removedRoot) {
+      structureObserver.disconnect()
+      for (const root of observedRoots) {
+        if (root.nodeType === Node.DOCUMENT_NODE || root.host?.isConnected) {
+          structureObserver.observe(root, { childList: true, subtree: true })
+        } else {
+          observedRoots.delete(root)
+        }
+      }
+    }
+    if (inputsChanged) refreshFieldObservation()
+    if (relevant) scheduleFormStateReport()
+  })
+  fieldObserver = new MutationObserver(() => scheduleFormStateReport())
+  discoverPageRoots()
+
   const automaticFill = (credential, formToken) => {
     const fields = loginFields()
     const anchor = anchorFor(fields)
@@ -148,7 +280,7 @@ const installContent = () => {
     }
     autoAttemptedFields.add(anchor)
     try {
-      return fillCredential(credential, document, anchor)
+      return fillCredential(credential, document, anchor, loginInputs)
     } catch (error) {
       autoAttemptedFields.delete(anchor)
       throw error
@@ -188,10 +320,10 @@ const installContent = () => {
           throw new Error('登录表单已变化，请重试')
         }
         const result = message.type === 'FILL_GENERATED_PASSWORD'
-          ? fillGeneratedPassword(message.payload.password, document, anchorFor(loginFields()))
+          ? fillGeneratedPassword(message.payload.password, document, anchorFor(loginFields()), loginInputs)
           : message.payload.automatic
           ? automaticFill(message.payload, message.payload.formToken)
-          : fillCredential(message.payload, document, anchorFor(loginFields()))
+          : fillCredential(message.payload, document, anchorFor(loginFields()), loginInputs)
         sendResponse({ ok: true, result })
       } catch (error) {
         sendResponse({ ok: false, error: error.message || '自动填充失败' })
@@ -240,23 +372,16 @@ const installContent = () => {
     if (event.isTrusted && event.key === 'Enter' && !event.isComposing && event.target instanceof HTMLInputElement && event.target.type === 'password' && !event.target.form) captureLogin(document)
   }, true)
 
-  const observer = new MutationObserver(mutations => {
-    if (!isExtensionContextValid()) {
-      observer.disconnect()
-      return
-    }
-    const hasRelevantNode = mutations.some(mutation => mutation.type === 'attributes'
-      ? mutation.target.matches('input') || Boolean(mutation.target.querySelector('input'))
-      : [...mutation.addedNodes, ...mutation.removedNodes].some(node => {
-        if (node.nodeType !== Node.ELEMENT_NODE) return false
-        return node.matches('input, form') || Boolean(node.querySelector('input, form')) || Boolean(node.shadowRoot)
-      }))
-    if (hasRelevantNode) scheduleFormStateReport()
-  })
   document.addEventListener('focusin', event => {
     const field = event.composedPath()[0]
     if (field instanceof HTMLInputElement && ['text', 'email', 'tel', 'password'].includes(field.type)) {
       lastFocusedField = field
+      const root = field.getRootNode()
+      if (root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && root.host) discoverRoot(root)
+      else if (!loginInputs.has(field)) {
+        loginInputs.add(field)
+        refreshFieldObservation()
+      }
       scheduleFormStateReport(true)
     }
   })
@@ -281,7 +406,10 @@ const installContent = () => {
   refreshCapturePrompt()
   // Existing custom elements can attach a shadow tree without mutating the light
   // DOM. Bounded startup rescans cover asynchronous component initialization.
-  for (const delay of [500, 1500, 4000]) setTimeout(() => scheduleFormStateReport(), delay)
+  for (const delay of [1500, 4000]) setTimeout(() => {
+    discoverPageRoots()
+    scheduleFormStateReport()
+  }, delay)
 
   let statusHost = null
   let statusTimer = null

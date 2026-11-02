@@ -9,6 +9,7 @@ ipcRenderer.on('desktop:event', (_, message) => {
 
 contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   status: () => ipcRenderer.invoke('desktop:status'),
+  heartbeat: () => ipcRenderer.invoke('desktop:heartbeat'),
   createLocal: password => ipcRenderer.invoke('desktop:create-local', String(password || '')),
   connect: options => ipcRenderer.invoke('desktop:connect', options),
   unlock: password => ipcRenderer.invoke('desktop:unlock', String(password || '')),

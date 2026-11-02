@@ -44,6 +44,8 @@ import { BatchTagModal } from './ui/BatchTagModal'
 import { GroupModal } from './ui/GroupModal'
 import { GroupDeleteModal } from './ui/GroupDeleteModal'
 
+const ACCOUNT_TEXT_COLLATOR = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
 export function App() {
   const [snapshot, setSnapshot] = useState({
     initialized: false,
@@ -114,6 +116,8 @@ export function App() {
   const pageSize = 500
   const searchRef = useRef(null)
   const groupTabsRef = useRef(null)
+  const heartbeatRef = useRef(null)
+  const heartbeatBusyRef = useRef(false)
   const [tabScroll, setTabScroll] = useState({ left: false, right: false })
   const groupTabsSignature = JSON.stringify((snapshot.groups || []).map((group) => [group.id, group.name]))
 
@@ -149,17 +153,24 @@ export function App() {
       const statusData = await desk.status()
       setSnapshot(statusData)
       if (statusData.unlocked) {
-        try {
-          setSyncStatus(await desk.call('sync.status'))
-          setTrashList(await desk.call('trash.list'))
-        } catch (_) {
-          setSyncStatus(null)
+        const [syncResult, trashResult] = await Promise.allSettled([
+          desk.call('sync.status'),
+          desk.call('trash.list')
+        ])
+        const nextSync = syncResult.status === 'fulfilled' ? syncResult.value : null
+        setSyncStatus(nextSync)
+        if (trashResult.status === 'fulfilled') setTrashList(trashResult.value)
+        heartbeatRef.current = {
+          unlocked: true,
+          localRevision: statusData.localRevision ?? null
         }
       } else {
+        heartbeatRef.current = { unlocked: false, localRevision: null }
         setSyncStatus(null)
         setTrashList([])
       }
     } catch (failure) {
+      heartbeatRef.current = null
       setSnapshot({
         initialized: true,
         unlocked: false,
@@ -173,6 +184,35 @@ export function App() {
       setLoading(false)
     }
   }, [])
+
+  const pollHeartbeat = useCallback(async () => {
+    if (heartbeatBusyRef.current) return
+    heartbeatBusyRef.current = true
+    try {
+      const heartbeat = await desk.heartbeat()
+      const unlocked = Boolean(heartbeat?.session?.unlocked)
+      const sync = heartbeat?.sync || null
+      const localRevision = sync?.localRevision ?? null
+      const previous = heartbeatRef.current
+      heartbeatRef.current = { unlocked, localRevision }
+
+      if (!previous || previous.unlocked !== unlocked ||
+          (unlocked && previous.localRevision !== null && previous.localRevision !== localRevision)) {
+        await refresh()
+        return
+      }
+      if (!unlocked || !sync) return
+      setSyncStatus(current => {
+        if (!current) return current
+        const changed = Object.keys(sync).some(key => !Object.is(current[key], sync[key]))
+        return changed ? { ...current, ...sync } : current
+      })
+    } catch (_) {
+      // Keep the last full snapshot visible if the lightweight status request fails.
+    } finally {
+      heartbeatBusyRef.current = false
+    }
+  }, [refresh])
 
   const openAiManager = async () => {
     try {
@@ -196,9 +236,13 @@ export function App() {
 
   useEffect(() => {
     refresh()
-    const timer = setInterval(refresh, 5000)
+    const timer = setInterval(() => {
+      if (!document.hidden) pollHeartbeat()
+    }, 5000)
+    const onVisibility = () => { if (!document.hidden) pollHeartbeat() }
     const onOnline = () => desk.call('sync.wake').then(refresh).catch(() => {})
     window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisibility)
     const off = desk.onEvent((event) => {
       if (event === 'quick-picker') refresh().then(() => setQuick(true))
       if (event === 'locked') {
@@ -214,8 +258,9 @@ export function App() {
       clearInterval(timer)
       off()
       window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refresh])
+  }, [refresh, pollHeartbeat])
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -321,12 +366,13 @@ export function App() {
 
   // 可见账号列表（支持回收站、常用、多级分组子树、多标签交集、搜索）
   const visibleAccounts = useMemo(() => {
+    const normalizedQuery = query.toLocaleLowerCase()
     if (viewTrash) {
       return trashList.filter((account) =>
         [account.title, account.username, account.link, account.remark]
           .join('\n')
           .toLocaleLowerCase()
-          .includes(query.toLocaleLowerCase())
+          .includes(normalizedQuery)
       )
     }
 
@@ -336,14 +382,14 @@ export function App() {
       if (favoritesOnly && !account.favorite) return false
       if (groupId && (!descendantGroupIds || !descendantGroupIds.has(account.groupId))) return false
       if (tagFilters.length > 0) {
-        const accTags = extractTags(account)
+        const accTags = Array.isArray(account.tags) ? account.tags : extractTags(account)
         if (!tagFilters.every((t) => accTags.includes(t))) return false
       }
       if (query) {
         const pool = [account.title, account.username, account.link, account.remark, ...(account.groupPath || [])]
           .join('\n')
           .toLocaleLowerCase()
-        if (!pool.includes(query.toLocaleLowerCase())) return false
+        if (!pool.includes(normalizedQuery)) return false
       }
       return true
     })
@@ -361,7 +407,9 @@ export function App() {
           : sort.field === 'createAt'
           ? right.createAt || 0
           : right[sort.field] || ''
-      const result = String(a).localeCompare(String(b), 'zh-CN', { numeric: true, sensitivity: 'base' })
+      const result = sort.field === 'lastUsedAt' || sort.field === 'createAt'
+        ? Number(a) - Number(b)
+        : ACCOUNT_TEXT_COLLATOR.compare(String(a), String(b))
       return sort.direction === 'asc' ? result : -result
     })
   }, [snapshot.accounts, viewTrash, trashList, groupId, groupsById, favoritesOnly, tagFilters, query, sort])

@@ -9,6 +9,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 112px;
   padding: 10px 12px;
   border: 1px solid var(--vault-border);
   border-radius: 8px;
@@ -445,7 +447,9 @@
 
 .account-list-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   max-height: calc(100vh - 232px);
 }
 
@@ -453,6 +457,12 @@
 .account-row {
   display: flex;
   width: 100%;
+  height: 72px;
+  min-height: 72px;
+  max-height: 72px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  overflow: hidden;
   padding: 10px 14px;
   border: 0;
   border-bottom: 1px solid var(--vault-border);

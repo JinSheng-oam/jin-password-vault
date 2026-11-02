@@ -71,6 +71,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   let key = null
   let sessionKey = ''
   let local = null
+  let materializedState = null
+  let materializedDocuments = null
+  let materializedGroupsById = null
   let header = null
   let expiresAt = 0
   let autoLockMode = 'time'
@@ -86,6 +89,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   let pendingLogout = Promise.resolve()
   const controllers = new Set()
   const previews = new Map()
+  const clearDocumentIndex = () => {
+    materializedState = null
+    materializedDocuments = null
+    materializedGroupsById = null
+  }
   const markSessionActive = active => {
     const task = markerTail.then(() => active ? storage.set({ standaloneSessionActive: true }) : storage.remove('standaloneSessionActive'))
     markerTail = task.catch(() => {})
@@ -104,6 +112,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   const lock = async () => {
     generation++
     key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
+    clearDocumentIndex()
     coordinator.stop(); remoteCache = {}; sessionTimerApi.clearTimeout(sessionTimer); previews.clear()
     controllers.forEach(controller => controller.abort())
     await Promise.all([persistSessionState(null), markSessionActive(false)])
@@ -149,7 +158,21 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   }
   const lockOnImmediate = () => autoLockMode === 'immediately' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
   const lockOnSystemLock = () => autoLockMode === 'system-lock' && key ? expireSession() : Promise.resolve({ unlocked: Boolean(key) })
-  const syncStatus = () => ({ ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId: local?.deviceId, writeMode: local?.writeMode, maintenance }), enabled: Boolean(local?.connection), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', requiresCredentials: Boolean(local?.connection && !local.connection.password), busy: syncing, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0, error, url: local?.connection?.url || '', username: local?.connection?.username || '', warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : '' })
+  const syncStatus = () => ({
+    ...runtime.status(),
+    ...syncDiagnostics({ state: local?.state, deviceId: local?.deviceId, writeMode: local?.writeMode, maintenance }),
+    enabled: Boolean(local?.connection),
+    syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional',
+    requiresCredentials: Boolean(local?.connection && !local.connection.password),
+    busy: syncing,
+    pending: local?.pending || 0,
+    conflicts: local ? core.conflicts(local.state).length : 0,
+    lastSuccess: local?.lastSuccess || 0,
+    error,
+    url: local?.connection?.url || '',
+    username: local?.connection?.username || '',
+    warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : ''
+  })
   const decryptJournal = async (envelope, expected, revision) => {
     assertKey(expected, revision, false)
     return openValue(expected, envelope, headerFor(envelope))
@@ -479,13 +502,30 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     } finally { plain.fill(0) }
   }
   const revisionFor = id => core.stable(local.state.records[id])
-  const documents = () => core.materialize(local.state)
+  const documents = () => {
+    const state = local?.state
+    if (!state) return []
+    if (state !== materializedState) {
+      materializedState = state
+      materializedDocuments = core.materialize(state)
+      materializedGroupsById = new Map(
+        materializedDocuments
+          .filter(doc => doc._id.startsWith('group/'))
+          .map(group => [group._id, group])
+      )
+    }
+    return materializedDocuments
+  }
+  const groupsById = () => {
+    documents()
+    return materializedGroupsById || new Map()
+  }
   const getDoc = id => {
     const doc = documents().find(item => item._id === id)
     if (!doc) throw new Error('记录不存在，请刷新')
-    return doc
+    return core.clone(doc)
   }
-  const view = async (doc, includePassword = false) => {
+  const view = async (doc, includePassword = false, groupIndex = null) => {
     if (doc._id.startsWith('device/') || doc._id.startsWith('recovery/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name || '回收记录', updateAt: doc.lastSeen || doc.deletedAt || 0 }
     if (doc._id.startsWith('group/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name, parentId: doc.parentId || '', icon: doc.icon || '' }
     const result = { id: doc._id, rev: revisionFor(doc._id), groupId: doc.groupId, favorite: Boolean(doc.favorite), lastUsedAt: doc.lastUsedAt || 0, updateAt: doc.updateAt || 0, createAt: doc.createAt || 0, groupPath: [] }
@@ -493,8 +533,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     for (const field of ['title', 'username', 'link', 'remark', ...(includePassword ? ['password'] : [])]) result[field] = await decodeField(doc[field])
     result.tags = entryTags({ ...doc, remark: result.remark })
     result.tagsVersion = Array.isArray(doc.tags) ? 1 : 0
-    let group = documents().find(item => item._id === doc.groupId); const seen = new Set()
-    while (group && !seen.has(group._id)) { seen.add(group._id); result.groupPath.unshift(group.name); group = documents().find(item => item._id === group.parentId) }
+    const groupLookup = groupIndex || groupsById()
+    let group = groupLookup.get(doc.groupId); const seen = new Set()
+    while (group && !seen.has(group._id)) { seen.add(group._id); result.groupPath.unshift(group.name); group = groupLookup.get(group.parentId) }
     return result
   }
   const writeDoc = async (id, doc) => {
@@ -644,7 +685,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (code.length > 2800) throw new Error('连接配置过长，请在手机手动填写')
       return { code, expiresAt, url: connection.url }
     }
-    if (method === 'ai.snapshot') return { revision: core.stable(local.state), docs: documents() }
+    if (method === 'ai.snapshot') return { revision: core.stable(local.state), docs: core.clone(documents()) }
     if (method === 'ai.commit') {
       const changes = params.changes
       if (params.expectedRevision !== core.stable(local.state)) throw new Error('密码库已变化，请刷新范围并重新预览')
@@ -728,7 +769,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (method === 'groups.list') return Promise.all(documents().filter(doc => doc._id.startsWith('group/')).map(doc => view(doc)))
     if (method === 'accounts.search') {
       const query = String(params.query || '').toLocaleLowerCase()
-      const accounts = await Promise.all(documents().filter(doc => doc._id.startsWith('account/')).map(doc => view(doc)))
+      const groupIndex = groupsById()
+      const accounts = await Promise.all(documents().filter(doc => doc._id.startsWith('account/')).map(doc => view(doc, false, groupIndex)))
       return accounts.filter(account => [account.title, account.username, account.link, ...account.groupPath].join('\n').toLocaleLowerCase().includes(query))
     }
     if (method === 'accounts.get') return view(getDoc(params.id), params.includePassword !== false)
@@ -976,7 +1018,36 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     await writeDoc(id, doc)
     return view(doc, !isGroup && method !== 'accounts.markUsed')
   }
-  return { wake: () => coordinator.wake(), coordinator, connect: params => queue(() => connect(params)), createLocal: password => queue(() => createLocal(password)), lock, lockOnImmediate, lockOnSystemLock, setAutoLockPolicy, restoreSession, call: (method, params = {}) => {
+  return {
+    wake: () => coordinator.wake(),
+    coordinator,
+    connect: params => queue(() => connect(params)),
+    createLocal: password => queue(() => createLocal(password)),
+    lock,
+    lockOnImmediate,
+    lockOnSystemLock,
+    setAutoLockPolicy,
+    restoreSession,
+    heartbeat: () => {
+      const session = status()
+      const sync = runtime.status()
+      return {
+        session,
+        sync: {
+          ...sync,
+          enabled: Boolean(local?.connection),
+          syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional',
+          requiresCredentials: Boolean(local?.connection && !local.connection.password),
+          busy: syncing,
+          pending: local?.pending || 0,
+          lastSuccess: local?.lastSuccess || 0,
+          localRevision: local?.managementRevision || 0,
+          error,
+          url: local?.connection?.url || ''
+        }
+      }
+    },
+    call: (method, params = {}) => {
     if (method === 'session.lock') return lock()
     if (method === 'session.status') return Promise.resolve(status())
     if (method === 'sync.wake') return coordinator.wake().then(syncStatus)

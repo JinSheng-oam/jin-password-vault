@@ -2,8 +2,19 @@ const USERNAME_AUTOCOMPLETE = new Set(['username', 'email'])
 
 export const collectLoginRoots = (root = document) => {
   const roots = [root]
-  for (const element of root.querySelectorAll('*')) {
-    if (element.shadowRoot) roots.push(...collectLoginRoots(element.shadowRoot))
+  const seen = new Set(roots)
+  for (let index = 0; index < roots.length; index += 1) {
+    const scope = roots[index]
+    if (scope.nodeType === Node.ELEMENT_NODE && scope.shadowRoot && !seen.has(scope.shadowRoot)) {
+      seen.add(scope.shadowRoot)
+      roots.push(scope.shadowRoot)
+    }
+    for (const element of scope.querySelectorAll('*')) {
+      if (element.shadowRoot && !seen.has(element.shadowRoot)) {
+        seen.add(element.shadowRoot)
+        roots.push(element.shadowRoot)
+      }
+    }
   }
   return roots
 }
@@ -26,8 +37,12 @@ export const activeLoginElement = (root = document) => {
   return active
 }
 
-export const findLoginFields = (root = document, preferred = activeLoginElement(root)) => {
-  const rawInputs = collectLoginRoots(root).flatMap(scope => [...scope.querySelectorAll('input')])
+export const findLoginFields = (root = document, preferred = activeLoginElement(root), indexedInputs = null) => {
+  const rawInputs = indexedInputs
+    ? [...indexedInputs].filter(input => input.isConnected && (
+      root.nodeType === Node.DOCUMENT_NODE || root === input.getRootNode() || root.contains(input)
+    ))
+    : collectLoginRoots(root).flatMap(scope => [...scope.querySelectorAll('input')])
   const inputs = rawInputs.filter(usableInput)
   const active = preferred
   const passwordInputs = inputs.filter(input => input.type === 'password')
@@ -61,8 +76,8 @@ const setNativeValue = (input, value) => {
   input.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
 }
 
-export const fillCredential = (credential, root = document, preferred) => {
-  const fields = findLoginFields(root, preferred)
+export const fillCredential = (credential, root = document, preferred, indexedInputs = null) => {
+  const fields = findLoginFields(root, preferred, indexedInputs)
   if (!fields.password && !fields.usernameOnly) throw new Error('当前页面未识别到登录输入框')
   if (fields.username && credential.username) setNativeValue(fields.username, credential.username)
   if (fields.usernameOnly) {
@@ -75,8 +90,8 @@ export const fillCredential = (credential, root = document, preferred) => {
   return { usernameFilled: Boolean(fields.username && credential.username), passwordFilled: true }
 }
 
-export const fillGeneratedPassword = (password, root = document, preferred) => {
-  const fields = findLoginFields(root, preferred)
+export const fillGeneratedPassword = (password, root = document, preferred, indexedInputs = null) => {
+  const fields = findLoginFields(root, preferred, indexedInputs)
   if (!fields.password) throw new Error('请先点击要生成密码的输入框')
   const inputs = collectLoginRoots(fields.password.form || fields.password.getRootNode()).flatMap(scope => [...scope.querySelectorAll('input')]).filter(usableInput)
   const newFields = inputs.filter(input => input.type === 'password' && input.autocomplete === 'new-password')
