@@ -5,8 +5,17 @@ import { Button, Dropdown } from 'antd'
 import { DownOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons'
 
 export function GroupTabs({ model, actions }) {
-  const { tabScroll, groupTabsRef, groupId, favoritesOnly, viewTrash, tagFilters, snapshot, groupRoots, groupsById } =
-    model
+  const {
+    tabScroll,
+    groupTabsRef,
+    groupId,
+    favoritesOnly,
+    viewTrash,
+    tagFilters,
+    groupStats,
+    groupRoots,
+    groupsById
+  } = model
   const { setFavoritesOnly, setGroupId, setViewTrash, setTagFilters, scrollGroupTabs } = actions
   return (
     <div className={'group-tabs-shell' + (tabScroll.left ? ' has-left' : '') + (tabScroll.right ? ' has-right' : '')}>
@@ -20,12 +29,12 @@ export function GroupTabs({ model, actions }) {
             setTagFilters([])
           }}
         >
-          全部 <em>{snapshot.accounts.length}</em>
+          全部 <em>{groupStats.accountCount}</em>
         </button>
 
         {groupRoots.map((root, index) => {
           const descendantIds = getDescendantGroupIds(root.id, groupsById)
-          const totalCount = snapshot.accounts.filter((account) => descendantIds.has(account.groupId)).length
+          const totalCount = groupStats.subtreeCountById.get(root.id) || 0
           const RootIcon = getGroupComponent(root, index)
           const hasChildren = Boolean(root.children && root.children.length > 0)
 
@@ -39,9 +48,7 @@ export function GroupTabs({ model, actions }) {
           const activeChild = isDescendantActive ? groupsById.get(groupId) : null
 
           const displayLabel = activeChild ? (activeChild.path || [activeChild.name]).join(' / ') : root.name
-          const displayCount = activeChild
-            ? snapshot.accounts.filter((a) => getDescendantGroupIds(activeChild.id, groupsById).has(a.groupId)).length
-            : totalCount
+          const displayCount = activeChild ? groupStats.subtreeCountById.get(activeChild.id) || 0 : totalCount
           const TabIcon = activeChild ? getGroupComponent(activeChild) : RootIcon
           const tooltipText =
             (activeChild ? activeChild.path || [activeChild.name] : root.path || [root.name]).join(' / ') +
@@ -69,8 +76,7 @@ export function GroupTabs({ model, actions }) {
           const renderDescendantMenuItems = (childrenList, depth = 0) => {
             const items = []
             childrenList.forEach((child) => {
-              const childDescendants = getDescendantGroupIds(child.id, groupsById)
-              const childCount = snapshot.accounts.filter((a) => childDescendants.has(a.groupId)).length
+              const childCount = groupStats.subtreeCountById.get(child.id) || 0
               const ChildIcon = getGroupComponent(child, depth + 1)
               items.push({
                 key: child.id,

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import { isLoginEntry } from '../public/entry-policy'
 import { entryTags } from '../public/entry-tags'
 import './home.less'
@@ -8,10 +8,10 @@ import Tree from './Tree'
 import AccountArea from './AccountArea'
 import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
-import ExportDialog from './ExportDialog'
-import AIImportDialog from './AIImportDialog'
-import Reset from './Reset'
-import HealthCheckDialog from './HealthCheckDialog'
+const ExportDialog = lazy(() => import('./ExportDialog'))
+const AIImportDialog = lazy(() => import('./AIImportDialog'))
+const Reset = lazy(() => import('./Reset'))
+const HealthCheckDialog = lazy(() => import('./HealthCheckDialog'))
 
 
 import { readThemeStyle } from './themeStyle'
@@ -41,6 +41,7 @@ class Home extends React.Component {
     snackbarMessage: { key: 0, type: 'info', body: '' },
     exportData: null,
     aiImportOpen: false,
+    aiImportLoaded: false,
     aiVaultAccountIds: [],
     vaultRevision: 0,
     settingOpen: false,
@@ -199,7 +200,7 @@ class Home extends React.Component {
 
   flushBeforeMobileSync = () => {
     const area = this.accountAreaRef || this.searchAreaRef
-    if (area?.accountFormRef) area.accountFormRef.flushPendingChanges()
+    return !area?.accountFormRef || area.accountFormRef.flushPendingChanges() !== false
   }
 
   reloadAfterMobileSync = () => this.reloadAfterAi()
@@ -329,12 +330,13 @@ class Home extends React.Component {
   }
 
   handleGroupSelect = (node) => {
-    this.setState({ selectedGroupId: node ? node._id : '' })
+    const selectedGroupId = node ? node._id : ''
+    if (selectedGroupId !== this.state.selectedGroupId && !this.flushBeforeMobileSync()) return
+    this.setState({ selectedGroupId })
   }
 
   handleOpenAiImport = () => {
-    const area = this.accountAreaRef || this.searchAreaRef
-    if (area?.accountFormRef) area.accountFormRef.flushPendingChanges()
+    if (!this.flushBeforeMobileSync()) return
     let ids = []
     if (this.state.searchKey.trim()) {
       ids = [this.searchAreaRef?.renderedSelectedAccountId].filter(Boolean)
@@ -356,6 +358,7 @@ class Home extends React.Component {
     }
     this.setState({
       aiImportOpen: true,
+      aiImportLoaded: true,
       aiVaultAccountIds: ids,
       selectedGroupId: effectiveGroupId || this.state.selectedGroupId
     })
@@ -610,6 +613,7 @@ class Home extends React.Component {
   }
 
   handleSearchOpenGroup = ({ node, key, ancestorIds }) => {
+    if (!this.flushBeforeMobileSync()) return
     window.localStorage.setItem('grouptree.selectedKey', key)
     let expanded = []
     try {
@@ -887,26 +891,32 @@ class Home extends React.Component {
     if (settingOpen) {
       return (
         <div className={'home theme-' + themeStyle} data-theme-style={themeStyle}>
-          <Reset
-            keyIV={this.props.keyIV}
-            initialTab={this.state.settingTab || 'security'}
-            onThemeChange={nextTheme => this.setState({ themeStyle: nextTheme })}
-            onCancel={this.handleCloseSettings}
-            onOut={this.handleCloseSettings}
-            onPasswordChanged={this.props.onOut}
-            onClearData={this.props.onClearData}
-            onRestoreData={this.props.onRestoreData}
-            onWebdavSyncSuccess={this.markWebdavSyncSuccess}
-            onWebdavSyncError={this.markWebdavSyncError}
-            onOpenHealthCheck={this.handleOpenHealthCheck}
-            onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.handleOpenAiImport())}
-          />
-          <HealthCheckDialog
-            open={healthCheckOpen}
-            keyIV={this.props.keyIV}
-            onClose={this.handleCloseHealthCheck}
-            onLocate={this.handleLocateAccount}
-          />
+          <Suspense fallback={null}>
+            <Reset
+              keyIV={this.props.keyIV}
+              initialTab={this.state.settingTab || 'security'}
+              onThemeChange={nextTheme => this.setState({ themeStyle: nextTheme })}
+              onCancel={this.handleCloseSettings}
+              onOut={this.handleCloseSettings}
+              onPasswordChanged={this.props.onOut}
+              onClearData={this.props.onClearData}
+              onRestoreData={this.props.onRestoreData}
+              onWebdavSyncSuccess={this.markWebdavSyncSuccess}
+              onWebdavSyncError={this.markWebdavSyncError}
+              onOpenHealthCheck={this.handleOpenHealthCheck}
+              onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.handleOpenAiImport())}
+            />
+          </Suspense>
+          {healthCheckOpen && (
+            <Suspense fallback={null}>
+              <HealthCheckDialog
+                open
+                keyIV={this.props.keyIV}
+                onClose={this.handleCloseHealthCheck}
+                onLocate={this.handleLocateAccount}
+              />
+            </Suspense>
+          )}
         </div>
       )
     }
@@ -972,20 +982,28 @@ class Home extends React.Component {
               )
         }
         <SnackbarMessage message={snackbarMessage} />
-        <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
-        <AIImportDialog
-          open={aiImportOpen}
-          groupId={selectedGroupId}
-          accountIds={this.state.aiVaultAccountIds}
-          groups={aiImportOpen ? window.utools.db.allDocs('group/') : []}
-          onApplied={this.reloadAfterAi}
-          onRecoveryRequired={this.props.onOut}
-          onClose={this.handleCloseAiImport}
-          onImport={this.handleAiImport}
-          onOpenSettings={this.handleOpenSettings}
-          existingAccounts={aiImportOpen ? this.getExistingAccountsForImport() : []}
-          groupPaths={aiImportOpen ? this.collectGroupPaths() : []}
-        />
+        {exportData && (
+          <Suspense fallback={null}>
+            <ExportDialog data={exportData} showMessage={this.showMessage} group2Accounts={group2Accounts} />
+          </Suspense>
+        )}
+        {this.state.aiImportLoaded && (
+          <Suspense fallback={null}>
+            <AIImportDialog
+              open={aiImportOpen}
+              groupId={selectedGroupId}
+              accountIds={this.state.aiVaultAccountIds}
+              groups={aiImportOpen ? window.utools.db.allDocs('group/') : []}
+              onApplied={this.reloadAfterAi}
+              onRecoveryRequired={this.props.onOut}
+              onClose={this.handleCloseAiImport}
+              onImport={this.handleAiImport}
+              onOpenSettings={this.handleOpenSettings}
+              existingAccounts={aiImportOpen ? this.getExistingAccountsForImport() : []}
+              groupPaths={aiImportOpen ? this.collectGroupPaths() : []}
+            />
+          </Suspense>
+        )}
       </div>
     )
   }

@@ -16,7 +16,7 @@ import {
 import { desk } from './desktop'
 import { VaultBoxIcon } from '../service-icons'
 import { getGroupComponent } from './groupIcons'
-import { getDescendantGroupIds, isDescendant } from '../vault/groups'
+import { isDescendant } from '../vault/groups'
 
 export function GroupSidebar({ model, actions }) {
   const {
@@ -24,6 +24,7 @@ export function GroupSidebar({ model, actions }) {
     isDraggingGroup,
     dragOverGroupId,
     snapshot,
+    groupStats,
     groupId,
     favoritesOnly,
     viewTrash,
@@ -155,16 +156,15 @@ export function GroupSidebar({ model, actions }) {
         >
           <StarOutlined />
           <span>常用</span>
-          <em>{snapshot.accounts.filter((account) => account.favorite).length}</em>
+          <em>{groupStats.favoriteCount}</em>
         </button>
 
         {/* 各多级业务分组 */}
         {visibleGroupList.map((group, index) => {
           const Icon = getGroupComponent(group, index)
           const isSelected = !favoritesOnly && !viewTrash && !tagFilters.length && groupId === group.id
-          const directCount = snapshot.accounts.filter((account) => account.groupId === group.id).length
-          const descendantIds = getDescendantGroupIds(group.id, groupsById)
-          const subtreeCount = snapshot.accounts.filter((account) => descendantIds.has(account.groupId)).length
+          const directCount = groupStats.directCountById.get(group.id) || 0
+          const subtreeCount = groupStats.subtreeCountById.get(group.id) || 0
           const hasChildren = group.children && group.children.length > 0
           const isCollapsed = collapsedGroupIds.has(group.id)
           const isDragOver = dragOverGroupId === group.id

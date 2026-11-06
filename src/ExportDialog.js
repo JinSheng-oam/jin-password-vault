@@ -9,6 +9,10 @@ export default class ExportDialog extends React.Component {
     subChecked: false
   }
 
+  componentDidMount () {
+    if (this.props.data) this.setState({ open: true, password: '', subChecked: false })
+  }
+
   componentDidUpdate (prevProps) {
     if (prevProps.data !== this.props.data) {
       this.setState({ open: true, password: '', subChecked: false })

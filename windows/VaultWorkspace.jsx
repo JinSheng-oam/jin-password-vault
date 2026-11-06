@@ -113,7 +113,7 @@ export function App() {
   const [page, setPage] = useState(1)
   const [revealedPassword, setRevealedPassword] = useState('')
   const [revealing, setRevealing] = useState(false)
-  const pageSize = 500
+  const pageSize = 100
   const searchRef = useRef(null)
   const groupTabsRef = useRef(null)
   const heartbeatRef = useRef(null)
@@ -337,6 +337,27 @@ export function App() {
     return buildGroupHierarchy(snapshot.groups || [])
   }, [snapshot.groups])
 
+  const groupStats = useMemo(() => {
+    const directCountById = new Map()
+    let favoriteCount = 0
+    for (const account of snapshot.accounts || []) {
+      const groupKey = account.groupId || ''
+      directCountById.set(groupKey, (directCountById.get(groupKey) || 0) + 1)
+      if (account.favorite) favoriteCount += 1
+    }
+
+    const subtreeCountById = new Map()
+    const countSubtree = (group) => {
+      let count = directCountById.get(group.id) || 0
+      for (const child of group.children || []) count += countSubtree(child)
+      subtreeCountById.set(group.id, count)
+      return count
+    }
+    for (const root of groupRoots) countSubtree(root)
+
+    return { accountCount: (snapshot.accounts || []).length, favoriteCount, directCountById, subtreeCountById }
+  }, [snapshot.accounts, groupRoots])
+
   const visibleGroupList = useMemo(() => {
     return flattenGroupTree(groupRoots, collapsedGroupIds)
   }, [groupRoots, collapsedGroupIds])
@@ -555,7 +576,11 @@ export function App() {
   const pageCount = Math.max(1, Math.ceil(visibleAccounts.length / pageSize))
   const activePage = Math.min(page, pageCount)
   const pageAccounts = visibleAccounts.slice((activePage - 1) * pageSize, activePage * pageSize)
-  const selectedAccount = (viewTrash ? trashList : snapshot.accounts).find((account) => account.id === selectedId)
+  const accountsById = useMemo(
+    () => new Map((viewTrash ? trashList : snapshot.accounts).map((account) => [account.id, account])),
+    [viewTrash, trashList, snapshot.accounts]
+  )
+  const selectedAccount = accountsById.get(selectedId)
   const visibleSelectedCount = pageAccounts.filter((account) => selectedIds.has(account.id)).length
   const allVisibleSelected = pageAccounts.length > 0 && visibleSelectedCount === pageAccounts.length
 
@@ -937,6 +962,7 @@ export function App() {
             isDraggingGroup,
             dragOverGroupId,
             snapshot,
+            groupStats,
             groupId,
             favoritesOnly,
             viewTrash,
@@ -1051,7 +1077,7 @@ export function App() {
               favoritesOnly,
               viewTrash,
               tagFilters,
-              snapshot,
+              groupStats,
               groupRoots,
               groupsById
             }}

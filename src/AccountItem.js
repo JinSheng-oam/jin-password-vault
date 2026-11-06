@@ -9,9 +9,12 @@ const boxSource = {
     return props.sortable !== false
   },
   beginDrag (props, monitor, component) {
-    const dragIndexes = props.selectedIndexes && props.selectedIndexes.includes(props.index) ? props.selectedIndexes : [props.index]
+    const selection = props.selectionRef && props.selectionRef.current
+    const selectedIndexes = selection ? selection.selectedIndexes : props.selectedIndexes
+    const accountList = selection ? selection.accountList : props.accountList
+    const dragIndexes = selectedIndexes && selectedIndexes.includes(props.index) ? selectedIndexes : [props.index]
     const dragAccounts = dragIndexes
-      .map(index => props.accountList && props.accountList[index])
+      .map(index => accountList && accountList[index])
       .filter(Boolean)
     return {
       account: props.data.account,
@@ -59,6 +62,20 @@ export const getAccountServiceIcon = (title = '') => {
   isDragging: monitor.isDragging()
 }))
 class AccountItem extends React.Component {
+  shouldComponentUpdate (nextProps) {
+    return nextProps.data !== this.props.data ||
+      nextProps.isSelected !== this.props.isSelected ||
+      nextProps.index !== this.props.index ||
+      nextProps.sortable !== this.props.sortable ||
+      nextProps.isDragging !== this.props.isDragging ||
+      nextProps.isOver !== this.props.isOver ||
+      nextProps.canDrop !== this.props.canDrop ||
+      nextProps.connectDragSource !== this.props.connectDragSource ||
+      nextProps.connectDropTarget !== this.props.connectDropTarget ||
+      nextProps.onMove !== this.props.onMove ||
+      nextProps.onAutofill !== this.props.onAutofill
+  }
+
   handleAutofill = (event) => {
     event.preventDefault()
     event.stopPropagation()

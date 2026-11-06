@@ -9,6 +9,7 @@ import { getSortLabel, normalizeSortMode, normalizeSortOrder, readSortPreference
 
 export default class AccountArea extends React.Component {
   isMacOs = window.utools.isMacOs()
+  dragSelectionRef = { current: { selectedIndexes: [], accountList: [] } }
 
   state = {
     selectedIndex: 0,
@@ -20,21 +21,13 @@ export default class AccountArea extends React.Component {
 
   keydownAction = (e) => {
     if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
-      if (!this.props.data || this.props.data.length < 2) return
+      const accountList = this.getAccountList()
+      if (accountList.length < 2) return
       e.preventDefault()
-      if (e.code === 'ArrowUp') {
-        if (this.state.selectedIndex === 0) {
-          this.setState({ selectedIndex: this.props.data.length - 1, selectedIndexes: [this.props.data.length - 1] })
-        } else {
-          this.setState({ selectedIndex: this.state.selectedIndex - 1, selectedIndexes: [this.state.selectedIndex - 1] })
-        }
-      } else {
-        if (this.state.selectedIndex === this.props.data.length - 1) {
-          this.setState({ selectedIndex: 0, selectedIndexes: [0] })
-        } else {
-          this.setState({ selectedIndex: this.state.selectedIndex + 1, selectedIndexes: [this.state.selectedIndex + 1] })
-        }
-      }
+      const offset = e.code === 'ArrowUp' ? -1 : 1
+      const nextIndex = (this.state.selectedIndex + offset + accountList.length) % accountList.length
+      if (!this.flushBeforeAccountSwitch(nextIndex)) return
+      this.setState({ selectedIndex: nextIndex, selectedIndexes: [nextIndex] })
       return
     }
     if (e.code === 'KeyN' && (this.isMacOs ? e.metaKey : e.ctrlKey)) {
@@ -78,7 +71,13 @@ export default class AccountArea extends React.Component {
     window.removeEventListener('keydown', this.keydownAction)
   }
 
+  flushBeforeAccountSwitch = (nextIndex) => {
+    if (nextIndex === this.state.selectedIndex) return true
+    return !this.accountFormRef || this.accountFormRef.flushPendingChanges() !== false
+  }
+
   UNSAFE_componentWillReceiveProps (nextProps) { // eslint-disable-line
+    this.accountListCache = null
     if (nextProps.data) {
       if (nextProps.data.length === 0) {
         this.setState({ selectedIndex: 0, selectedIndexes: [] })
@@ -123,12 +122,14 @@ export default class AccountArea extends React.Component {
     const list = this.getAccountList()
     const index = list.findIndex(account => account._id === accountId)
     if (index === -1) return false
+    if (!this.flushBeforeAccountSwitch(index)) return false
     this.setState({ selectedIndex: index, selectedIndexes: [index] })
     return true
   }
 
   handleSelect = (index, event) => {
     const multiple = event && (event.ctrlKey || event.metaKey)
+    if (!this.flushBeforeAccountSwitch(index)) return
     if (multiple) {
       const selectedIndexes = [...this.state.selectedIndexes]
       const selectedIndex = selectedIndexes.indexOf(index)
@@ -148,6 +149,7 @@ export default class AccountArea extends React.Component {
   }
 
   handleCreate = () => {
+    if (!this.flushBeforeAccountSwitch(-1)) return
     this.props.onCreate()
     this.focusTitleTimer = setTimeout(() => {
       const titleInput = document.querySelector('#accountFormTitle')
@@ -157,7 +159,12 @@ export default class AccountArea extends React.Component {
 
   getAccountList = (props = this.props, state = this.state) => {
     const accounts = (props && props.data) || []
-    return sortAccounts(accounts, state.sortMode, state.sortOrder, props && props.decryptAccountDic)
+    const decryptAccountDic = props && props.decryptAccountDic
+    const cached = this.accountListCache
+    if (cached && cached.accounts === accounts && cached.decryptAccountDic === decryptAccountDic && cached.mode === state.sortMode && cached.order === state.sortOrder) return cached.list
+    const list = sortAccounts(accounts, state.sortMode, state.sortOrder, decryptAccountDic)
+    this.accountListCache = { accounts, decryptAccountDic, mode: state.sortMode, order: state.sortOrder, list }
+    return list
   }
 
   buildSortMenu = () => {
@@ -239,6 +246,7 @@ export default class AccountArea extends React.Component {
       .sort((a, b) => b - a)
       .map(index => data[index])
       .filter(Boolean)
+    if (this.accountFormRef && this.accountFormRef.flushPendingChanges() === false) return
     this.setState({ showDeleteConfirm: false })
     selectedAccounts.forEach(account => this.props.onDelete(account))
     this.setState({ selectedIndex: 0, selectedIndexes: [0] })
@@ -313,6 +321,7 @@ export default class AccountArea extends React.Component {
       if (!result || result.error) return
       account.lastUsedAt = doc.lastUsedAt
       account._rev = result.rev
+      this.accountListCache = null
     } catch (error) {
       console.warn('[密码管理][最近使用时间写入失败]', error)
     }
@@ -333,6 +342,7 @@ export default class AccountArea extends React.Component {
     const sortLabel = getSortLabel(sortMode, sortOrder)
     const selectedCount = selectedIndexes.filter(index => accountList[index]).length
     const currentAccount = accountList[selectedIndex] || null
+    this.dragSelectionRef.current = { selectedIndexes, accountList }
     // 生命周期收到更新前保留本次实际渲染的帐号 ID；索引会随排序变化，ID 不会。
     this.renderedSelectedAccountId = currentAccount ? currentAccount._id : null
     this.renderedSelectedAccountIds = selectedIndexes
@@ -379,7 +389,7 @@ export default class AccountArea extends React.Component {
                           }
                         }}
                       >
-                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} accountList={accountList} selectedIndexes={selectedIndexes} isSelected={selectedIndexes.includes(i)} sortable={manualSort} data={decryptAccountDic[a._id]} />
+                        <AccountItem onMove={this.handleMoveSort} onAutofill={this.handleAutofillAccount} index={i} selectionRef={this.dragSelectionRef} isSelected={selectedIndexes.includes(i)} sortable={manualSort} data={decryptAccountDic[a._id]} />
                       </div>))
                   }
                   </AccountRoot>)
@@ -407,7 +417,7 @@ export default class AccountArea extends React.Component {
         </div>
         <div className='account-area-right'>
           <div className='account-form-header'>详情</div>
-          {currentAccount ? <AccountForm key={currentAccount._id} ref={form => { this.accountFormRef = form }} keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
+          {currentAccount ? <AccountForm ref={form => { this.accountFormRef = form }} keyIV={keyIV} decryptAccountDic={decryptAccountDic} onUpdate={onUpdate} data={currentAccount} /> : <div className='account-form-empty'>选择或新增一个帐号后编辑详情</div>}
         </div>
       </div>)
   }

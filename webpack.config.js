@@ -11,7 +11,8 @@ module.exports = {
   },
   output: {
     filename: '[name].js',
-    path: outputPath
+    path: outputPath,
+    publicPath: './'
   },
   plugins: [new CopyWebpackPlugin({ patterns: [{ from: 'public', to: outputPath }] })],
   performance: {

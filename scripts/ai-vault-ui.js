@@ -9,7 +9,7 @@ async function main () {
   const out = path.join(root, 'artifacts', 'qa', 'ai-vault')
   const config = require('../webpack.config')
   await new Promise((resolve, reject) => {
-    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/ai-vault-ui.js'), output: { path: out, filename: 'ui.js' }, plugins: [], optimization: { minimize: false } })
+    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/ai-vault-ui.js'), output: { path: out, filename: 'ui.js', publicPath: 'http://ai-vault.test/' }, plugins: [], optimization: { minimize: false } })
     compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
   })
   const browser = await chromium.launch({ headless: true })

@@ -65,11 +65,14 @@ export default class AccountForm extends React.Component {
     }
   }
 
-  readAccountState = (data, keyIV) => {
+  readAccountState = (data, keyIV, decryptAccountDic = this.props.decryptAccountDic) => {
     const stateValue = {}
     let decryptFailed = false
+    const cached = decryptAccountDic && decryptAccountDic[data._id]
     ;['title', 'username', 'password', 'remark', 'link'].forEach(f => {
-      if (data[f]) {
+      if (['title', 'username', 'link'].includes(f) && cached && typeof cached[f] === 'string') {
+        stateValue[f + 'Value'] = cached[f]
+      } else if (data[f]) {
         try {
           stateValue[f + 'Value'] = window.services.decryptValue(keyIV, data[f])
         } catch (e) {
@@ -80,6 +83,7 @@ export default class AccountForm extends React.Component {
         stateValue[f + 'Value'] = ''
       }
     })
+    decryptFailed = decryptFailed || Boolean(cached && cached.decryptError)
     if (data.totp) {
       try {
         stateValue.totpSecret = window.services.decryptValue(keyIV, data.totp)
@@ -160,8 +164,20 @@ export default class AccountForm extends React.Component {
       this.pendingKeyIV = null
       this.pendingBaseDoc = null
       this.handleCloseTotpEditor()
+      this.stopTotpTimer()
+      this.passwordEditingOriginalValue = undefined
+      this.passwordHistoryRecorded = false
+      this.setState({
+        ...this.readAccountState(nextProps.data, nextProps.keyIV, nextProps.decryptAccountDic),
+        passwordEye: false,
+        randomPasswordOpen: false,
+        passwordHistoryOpen: false,
+        autofillSettingOpen: false,
+        autofillError: ''
+      }, this.startTotpTimer)
+      return
     }
-    this.setState(this.readAccountState(nextProps.data, nextProps.keyIV))
+    this.setState(this.readAccountState(nextProps.data, nextProps.keyIV, nextProps.decryptAccountDic))
   }
 
   handleInputChang = field => e => {
