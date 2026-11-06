@@ -73,14 +73,56 @@ async function main () {
         const importPolicy = await page.evaluate(() => {
           const importer = new window.AiImport({ existingAccounts: [{ id: 'account/card', title: 'Card', username: 'fictional-number', templateType: 'card' }] })
           const decision = importer.buildDraft({ accounts: [{ title: 'Card', username: 'fictional-number' }] }).accountDecisions[0].action
+          let passwordReads = 0
+          const existingLogin = { id: 'account/login', title: 'Old title', username: ' user@example.invalid ', link: 'https://old.invalid/login', getPassword: () => { passwordReads++; return ' exact secret ' } }
+          const credentialImporter = new window.AiImport({ existingAccounts: [existingLogin] })
+          const credentialMatch = credentialImporter.buildDraft({ accounts: [{ title: 'New title', username: 'USER@example.invalid', password: ' exact secret ', link: 'https://new.invalid/' }] }).accountDecisions[0]
+          const mismatchedPassword = credentialImporter.buildDraft({ accounts: [{ title: 'Different', username: 'USER@example.invalid', password: 'other secret', link: 'https://different.invalid/' }] }).accountDecisions[0]
+          const repeatedRows = new window.AiImport({ existingAccounts: [] }).buildDraft({ accounts: [
+            { title: 'First', username: ' user@example.invalid ', password: 'same secret' },
+            { title: 'Second', username: 'USER@example.invalid', password: 'same secret' }
+          ] }).accountDecisions
+          const skippedRowsAfterSelectAll = new window.AiImport({ existingAccounts: [] })
+          skippedRowsAfterSelectAll.state.accountDecisions = repeatedRows.map(item => ({ ...item, selected: false }))
+          skippedRowsAfterSelectAll.setState = update => {
+            const next = typeof update === 'function' ? update(skippedRowsAfterSelectAll.state, skippedRowsAfterSelectAll.props) : update
+            skippedRowsAfterSelectAll.state = { ...skippedRowsAfterSelectAll.state, ...next }
+          }
+          skippedRowsAfterSelectAll.handleSelectAllDraft()
+          const manuallySelectedDuplicate = new window.AiImport({ existingAccounts: [] })
+          manuallySelectedDuplicate.state.accountDecisions = repeatedRows
+          manuallySelectedDuplicate.setState = update => {
+            const next = typeof update === 'function' ? update(manuallySelectedDuplicate.state, manuallySelectedDuplicate.props) : update
+            manuallySelectedDuplicate.state = { ...manuallySelectedDuplicate.state, ...next }
+          }
+          manuallySelectedDuplicate.handleDecisionSelect(1, true)
           importer.state.sourceType = 'browser_password'
           importer.state.browserCredentials = [{ source_id: 'browser-1', username: ' user ', password: ' secret ', link: 'https://fixture.invalid/' }]
           const merged = importer.mergeBrowserCredentials({ accounts: [{ source_id: 'browser-1', username: 'AI-modified', password: 'AI-value', link: 'https://wrong.invalid/' }] }).accounts[0]
           let rejectsUnknown = false
           try { importer.mergeBrowserCredentials({ accounts: [{ source_id: 'unknown' }] }) } catch (_) { rejectsUnknown = true }
-          return { decision, merged, rejectsUnknown }
+          return {
+            decision,
+            credentialMatch: { action: credentialMatch.action, targetId: credentialMatch.targetId, reason: credentialMatch.duplicateReason },
+            mismatchedPassword: mismatchedPassword.action,
+            repeatedRows: repeatedRows.map(item => ({ action: item.action, selected: item.selected })),
+            selectAllRows: skippedRowsAfterSelectAll.state.accountDecisions.map(item => ({ action: item.action, selected: item.selected })),
+            manualSelectDuplicate: {
+              action: manuallySelectedDuplicate.state.accountDecisions[1].action,
+              selected: manuallySelectedDuplicate.state.accountDecisions[1].selected
+            },
+            passwordReads,
+            merged,
+            rejectsUnknown
+          }
         })
         assert.equal(importPolicy.decision, 'create')
+        assert.deepEqual(importPolicy.credentialMatch, { action: 'update', targetId: 'account/login', reason: '用户名和密码相同' })
+        assert.equal(importPolicy.mismatchedPassword, 'create')
+        assert.deepEqual(importPolicy.repeatedRows, [{ action: 'create', selected: true }, { action: 'skip', selected: false }])
+        assert.deepEqual(importPolicy.selectAllRows, [{ action: 'create', selected: true }, { action: 'skip', selected: false }])
+        assert.deepEqual(importPolicy.manualSelectDuplicate, { action: 'create', selected: true })
+        assert.equal(importPolicy.passwordReads, 2)
         assert.equal(importPolicy.merged.username, ' user ')
         assert.equal(importPolicy.merged.password, ' secret ')
         assert.equal(importPolicy.merged.link, 'https://fixture.invalid/')

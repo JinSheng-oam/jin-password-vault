@@ -21,24 +21,40 @@ import {
 
 const normalizeMatchText = (value) => String(value || '').trim().toLocaleLowerCase()
 
-// 以「标题+用户名」或「网址+用户名」判定是否和本地已有帐号重复
-const findDuplicateAccount = (account, existingAccounts) => {
+// Passwords stay in the renderer and are resolved only for accounts with the same username.
+const findDuplicateAccount = (account, existingAccounts, passwordCache) => {
   const title = normalizeMatchText(account.title)
   const username = normalizeMatchText(account.username)
   const link = normalizeMatchText(account.link)
+  const password = String(account.password || '')
   if (!username && !title && !link) return null
+  let metadataMatch = null
   for (const existing of existingAccounts || []) {
     const existingTitle = normalizeMatchText(existing.title)
     const existingUsername = normalizeMatchText(existing.username)
     const existingLink = normalizeMatchText(existing.link)
+    if (username && password && username === existingUsername) {
+      let existingPassword = passwordCache.get(existing.id)
+      if (existingPassword === undefined) {
+        try {
+          existingPassword = typeof existing.getPassword === 'function'
+            ? String(existing.getPassword() || '')
+            : String(existing.password || '')
+        } catch (_) {
+          existingPassword = ''
+        }
+        passwordCache.set(existing.id, existingPassword)
+      }
+      if (password === existingPassword) return { account: existing, reason: '用户名和密码相同' }
+    }
     if (title && username && title === existingTitle && username === existingUsername) {
-      return { account: existing, reason: '标题和用户名相同' }
+      metadataMatch = metadataMatch || { account: existing, reason: '标题和用户名相同' }
     }
     if (link && username && link === existingLink && username === existingUsername) {
-      return { account: existing, reason: '登录地址和用户名相同' }
+      metadataMatch = metadataMatch || { account: existing, reason: '登录地址和用户名相同' }
     }
   }
-  return null
+  return metadataMatch
 }
 
 export default class AIImportDialog extends React.Component {
@@ -406,6 +422,7 @@ export default class AIImportDialog extends React.Component {
 
   buildDraft = (result) => {
     const existingAccounts = (this.props.existingAccounts || []).filter(isLoginEntry)
+    const passwordCache = new Map()
     const groups = ((result && result.groups) || []).map(group => ({
       path: Array.isArray(group.path) ? group.path.filter(Boolean) : [],
       reason: group.reason || ''
@@ -418,8 +435,23 @@ export default class AIImportDialog extends React.Component {
       remark: account.remark || '',
       group_path: Array.isArray(account.group_path) ? account.group_path.filter(Boolean) : []
     }))
-    const accountDecisions = accounts.map(account => {
-      const duplicate = findDuplicateAccount(account, existingAccounts)
+    const seenCredentials = new Map()
+    const accountDecisions = accounts.map((account, index) => {
+      const username = normalizeMatchText(account.username)
+      const password = String(account.password || '')
+      const credentialKey = username && password ? JSON.stringify([username, password]) : ''
+      if (credentialKey && seenCredentials.has(credentialKey)) {
+        const firstIndex = seenCredentials.get(credentialKey)
+        return {
+          selected: false,
+          action: 'skip',
+          targetId: '',
+          targetTitle: '',
+          duplicateReason: `与本次导入第 ${firstIndex + 1} 条记录的用户名和密码相同`
+        }
+      }
+      if (credentialKey) seenCredentials.set(credentialKey, index)
+      const duplicate = findDuplicateAccount(account, existingAccounts, passwordCache)
       return {
         selected: true,
         action: duplicate ? 'update' : 'create',
@@ -459,7 +491,12 @@ export default class AIImportDialog extends React.Component {
 
   handleDecisionSelect = (index, checked) => {
     const accountDecisions = this.state.accountDecisions.slice()
-    accountDecisions[index] = { ...accountDecisions[index], selected: checked }
+    const decision = accountDecisions[index]
+    accountDecisions[index] = {
+      ...decision,
+      selected: checked,
+      ...(checked && decision.action === 'skip' ? { action: 'create' } : {})
+    }
     this.setState({ accountDecisions })
   }
 
@@ -471,8 +508,14 @@ export default class AIImportDialog extends React.Component {
   }
 
   handleSelectAllDraft = () => {
-    const allSelected = this.state.accountDecisions.every(item => item.selected)
-    this.setState({ accountDecisions: this.state.accountDecisions.map(item => ({ ...item, selected: !allSelected })) })
+    const selectable = this.state.accountDecisions.filter(item => item.action !== 'skip')
+    const allSelected = selectable.length > 0 && selectable.every(item => item.selected)
+    this.setState({
+      accountDecisions: this.state.accountDecisions.map(item => ({
+        ...item,
+        selected: item.action === 'skip' ? false : !allSelected
+      }))
+    })
   }
 
   handlePrivacyAcceptedChange = (e) => {
@@ -531,7 +574,7 @@ export default class AIImportDialog extends React.Component {
     const { result, draftGroups, draftAccounts, accountDecisions } = this.state
     if (!result) return
     const selectedIndexes = accountDecisions
-      .map((decision, index) => (decision.selected ? index : -1))
+      .map((decision, index) => (decision.selected && decision.action !== 'skip' ? index : -1))
       .filter(index => index !== -1)
     if (draftGroups.length === 0 && selectedIndexes.length === 0) {
       return this.setState({ errorMessage: '请至少保留一条要导入的帐号记录' })
@@ -634,6 +677,9 @@ export default class AIImportDialog extends React.Component {
                       )}
                       {decision.action === 'update' && !decision.targetId && (
                         <div className='ai-import-row-note is-warn'>本地没有匹配的帐号，这条会按新建处理。</div>
+                      )}
+                      {decision.action === 'skip' && decision.duplicateReason && (
+                        <div className='ai-import-row-note'>{decision.duplicateReason}，默认跳过。</div>
                       )}
                     </div>
                     <div className='ai-import-row-side'>

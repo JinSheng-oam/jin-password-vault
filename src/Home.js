@@ -798,7 +798,12 @@ class Home extends React.Component {
         id,
         title: decryptAccountDic[id].title || '',
         username: decryptAccountDic[id].username || '',
-        link: decryptAccountDic[id].link || ''
+        link: decryptAccountDic[id].link || '',
+        // Duplicate matching runs locally; never include this lazy resolver in AI requests/history.
+        getPassword: () => {
+          const encryptedPassword = decryptAccountDic[id].account.password
+          return encryptedPassword ? window.services.decryptValue(this.props.keyIV, encryptedPassword) : ''
+        }
       }))
   }
 
@@ -831,6 +836,7 @@ class Home extends React.Component {
       })
 
       validAccounts.forEach(accountDraft => {
+        if (accountDraft.action === 'skip') return
         if (accountDraft.action === 'update' && accountDraft.targetId) {
           this.updateAccountFromAi(accountDraft, context)
           updatedAccounts++
