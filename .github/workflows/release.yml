@@ -160,7 +160,8 @@ jobs:
         run: |
           npm ci
           npm run typecheck
-          npm test -- --runInBand
+          # Shared modules under ../public resolve dependencies from the mobile install.
+          npm test -- --runInBand --modulePaths "$PWD/node_modules"
 
       - name: Build and verify signed APK
         working-directory: mobile/android
