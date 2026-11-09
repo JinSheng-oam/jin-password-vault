@@ -4,17 +4,31 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      build_android:
+        description: Also build the signed Android APK without publishing
+        type: boolean
+        default: false
+      android_backfill_tag:
+        description: Existing release tag to add only the signed Android APK to (e.g. v2.1.0)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.android_backfill_tag && format('refs/tags/{0}', inputs.android_backfill_tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
   package:
     name: Test and package desktop clients
+    if: ${{ !inputs.android_backfill_tag }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -86,10 +100,108 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  android:
+    name: Test and package signed Android APK
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.build_android || inputs.android_backfill_tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: android-release
+    steps:
+      - name: Verify backfill target
+        if: inputs.android_backfill_tag
+        env:
+          BACKFILL_TAG: ${{ inputs.android_backfill_tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$BACKFILL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo 'Expected a version tag such as v2.1.0'; exit 1; }
+          status="$(gh release view "$BACKFILL_TAG" --json isDraft,isImmutable --jq '(.isDraft or .isImmutable)')"
+          [[ "$status" == false ]] || { echo 'The target must be an existing, editable published release'; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.android_backfill_tag && format('refs/tags/{0}', inputs.android_backfill_tag) || github.sha }}
+          persist-credentials: false
+
+      - name: Verify signing configuration
+        env:
+          UTPM_KEYSTORE_BASE64: ${{ secrets.UTPM_KEYSTORE_BASE64 }}
+          UTPM_STORE_PASSWORD: ${{ secrets.UTPM_STORE_PASSWORD }}
+          UTPM_KEY_ALIAS: ${{ secrets.UTPM_KEY_ALIAS }}
+          UTPM_KEY_PASSWORD: ${{ secrets.UTPM_KEY_PASSWORD }}
+        run: |
+          for name in UTPM_KEYSTORE_BASE64 UTPM_STORE_PASSWORD UTPM_KEY_ALIAS UTPM_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Android release secret: $name"
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          log-accepted-android-sdk-licenses: 'false'
+
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+
+      - name: Install and test mobile dependencies
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm test -- --runInBand
+
+      - name: Build and verify signed APK
+        working-directory: mobile/android
+        env:
+          UTPM_KEYSTORE_BASE64: ${{ secrets.UTPM_KEYSTORE_BASE64 }}
+          UTPM_STORE_PASSWORD: ${{ secrets.UTPM_STORE_PASSWORD }}
+          UTPM_KEY_ALIAS: ${{ secrets.UTPM_KEY_ALIAS }}
+          UTPM_KEY_PASSWORD: ${{ secrets.UTPM_KEY_PASSWORD }}
+        run: |
+          UTPM_KEYSTORE="$(mktemp "$RUNNER_TEMP/utpm-release-keystore.XXXXXX")"
+          export UTPM_KEYSTORE
+          trap 'rm -f -- "$UTPM_KEYSTORE"' EXIT
+          printf '%s' "$UTPM_KEYSTORE_BASE64" | base64 --decode > "$UTPM_KEYSTORE"
+          unset UTPM_KEYSTORE_BASE64
+          test -s "$UTPM_KEYSTORE"
+          bash ./gradlew --no-daemon :app:assembleRelease :app:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a --console=plain
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/37.0.0"
+          "$tools/apksigner" verify "$apk"
+          badging="$("$tools/aapt" dump badging "$apk")"
+          [[ "$badging" == *"package: name='com.passwordvault' "* ]]
+          [[ "$badging" == *"native-code: 'arm64-v8a'"* ]]
+          version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          target="$GITHUB_WORKSPACE/artifacts/android-release"
+          mkdir -p "$target"
+          name="password-vault-android-v$version-arm64-v8a.apk"
+          cp -- "$apk" "$target/$name"
+          (cd "$target" && sha256sum -- "$name" > SHA256-Android.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-package
+          path: artifacts/android-release/
+          if-no-files-found: error
+          compression-level: 0
+
   release:
     name: Publish GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: package
+    needs: [package, android]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -99,6 +211,10 @@ jobs:
         with:
           name: release-packages
           path: release-packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-package
+          path: android-package
 
       - name: Verify and attach packages
         working-directory: release-packages
@@ -108,4 +224,31 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" ./*.zip ./*.exe SHA256SUMS.txt
+          (cd ../android-package && sha256sum --check SHA256-Android.txt)
+          cp -- ../android-package/*.apk .
+          sha256sum -- ./*.zip ./*.exe ./*.apk > SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" ./*.zip ./*.exe ./*.apk SHA256SUMS.txt
+
+  android-backfill:
+    name: Add signed Android APK to existing release
+    if: github.event_name == 'workflow_dispatch' && inputs.android_backfill_tag
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-package
+          path: android-package
+
+      - name: Attach signed APK and checksum
+        working-directory: android-package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.android_backfill_tag }}
+        run: |
+          sha256sum --check SHA256-Android.txt
+          gh release upload "$RELEASE_TAG" ./*.apk SHA256-Android.txt

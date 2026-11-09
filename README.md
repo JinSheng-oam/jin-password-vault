@@ -70,9 +70,9 @@ Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients
 
 ### GitHub 发行版
 
-在 GitHub Actions 中手动运行 [Release 工作流](.github/workflows/release.yml)，可下载 Windows x64 安装程序、uTools ZIP、Edge ZIP 和 `SHA256SUMS.txt`，不会创建发行版。推送与根目录 `package.json` 版本一致的 `v<版本>` 标签（例如 `v2.1.0`）后，工作流会在构建和校验通过后自动发布 GitHub Release，并附上这些文件。
+推送与根目录 `package.json` 版本一致的 `v<版本>` 标签（例如 `v2.1.0`）后，[Release 工作流](.github/workflows/release.yml) 会在构建和校验通过后发布 Windows x64 安装程序、uTools ZIP、Edge ZIP、正式签名的 Android ARM64 APK 和 `SHA256SUMS.txt`。Android 沿用自己的版本号。签名配置缺失或任一构建失败时不会发布不完整的发行版。
 
-CI 生成的 Windows 安装程序未做代码签名。Android 正式 APK 和 Edge CRX 仍按各客户端文档使用自己的签名密钥打包。
+手动运行 Release 默认只打包桌面端；勾选 `build_android` 也可试打正式 APK，两种方式都不发布。已有发行版缺少 APK 时，可在 `main` 上手动运行 Release 并填写 `android_backfill_tag`；工作流会用该标签的源码构建，只补传 APK 和对应校验文件。Android 签名配置见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md#github-release-签名)。CI 的 Windows 安装程序未签名，Edge CRX 仍需使用扩展签名密钥单独打包。
 
 ## 使用提示
 

@@ -87,6 +87,17 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 
 正式包使用 `-Variant release`，必须通过环境变量提供仓库外的 `UTPM_KEYSTORE`、`UTPM_STORE_PASSWORD`、`UTPM_KEY_ALIAS`、`UTPM_KEY_PASSWORD`。脚本不会生成、输出或提交签名密钥和密码，也不会将缺少正式签名的构建冒充正式 APK。正式签名应在 Android 16 真机与实际自建 WebDAV 验收完成后进行。
 
+### GitHub Release 签名
+
+在 GitHub 仓库的 Settings → Environments 中创建 `android-release`，添加以下环境 Secrets：
+
+- `UTPM_KEYSTORE_BASE64`：原有正式 keystore 文件的 Base64 内容，不要生成替代密钥覆盖既有安装。
+- `UTPM_STORE_PASSWORD`：keystore 密码。
+- `UTPM_KEY_ALIAS`：签名密钥别名。
+- `UTPM_KEY_PASSWORD`：签名密钥密码。
+
+发行工作流会构建并验签正式 ARM64 APK。要验证配置，可以手动运行 Release 并勾选 `build_android`，在 Actions 的构建产物中下载 `android-release-package`。为已有发行版补包时，在 `main` 上运行同一工作流并填写 `android_backfill_tag`；这会使用指定标签的代码，只新增 APK 和 `SHA256-Android.txt`，不替换其他文件。请只为受信任的分支和标签开放签名环境。
+
 ## 检查与验收边界
 
 - uTools / Edge：`npm run check`、`npm run check:edge`。
