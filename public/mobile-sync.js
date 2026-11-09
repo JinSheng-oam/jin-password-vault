@@ -336,7 +336,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
           const unchanged = core.stable(latest.state) === core.stable(prepared.merged)
           save({ ...latest, outboxEnvelope: sealOutbox(latest, remaining), remoteCursor: prepared.remoteCursor || remote.cursor || latest.remoteCursor, protocolUpgradePending: false, pending: remaining.entries.length, lastSuccess: Date.now() })
-          if (!unchanged || remaining.entries.length) schedule()
+          if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
           return getStatus()
         },
         onFailure: error => {

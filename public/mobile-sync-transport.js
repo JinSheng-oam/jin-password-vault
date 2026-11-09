@@ -97,7 +97,11 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
         if ([412, 423].includes(response.status)) return false
         if (![200, 201, 204].includes(response.status)) throw new Error('上传同步文件失败（HTTP ' + response.status + '）')
         return true
-      } finally { await release(url, token) }
+      } finally {
+        // A failed UNLOCK does not change the PUT result (or its original error).
+        // The server can release the remaining lease when it expires.
+        await release(url, token).catch(() => {})
+      }
     }
     const response = await send('PUT', url, { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) }, body)
     if (response.status === 412) return false

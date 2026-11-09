@@ -876,7 +876,7 @@ class VaultController {
         assertCurrent: () => this.assert(generation),
         getSyncMode: () => this.syncMode(),
         invalidateRemoteCache: () => transport.invalidateCache?.(),
-        commit: async (prepared: PreparedSync, remote: Remote, context: {uploaded: boolean}) => this.queue(async () => {
+        commit: async (prepared: PreparedSync, remote: Remote, context: {uploaded: boolean; mode: 'bidirectional' | 'pull-only' | 'paused'}) => this.queue(async () => {
           this.assert(generation);
           if (!this.local) {
             throw new Error('密码库已锁定');
@@ -896,7 +896,7 @@ class VaultController {
             generation,
             {preserveOutbox: true},
           );
-          if (!unchanged) this.schedule();
+          if (context.mode === 'bidirectional' && !unchanged) this.schedule();
         }),
         onFailure: (error: unknown) => {
           if (this.generation !== generation) return false;

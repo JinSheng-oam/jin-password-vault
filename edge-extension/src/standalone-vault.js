@@ -302,7 +302,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           const queued = outbox.normalizeOutbox(local.outbox)
           const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
           await persist({ ...local, outbox: remaining, remoteCursor: prepared.remoteCursor || remote.cursor || local.remoteCursor, pending: remaining.entries.length, protocolUpgradePending: false, lastSuccess: Date.now() }, expected, revision, { preserveOutbox: true })
-          if (!unchanged || remaining.entries.length) schedule()
+          if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
           return syncStatus()
         },
         onFailure: async failure => {

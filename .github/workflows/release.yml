@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Test and package desktop clients
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Verify release version
+        run: |
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Expected tag v$version for this commit; got $env:GITHUB_REF_NAME"
+          }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint and test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run lint
+          npm test
+          npm run test:windows
+          node --test scripts/edge-standalone.test.js
+
+      - name: Package uTools and Edge
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:UTPM_ARTIFACTS_DIR = Join-Path $PWD 'artifacts/release'
+          npm run build
+          npm run validate:plugin
+          node scripts/package-utools.js
+          npm run package:edge
+          npm run validate:edge
+
+      - name: Package Windows x64 installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run windows:package -- --publish never
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $installers = @(Get-ChildItem -LiteralPath artifacts/windows -File -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw "Expected one Windows installer; got $($installers.Count)" }
+          Copy-Item -LiteralPath $installers[0].FullName -Destination "artifacts/release/password-vault-windows-v$version-x64.exe"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          $files = @(Get-ChildItem -LiteralPath artifacts/release -File | Sort-Object Name)
+          if ($files.Count -ne 3 -or ($files | Where-Object Length -eq 0)) {
+            throw 'Expected three non-empty release packages'
+          }
+          $files | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -LiteralPath artifacts/release/SHA256SUMS.txt -Encoding utf8NoBOM
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: artifacts/release/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Create GitHub Release draft
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Verify and attach packages
+        working-directory: release-packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes --title "$RELEASE_TAG" ./*.zip ./*.exe SHA256SUMS.txt

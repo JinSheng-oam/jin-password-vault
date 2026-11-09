@@ -630,6 +630,46 @@ test('WebDAV object transport creates, reads and protects immutable journal file
     await locking.close()
   }
 })
+test('lock release failure preserves successful, conflicted and failed PUT outcomes', async () => {
+  for (const status of [204, 412, 507]) {
+    const methods = []
+    const transport = createTransport(async method => {
+      methods.push(method)
+      if (method === 'LOCK') return {status: 200, headers: {'lock-token': '<urn:test>'}}
+      if (method === 'GET') return {status: 200, headers: {etag: '"current"'}}
+      return {status: method === 'PUT' ? status : 503, headers: {}}
+    }, 'https://example.invalid/', () => 'unused', {writeMode: 'lock'})
+    const write = transport.put({test: true}, '"current"')
+    if (status === 507) await assert.rejects(write, {code: 'SYNC_QUOTA'})
+    else assert.equal(await write, status === 204)
+    assert.deepEqual(methods, ['LOCK', 'GET', 'PUT', 'UNLOCK'])
+  }
+})
+
+test('desktop pull-only retains pending edits without accelerating polling', async () => {
+  const server = await serverFixture()
+  const values = new Map()
+  const db = makeDb([group, account])
+  const controller = createDesktopSync({db, getKey: () => key, getConfig: () => config, getHash: () => hash, settings: {getItem: k => values.get(k), setItem: (k, v) => values.set(k, v)}})
+  try {
+    await controller.enable({url: server.url, allowHttp: true})
+    controller.setSyncMode('pull-only')
+    assert.equal(controller.db.put({...db.get(account._id), username: field('pending edit')}).ok, true)
+    const before = await server.transport.read()
+    await controller.sync()
+    const status = controller.getStatus()
+    assert.ok(status.pending > 0)
+    assert.ok(status.nextCheck - status.lastCheck >= 30000, 'pull-only should keep the regular polling interval')
+    assert.equal((await server.transport.read()).etag, before.etag)
+    controller.setSyncMode('bidirectional')
+    assert.equal((await controller.sync()).pending, 0)
+    assert.notEqual((await server.transport.read()).etag, before.etag)
+  } finally {
+    controller.stop()
+    await server.close()
+  }
+})
+
 test('desktop write ledger survives restart, rolls back failed writes and merges a real second client', async () => {
   const server = await serverFixture()
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-'))
