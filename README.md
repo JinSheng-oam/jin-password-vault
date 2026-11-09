@@ -70,7 +70,7 @@ Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients
 
 ### GitHub 发行版
 
-在 GitHub Actions 中手动运行 [Release 工作流](.github/workflows/release.yml)，可下载 Windows x64 安装程序、uTools ZIP、Edge ZIP 和 `SHA256SUMS.txt`，不会创建发行版。推送与根目录 `package.json` 版本一致的 `v<版本>` 标签（例如 `v2.1.0`）后，工作流会把这些文件附到 GitHub Release 草稿，核对后可从 Releases 页面发布。
+在 GitHub Actions 中手动运行 [Release 工作流](.github/workflows/release.yml)，可下载 Windows x64 安装程序、uTools ZIP、Edge ZIP 和 `SHA256SUMS.txt`，不会创建发行版。推送与根目录 `package.json` 版本一致的 `v<版本>` 标签（例如 `v2.1.0`）后，工作流会在构建和校验通过后自动发布 GitHub Release，并附上这些文件。
 
 CI 生成的 Windows 安装程序未做代码签名。Android 正式 APK 和 Edge CRX 仍按各客户端文档使用自己的签名密钥打包。
 

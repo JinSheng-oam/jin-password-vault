@@ -87,7 +87,7 @@ jobs:
           compression-level: 0
 
   release:
-    name: Create GitHub Release draft
+    name: Publish GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: package
     runs-on: ubuntu-latest
@@ -108,4 +108,4 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes --title "$RELEASE_TAG" ./*.zip ./*.exe SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" ./*.zip ./*.exe SHA256SUMS.txt
