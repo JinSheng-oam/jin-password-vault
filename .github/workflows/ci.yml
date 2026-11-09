@@ -30,8 +30,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Chromium for extension tests
+        run: npx playwright install --with-deps --no-shell chromium
+
       - name: Run CI checks
-        run: npm run ci
+        run: |
+          export UTPM_TEST_BROWSER_EXECUTABLE="$(node -p "require('@playwright/test').chromium.executablePath()")"
+          npm run ci
 
   preload-node16:
     name: Preload syntax on Node.js 16

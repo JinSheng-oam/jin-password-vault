@@ -78,6 +78,7 @@ async function run () {
   }
   const launch = () => chromium.launchPersistentContext(profile, launchOptions)
   let context = await launch()
+  context.setDefaultTimeout(30000)
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')
     const id = new URL(worker.url()).host
@@ -142,10 +143,13 @@ async function run () {
     assert.ok(failedSync.result.retryAt > Date.now(), 'temporary server failure must schedule a retry')
     online = true
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await panel.evaluate(async () => chrome.runtime.sendMessage({
+    const savedPolicy = await panel.evaluate(async () => chrome.runtime.sendMessage({
       source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'time', autoLockMinutes: 1 }
     }))
-    await panel.waitForTimeout(5200)
+    assert.equal(savedPolicy.ok, true)
+    // The test saves through RPC, outside the mounted UI. Reload its snapshot
+    // instead of assuming that the background polling interval has elapsed.
+    await panel.reload()
     await panel.bringToFront()
     await panel.setViewportSize({ width: 800, height: 1000 })
     await panel.getByRole('button', { name: '自动填充设置', exact: true }).click()

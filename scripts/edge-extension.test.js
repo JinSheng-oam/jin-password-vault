@@ -27,16 +27,19 @@ const withDom = (html, callback) => {
   const previous = {
     document: global.document,
     HTMLInputElement: global.HTMLInputElement,
+    Node: global.Node,
     Event: global.Event
   }
   global.document = dom.window.document
   global.HTMLInputElement = dom.window.HTMLInputElement
+  global.Node = dom.window.Node
   global.Event = dom.window.Event
   try {
     return callback(dom.window.document)
   } finally {
     global.document = previous.document
     global.HTMLInputElement = previous.HTMLInputElement
+    global.Node = previous.Node
     global.Event = previous.Event
     dom.window.close()
   }
