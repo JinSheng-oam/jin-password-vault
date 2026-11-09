@@ -13,7 +13,7 @@ npm run windows:start
 npm run windows:package
 ```
 
-`windows:package` 生成 Windows x64 用户级 NSIS 安装程序到 `artifacts/windows/`。该目录与 `windows-build/` 均为本地构建产物，不提交仓库。当前工作区遵循 AGENTS.md：终端命令使用 PowerShell 7；新增 PowerShell 脚本使用 UTF-8 BOM 和 CRLF。
+`windows:package` 生成 Windows x64 用户级 NSIS 安装程序到 `artifacts/windows/`。该目录与 `windows-build/` 均为本地构建产物，不提交仓库。Windows 构建命令使用 PowerShell 7。
 
 `windows:dev` 持续编译并启动开发客户端，主进程变化会重启以重新注册 IPC，页面变化触发重载。开发数据目录与发行版分开。
 
