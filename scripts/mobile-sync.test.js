@@ -16,9 +16,22 @@ const bcrypt = require('../public/bcrypt/bcrypt')
 const { createPairing } = require('../public/mobile-pairing')
 const maintenance = require('../public/mobile-sync-maintenance')
 const { createSyncRuntime, createConflictRetry, classifyError, syncError } = require('../public/mobile-sync-runtime')
-const { createSyncCoordinator, runSyncCoordinator } = require('../public/mobile-sync-coordinator')
+const { createSyncCoordinator, runSyncCoordinator, syncDiagnostics } = require('../public/mobile-sync-coordinator')
 const outbox = require('../public/mobile-sync-outbox')
 const journal = require('../public/mobile-sync-journal')
+
+test('peer pull status compares the peer receipt against the current local content clock', () => {
+  const self = 'fixture-local'
+  const peer = 'fixture-peer'
+  let state = maintenance.upgrade(core.createState('fixture-vault', 'fixture-epoch', self, []), 2)
+  state = core.write(state, self, 'group/fixture', { _id: 'group/fixture', name: 'Fixture' })
+  state = maintenance.heartbeat(state, peer, 'Edge', 1, { cursor: { pulled: { [peer]: 99 }, uploaded: {} } })
+  assert.equal(syncDiagnostics({ state, deviceId: self, maintenance }).lastRemoteDevice.pulledLocalChanges, null)
+  state = maintenance.recordSyncCursor(state, state, peer, 'Edge', 'bidirectional', 2)
+  assert.equal(syncDiagnostics({ state, deviceId: self, maintenance }).lastRemoteDevice.pulledLocalChanges, true)
+  state = core.write(state, self, 'group/fixture', { _id: 'group/fixture', name: 'New fixture' })
+  assert.equal(syncDiagnostics({ state, deviceId: self, maintenance }).lastRemoteDevice.pulledLocalChanges, false)
+})
 
 test('shared scheduler backs off retryable errors, pauses authentication and cancels on lock', async () => {
   let now = 1000; let task; let enabled = true; let calls = 0; let skip = false

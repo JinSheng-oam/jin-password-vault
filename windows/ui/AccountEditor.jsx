@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Alert, Button, Input, Modal, Select, Tooltip, message } from 'antd'
 import { KeyOutlined } from '@ant-design/icons'
 import { extractTags, getPureRemark } from '../vault/tags'
+import { savedLocally } from '../../public/save-status'
 import { desk } from './desktop'
 import { isLoginEntry } from '../../public/entry-policy'
 import { generatePassword } from '../../edge-extension/src/ui-api'
@@ -30,6 +31,8 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
       const params = { ...draft, remark: pureRemark, tags, tagsVersion: 1 }
       if (draft.id) await desk.call('accounts.update', { ...params, expectedRev: draft.rev })
       else await desk.call('accounts.create', params)
+      const sync = await desk.call('sync.status').catch(() => null)
+      message.success(savedLocally(sync))
       await onSaved()
       onClose()
     } catch (failure) {

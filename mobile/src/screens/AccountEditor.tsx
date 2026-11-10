@@ -1,6 +1,6 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, ToastAndroid, View } from 'react-native';
 import { native, vault } from "../vault";
 import { colors as C, radius, spacing } from "../ui/theme";
 import { Button, Field, SectionHeading } from "../ui/controls";
@@ -11,6 +11,7 @@ import { s } from '../ui/appStyles';
 import { GroupPicker } from './GroupPicker';
 import { feedback } from '../ui/feedback';
 import { entryTags } from '../../../public/entry-tags';
+import { savedLocally } from '../../../public/save-status';
 import { typeLabel } from '../../../public/entry-policy';
 
 export function AccountEditor({
@@ -84,6 +85,7 @@ export function AccountEditor({
           next = { ...next, totp: uri.searchParams.get('secret') || '' };
         }
         await vault.saveAccount(next);
+        ToastAndroid.show(savedLocally(vault.coordinator.getStatus()), ToastAndroid.SHORT);
         close();
       } finally {
         setSaving(false);

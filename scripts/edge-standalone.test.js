@@ -185,8 +185,21 @@ test('CSV import commits atomically and a lock during network I/O cannot restore
   const account = (await vault.call('accounts.search'))[0]
   assert.equal(account.title, 'Quoted, title')
   assert.equal((await vault.call('accounts.get', { id: account.id })).password, ' secret,"quoted" ')
+  const repeatCsv = 'name,url,username,password\nSame,https://example.invalid/other, user ," secret,""quoted"" "\nOther site,https://other.invalid/, user ," secret,""quoted"" "\nChanged,https://example.invalid/login, user ,different\nMissing,https://example.invalid/, user ,'
+  const retry = await vault.call('imports.previewBrowserCsv', { content: repeatCsv })
+  assert.deepEqual(retry.counts, { create: 1, duplicate: 1, review: 1, invalid: 1 })
+  await assert.rejects(vault.call('imports.commit', { token: retry.token, groupId: 'group/default', approved: ['0'] }), /确认无效/)
+  const committed = await vault.call('imports.commit', { token: retry.token, groupId: 'group/default', approved: ['2'] })
+  assert.equal(committed.imported, 2)
+  const repeated = await vault.call('imports.previewBrowserCsv', { content: repeatCsv })
+  assert.deepEqual(repeated.counts, { create: 0, duplicate: 3, review: 0, invalid: 1 })
+  assert.equal((await vault.call('imports.commit', { token: repeated.token, groupId: 'group/default' })).imported, 0)
+  assert.equal((await vault.call('accounts.get', { id: account.id })).password, ' secret,"quoted" ')
   await assert.rejects(vault.call('accounts.update', { id: account.id, expectedRev: account.rev, title: '' }), /标题/)
   await assert.rejects(vault.call('groups.create', { name: 'fake', parentId: account.id }), /父分组/)
+  const stale = await vault.call('imports.previewBrowserCsv', { content: 'name,url,username,password\nStale,https://stale.invalid/,fixture,fictional-secret' })
+  await vault.call('accounts.create', { title: 'Concurrent save', link: 'https://stale.invalid/', username: 'fixture', password: 'fictional-secret', groupId: 'group/default' })
+  await assert.rejects(vault.call('imports.commit', { token: stale.token, groupId: 'group/default' }), /密码库已变化/)
   await vault.call('sync.run')
   const cleanInspect = () => {
     const data = { ...local.inspect() }

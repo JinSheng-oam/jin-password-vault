@@ -8,7 +8,8 @@ const { generateTotpCode } = require('./totp')
 const { EdgeBridgeError } = require('../edge-bridge.js')
 const { ENCRYPTED_ACCOUNT_FIELDS } = require('./constants')
 const { createDocumentId } = require('./document-id')
-const { prepareBrowserPasswordImport } = require('./browser-import')
+const { readBrowserPasswordCsv } = require('./browser-import')
+const { browserLoginKey, planBrowserImport, selectBrowserImports } = require('../browser-import-plan')
 
 function createEdgeRpc({
   assertDbResult,
@@ -104,6 +105,13 @@ function createEdgeRpc({
     return target
   }
 
+  const existingImportCredentials = (keyIV, accounts) => {
+    const keys = new Set(accounts.filter(account => account.password).map(browserLoginKey))
+    return window.utools.db.allDocs('account/').filter(doc => doc.password && isLoginEntry(doc)).flatMap(doc => {
+      const summary = { link: doc.link ? decryptValue(keyIV, doc.link) : '', username: doc.username ? decryptValue(keyIV, doc.username) : '' }
+      return keys.has(browserLoginKey(summary)) ? [{ ...summary, password: decryptValue(keyIV, doc.password) }] : []
+    })
+  }
   const pendingEdgeImports = new Map()
 
   const prunePendingEdgeImports = () => {
@@ -311,36 +319,28 @@ function createEdgeRpc({
       return { deleted: true, id: account._id }
     }
     if (method === 'imports.previewBrowserCsv') {
-      const fileName = edgeString(params.fileName, '文件名', 260)
       const content = String(params.content || '')
       if (!content || content.length > 1024 * 1024) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 文件为空或超过 1MB')
-      const prepared = prepareBrowserPasswordImport({ fileName, content })
-      if (prepared.accounts.length > 5000) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 记录超过 5000 条')
+      const accounts = readBrowserPasswordCsv(content)
+      if (accounts.length > 5000) throw new EdgeBridgeError('INPUT_INVALID', 'CSV 记录超过 5000 条')
       prunePendingEdgeImports()
       const token = crypto.randomBytes(24).toString('hex')
-      pendingEdgeImports.set(token, { accounts: prepared.accounts, expiresAt: Date.now() + 10 * 60 * 1000 })
-      return {
-        token,
-        count: prepared.accounts.length,
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        accounts: prepared.accounts.slice(0, 100).map((account) => ({
-          sourceId: account.source_id,
-          title: account.title,
-          username: account.username,
-          link: account.link,
-          hasPassword: Boolean(account.password)
-        }))
-      }
+      const plan = planBrowserImport(accounts, existingImportCredentials(keyIV, accounts))
+      const expiresAt = Date.now() + 10 * 60 * 1000
+      pendingEdgeImports.set(token, { accounts, expiresAt, plan })
+      return { token, expiresAt, count: accounts.length, accounts: plan.rows, counts: plan.counts }
     }
     if (method === 'imports.commit') {
       prunePendingEdgeImports()
       const pending = pendingEdgeImports.get(edgeString(params.token, '导入令牌', 100))
       if (!pending) throw new EdgeBridgeError('IMPORT_EXPIRED', '导入预览已过期，请重新选择 CSV')
       const group = getEdgeGroup(params.groupId)
+      const current = planBrowserImport(pending.accounts, existingImportCredentials(keyIV, pending.accounts))
+      const selected = selectBrowserImports(pending.accounts, pending.plan, current, params.approved)
       const created = []
       const baseSort = window.utools.db.allDocs('account/').filter((item) => item.groupId === group._id).length
       try {
-        for (const [index, item] of pending.accounts.entries()) {
+        for (const [index, item] of selected.entries()) {
           const account = {
             _id: createDocumentId('account'),
             groupId: group._id,

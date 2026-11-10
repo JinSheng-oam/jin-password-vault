@@ -1,3 +1,4 @@
+import { peerPullStatus, syncOutcome } from '../../public/save-status'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
 import SyncManagement from '../../src/SyncManagement'
 import React, { useEffect, useState } from 'react'
@@ -146,7 +147,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
           <div><dt>最近同步</dt><dd>{status.lastSuccess ? new Date(status.lastSuccess).toLocaleString('zh-CN') : '尚未同步'}</dd></div>
           <div><dt>待上传 / 冲突</dt><dd>{status.pending} / {status.conflicts}</dd></div>
           <div><dt>协议 / 写入方式</dt><dd>{status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}</dd></div>
-          {status.lastRemoteDevice && <div><dt>最近其他设备</dt><dd>{status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}</dd></div>}
+          {status.lastRemoteDevice && <div><dt>最近其他设备</dt><dd>{status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{' · ' + peerPullStatus(status.lastRemoteDevice)}</dd></div>}
           {(status.busy || status.phase === 'retrying') && <div><dt>同步进度</dt><dd>{status.action || ({ pulling: '正在拉取修改', merging: '正在合并修改', uploading: '正在上传结果' })[status.phase] || '正在同步'}{status.retryAt > 0 ? ` · 下次重试 ${new Date(status.retryAt).toLocaleTimeString('zh-CN')}` : ''}</dd></div>}
         </dl>
         {status.error && <Alert type='error' showIcon message={status.error} />}
@@ -154,7 +155,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         <SyncManagement manage={params => callVault('sync.manage', params)} status={status} onChanged={async () => onSnapshot(await sendUiMessage('GET_STATE'))} />
         <h4 className='webdav-section-title'>同步操作</h4>
         <div className='webdav-actions'>
-          <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); setNotice(result.conflicts ? '同步完成，请处理冲突' : '同步完成') })}>立即同步</Button>
+          <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); if (result.error) throw new Error(result.error); setNotice(syncOutcome(result, status)) })}>立即同步</Button>
           <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
           <Button disabled={busy || status.busy} onClick={() => { setEditing(!editing); setUrl(status.url) }}>配置连接</Button>
           <Button type={status.syncMode === 'bidirectional' ? 'primary' : 'default'} disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: 'bidirectional'})))}>双向同步</Button>

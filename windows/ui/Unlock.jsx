@@ -32,8 +32,9 @@ export function Unlock({ refresh, themeStyle }) {
           <LockOutlined />
         </div>
         <h1>密码库已锁定</h1>
-        <label className="field-label">主密码</label>
+        <label className="field-label" htmlFor="unlock-master">主密码</label>
         <Input.Password
+          id="unlock-master"
           size="large"
           autoFocus
           autoComplete="current-password"

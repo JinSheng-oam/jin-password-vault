@@ -1,12 +1,17 @@
-# uTools 密码管理器
+# 密码管理器
 
-一个本地优先的 uTools 密码管理器，帮助你安全保存账号、生成强密码，并在需要时快速完成自动填充。
+一个本地优先的密码管理器。可以在电脑或手机上管理密码，通过 Edge 填充网页账号，也可以用自己的 WebDAV 服务在多台设备之间同步。
 
-支持 AI 整理导入、Edge / Chrome 密码 CSV 导入、WebDAV 云备份和历史版本恢复。数据默认保存在本机，适合个人使用和离线场景。
+## 开始使用
 
-仓库同时提供 Android 配套 App 和 Microsoft Edge Manifest V3 扩展。Android App 通过独立同步目录与电脑端共享密码库；安装、构建、WebDAV 兼容模式和真机验收请参阅 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Edge 扩展支持独立 WebDAV 双向同步及离线管理，也可通过本机加密桥接访问 uTools 密码库；两种模式均支持网页填充和确认保存登录信息。安装、配对和独立同步请参阅 [EDGE_EXTENSION.md](docs/clients/EDGE_EXTENSION.md)。
+| 我想做什么 | 从哪里开始 |
+| --- | --- |
+| 第一次用，只想在电脑上保存密码 | 用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用)创建本机库；已经使用 uTools，也可在插件里建库。 |
+| 把已有的 uTools 密码搬到 Windows | 选择「从 uTools 备份迁移」导入副本；要持续共享修改，请让两端连接同一个 WebDAV 库。 |
+| 让另一台电脑或手机加入已有密码库 | 电脑连接已有 WebDAV 库；[Android](docs/clients/MOBILE_APP.md#安装与首次连接)可扫描电脑生成的配对码。 |
+| 在 Edge 网页中填充 | [安装 Edge 扩展](docs/clients/EDGE_EXTENSION.md)，可连接本机 uTools，也可独立连接 WebDAV。Windows 客户端负责查找和复制凭据。 |
 
-仓库还提供无需 uTools 的 Windows 独立客户端，支持本机加密密码库、AI 对话整理与智能导入、TOTP、密码历史、本机健康检查、加密回收站、WebDAV 双向同步、托盘和全局快速复制。开发、打包、迁移与 Windows 验收说明见 [WINDOWS_APP.md](docs/clients/WINDOWS_APP.md)。
+安装说明见各客户端指南。发行包可从项目 [Releases](https://github.com/JinSheng-oam/jin-password-vault/releases) 获取。
 
 ## 功能特性
 
@@ -20,7 +25,7 @@
 - 隐私控制：浏览器 CSV 的密码列不会发送到 AI，只在本地按记录 ID 回填
 - 云备份：支持 WebDAV 自动同步、手动备份、固定恢复文件和历史版本保留
 - 多端同步：本地加密待同步队列、设备游标、冲突差异说明；协议 3 通过加密清单和日志分段增量同步，并周期生成完整快照
-- 数据恢复：恢复前展示备份时间及数量统计，确认后才覆盖本地数据
+- 数据恢复：恢复前预览备份内容和数量；确认时说明是合并、恢复所选记录，还是替换本机库
 
 ## 安全设计
 
@@ -30,7 +35,7 @@
 - 修改开门密码和云端恢复均带操作快照，写入失败时自动回滚
 - 忘记开门密码无法找回；请在 uTools 的插件数据管理中格式化数据后重新初始化
 
-## 快速开始
+## 开发与构建
 
 根工程完整开发与测试使用 Node.js 22.x 的 22.22.2+ 或 24.x 的 24.15+；engines 也允许 Node.js 26+。版本范围由当前 jsdom、Electron 等开发依赖共同决定。Windows 终端使用 `C:\Program Files\PowerShell\7\pwsh.exe`；手机工程的 Node.js 和 Android 工具链要求见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Node 16 的 CI 任务仅检查 uTools preload 语法，不是开发工具链的最低版本。
 

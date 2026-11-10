@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Alert, Button, Input } from 'antd'
 import { SettingOutlined } from '@ant-design/icons'
 
-export const PairPanel = ({ onPaired, busy, error }) => {
+export const PairPanel = ({ onPaired, onConnectionSettings, busy, error }) => {
   const [code, setCode] = useState('')
   const submit = async (event) => {
     event.preventDefault()
@@ -28,6 +28,7 @@ export const PairPanel = ({ onPaired, busy, error }) => {
       <Button htmlType="submit" type="primary" loading={busy} disabled={!code.trim()} block>
         完成配对
       </Button>
+      <Button type="link" onClick={onConnectionSettings} block>使用 WebDAV 独立密码库</Button>
     </form>
   )
 }

@@ -674,7 +674,7 @@ export function FullVault({ model, actions }) {
         仅可删除不含账号和子分组的空分组。
       </Modal>
       <BrowserImportPreview
-        model={{ snapshot, importPreview, importGroupId }}
+        model={{ snapshot, importPreview, importGroupId, busy, error }}
         actions={{ setImportPreview, commitImport, setImportGroupId }}
       />
       {sharedDialogs}

@@ -130,6 +130,7 @@ export function PopupVault({ model, actions }) {
           busyId={busyFillId}
           canFill={canFill}
           searching={Boolean(query.trim())}
+          onSearch={() => searchInputRef.current?.focus()}
           allAccounts={popupScope === 'all'}
         />
       </main>

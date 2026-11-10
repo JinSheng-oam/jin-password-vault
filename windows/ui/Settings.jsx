@@ -1,3 +1,4 @@
+import { peerPullStatus, syncOutcome } from '../../public/save-status'
 import React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tabs, Tag, message } from 'antd'
@@ -504,7 +505,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             {syncStatus.lastRemoteDevice && (
               <>
                 <span>最近其他设备</span>
-                <b>{syncStatus.lastRemoteDevice.platform ? `${syncStatus.lastRemoteDevice.platform} · ` : ''}{syncStatus.lastRemoteDevice.name} · {new Date(syncStatus.lastRemoteDevice.lastSyncedAt || syncStatus.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{syncStatus.lastRemoteDevice.cursorDevices ? ` · 上传 ${syncStatus.lastRemoteDevice.uploadedCounter} / 拉取 ${syncStatus.lastRemoteDevice.pulledCounter}` : ''}</b>
+                <b>{syncStatus.lastRemoteDevice.platform ? `${syncStatus.lastRemoteDevice.platform} · ` : ''}{syncStatus.lastRemoteDevice.name} · {new Date(syncStatus.lastRemoteDevice.lastSyncedAt || syncStatus.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{' · ' + peerPullStatus(syncStatus.lastRemoteDevice)}</b>
               </>
             )}
             {syncStatus.busy && syncStatus.action && (
@@ -591,9 +592,11 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 loading={busy}
                 onClick={() =>
                   run('webdav', async () => {
-                    setSyncStatus(await desk.call('sync.run'))
+                    const result = await desk.call('sync.run')
+                    setSyncStatus(result)
                     await refresh()
-                    setSectionFeedback('webdav', 'success', '同步完成')
+                    if (result.error) throw new Error(result.error)
+                    setSectionFeedback('webdav', result.conflicts || result.pending ? 'warning' : 'success', syncOutcome(result, syncStatus))
                   })
                 }
               >

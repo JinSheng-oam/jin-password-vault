@@ -1,3 +1,4 @@
+import { peerPullStatus, syncOutcome } from '../public/save-status'
 import React from 'react'
 import SyncManagement from './SyncManagement'
 import { Alert, Button, Input, Modal, QRCode, Switch } from 'antd'
@@ -34,6 +35,11 @@ export default function MobileSyncPanel ({ keyIV }) {
     setBusy(true); setError('')
     try { await action(); setStatus(window.services.mobileSync.getStatus()) } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
+  const syncNow = async () => {
+    const result = await window.services.mobileSync.sync()
+    if (result.error) throw new Error(result.error)
+    setNotice(syncOutcome(result, status))
+  }
   const initializeSync = reset => run(async () => {
     await window.services.mobileSync.enable({ url, username, password, allowHttp, reset })
     window.localStorage.setItem('mobile-sync-url', url)
@@ -67,7 +73,7 @@ export default function MobileSyncPanel ({ keyIV }) {
     cancelUnlock()
     if (pair) return run(() => setPairing(window.services.mobileSync.pairing()))
     if (show) return showConflicts()
-    if (sync) return run(() => window.services.mobileSync.sync())
+    if (sync) return run(syncNow)
     return initializeSync(reset)
   }
   const showConflicts = () => {
@@ -216,7 +222,7 @@ export default function MobileSyncPanel ({ keyIV }) {
                 <span className='setting-mobile-status-label'>最近其他设备</span>
                 <span className='setting-mobile-status-sub'>
                   {status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}
-                  {status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
+                  {' · ' + peerPullStatus(status.lastRemoteDevice)}
                 </span>
               </div>
             )}
@@ -240,7 +246,7 @@ export default function MobileSyncPanel ({ keyIV }) {
               loading={busy || status.busy}
               onClick={() => {
                 if (!window.services.getVaultSessionStatus().unlocked) return requestUnlock({ sync: true })
-                return run(() => window.services.mobileSync.sync())
+                return run(syncNow)
               }}
             >
               立即同步

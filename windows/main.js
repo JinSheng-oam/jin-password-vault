@@ -23,7 +23,7 @@ const ALLOWED_RPC = new Set([
   'trash.list', 'trash.restore', 'trash.purge', 'trash.importLegacy',
   'accounts.totp', 'accounts.history', 'tools.health',
   'backup.preview', 'session.clearLocal',
-  'imports.begin', 'imports.commitDraft',
+  'imports.begin', 'imports.commitDraft', 'imports.classifyBrowserDraft',
   'sync.pairing',
   'maintenance.changePassword',
   'session.status',

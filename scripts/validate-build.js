@@ -24,7 +24,7 @@ assert.ok(Array.isArray(builtPlugin.features) && builtPlugin.features.length > 0
 assert.equal(sha256(path.join(publicDir, 'preload.js')), sha256(path.join(distDir, 'preload.js')), 'preload.js 在构建时被改写')
 assert.equal(sha256(path.join(publicDir, 'edge-bridge.js')), sha256(path.join(distDir, 'edge-bridge.js')), 'edge-bridge.js 在构建时被改写')
 assert.equal(sha256(path.join(publicDir, 'ai-vault.js')), sha256(path.join(distDir, 'ai-vault.js')), 'ai-vault.js 在构建时被改写')
-for (const file of ['codex-models.js', 'mobile-sync.js', 'mobile-sync-core.js', 'mobile-sync-transport.js', 'mobile-sync-runtime.js', 'mobile-sync-maintenance.js', 'mobile-sync-outbox.js', 'mobile-sync-coordinator.js', 'mobile-sync-journal.js', 'mobile-pairing.js']) {
+for (const file of ['browser-import-plan.js', 'codex-models.js', 'mobile-sync.js', 'mobile-sync-core.js', 'mobile-sync-transport.js', 'mobile-sync-runtime.js', 'mobile-sync-maintenance.js', 'mobile-sync-outbox.js', 'mobile-sync-coordinator.js', 'mobile-sync-journal.js', 'mobile-pairing.js']) {
   assert.equal(sha256(path.join(publicDir, file)), sha256(path.join(distDir, file)), file + ' 在构建时被改写或缺失')
 }
 

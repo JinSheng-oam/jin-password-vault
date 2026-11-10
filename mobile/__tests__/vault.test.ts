@@ -43,6 +43,7 @@ jest.mock('react-native', () => {
     stageConnection: async (envelope: string) => { staged = {config: {...pendingConfig}, envelope}; },
     resumeConnection: async () => { if (!staged) { return null; } pendingConfig = {...staged.config}; return staged.envelope; },
     getConnection: async () => { const config = {...(pendingConfig || state.connection)}; delete config.password; return JSON.stringify(config); }, readLocal: async () => state.local,
+    previewBackup: async (envelope: string, password: string) => { if (password !== fixture.password) { throw new Error('wrong password'); } return decrypt(JSON.parse(envelope)); },
     unlock: async (envelope: string, password: string) => { if (password !== fixture.password) { throw new Error('wrong password'); } state.key = true; return decrypt(JSON.parse(envelope)); },
     lock: async () => { state.key = false; pendingConfig = null; }, touch: async () => {}, randomId: async () => crypto.randomBytes(16).toString('hex'),
     saveLocal: async (text: string) => { if (state.failSave) { state.failSave = false; throw new Error('disk full'); } state.local = JSON.stringify(encrypt(text)); commit(); },
@@ -249,9 +250,14 @@ test('exportEncryptedBackup and importEncryptedBackup correctly backup and resto
   expect(parsed.vaultId).toBe(fixture.state.vaultId);
   expect(parsed.envelope).toBeDefined();
 
-  // Test wrong password rejection
-  await expect(vault.importEncryptedBackup(backupJson, 'wrong-password')).rejects.toThrow('wrong password');
-
+  // Preview neither replaces nor locks the current vault, even on password failure.
+  await expect(vault.previewEncryptedBackup(backupJson, 'wrong-password')).rejects.toThrow('wrong password');
+  const beforePreview = await bridge.readLocal();
+  const wasUnlocked = vault.view().unlocked;
+  await expect(vault.previewEncryptedBackup(backupJson, fixture.password)).resolves.toMatchObject({ accounts: 1, merge: true });
+  expect(await bridge.readLocal()).toBe(beforePreview);
+  expect(wasUnlocked).toBe(true);
+  expect(vault.view().unlocked).toBe(true);
   // Test successful restore
   const count = await vault.importEncryptedBackup(backupJson, fixture.password);
   expect(count).toBeGreaterThan(0);

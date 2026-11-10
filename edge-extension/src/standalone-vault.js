@@ -12,6 +12,8 @@ import { entryType, isLoginEntry } from '../../public/entry-policy'
 import { normalizeTotp, totpCode } from '../../public/totp-web'
 import { evaluatePasswordStrength } from '../../public/password-health'
 import { entryTags, normalizeTags } from '../../public/entry-tags'
+import { browserLoginKey, planBrowserImport, selectBrowserImports } from '../../public/browser-import-plan'
+import { readBrowserPasswordCsv } from '../../public/preload/browser-import'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -486,6 +488,19 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return status()
     } catch (failure) { await lock(); throw failure } finally { syncing = false }
   }
+  const existingImportCredentials = async accounts => {
+    const keys = new Set(accounts.filter(account => account.password).map(browserLoginKey))
+    const credentials = []
+    for (const [id, versions] of Object.entries(local.state.records)) {
+      if (!id.startsWith('account/')) continue
+      for (const { doc } of versions) {
+        if (!doc?.password || !isLoginEntry(doc)) continue
+        const summary = { link: await decodeField(doc.link), username: await decodeField(doc.username) }
+        if (keys.has(browserLoginKey(summary))) credentials.push({ ...summary, password: await decodeField(doc.password) })
+      }
+    }
+    return credentials
+  }
   const decodeField = async value => {
     if (!value) return ''
     const parts = String(value).split(':')
@@ -779,11 +794,25 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       previews.set(token, { kind: 'draft', revision: core.stable(local.state), expiresAt: Date.now() + 600000 })
       return { token }
     }
+    if (method === 'imports.classifyBrowserDraft') {
+      const preview = previews.get(params.token)
+      if (preview?.kind !== 'draft' || preview.expiresAt <= Date.now() || preview.revision !== core.stable(local.state)) throw new Error('导入期间密码库已变化或预览过期，请重新打开导入')
+      if (!Array.isArray(params.accounts) || params.accounts.length > 5000) throw new Error('导入草稿格式无效')
+      const accounts = params.accounts.map(account => ({ link: text(account.link), username: text(account.username), password: text(account.password) }))
+      return planBrowserImport(accounts, await existingImportCredentials(accounts)).rows.map(({ action }) => ({ action }))
+    }
     if (method === 'imports.commitDraft') {
       const preview = previews.get(params.token)
       if (preview?.kind !== 'draft' || preview.expiresAt <= Date.now() || preview.revision !== core.stable(local.state)) throw new Error('导入期间密码库已变化或预览过期，请重新打开导入')
       const draft = params.draft
       if (!draft || !Array.isArray(draft.accounts) || draft.accounts.length > 5000 || !Array.isArray(draft.groups) || draft.groups.length > 1000) throw new Error('导入草稿格式无效')
+      if (draft.source === 'browser_password') {
+        const { rows } = planBrowserImport(draft.accounts, await existingImportCredentials(draft.accounts))
+        if (rows.some((row, index) => draft.accounts[index].action !== 'create' || row.action === 'duplicate' ||
+          row.action === 'invalid' || (row.action === 'review' && draft.accounts[index].reviewed !== true))) {
+          throw new Error('所选记录有重复、无效或未确认的密码，请重新检查预览')
+        }
+      }
       let state = local.state; let changed = 0
       const groups = documents().filter(doc => doc._id.startsWith('group/'))
       const ensurePath = path => {
@@ -820,31 +849,14 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return { imported: draft.accounts.length }
     }
     if (method === 'imports.previewBrowserCsv') {
-      const content = text(params.content, 1024 * 1024).replace(/^\uFEFF/, '')
-      const rows = []; let row = []; let field = ''; let quoted = false
-      for (let i = 0; i < content.length; i++) {
-        const char = content[i]
-        if (char === '"') {
-          if (quoted && content[i + 1] === '"') { field += '"'; i++ } else quoted = !quoted
-        } else if (!quoted && char === ',') { row.push(field); field = '' }
-        else if (!quoted && char === '\n') { row.push(field); rows.push(row); row = []; field = '' }
-        else if (char !== '\r' || quoted) field += char
-      }
-      if (quoted) throw new Error('CSV 引号未闭合')
-      row.push(field); rows.push(row)
-      const headers = (rows.shift() || []).map(value => value.trim().toLowerCase())
-      if (!headers.some(value => ['password', '密码'].includes(value))) throw new Error('CSV 缺少 password 或密码表头')
-      const accounts = rows.filter(values => values.some(Boolean)).map(values => {
-        const record = Object.fromEntries(headers.map((name, index) => [name, values[index] || '']))
-        const link = record.url || record.originurl || record.网址 || ''
-        let title = record.name || record.title || record.名称 || record.标题 || ''
-        if (!title) { try { title = new URL(link).hostname } catch (_) {} }
-        return { title: title || record.username || '浏览器导入账号', username: record.username || record.用户名 || '', password: record.password || record.密码 || '', link, remark: record.note || record.notes || record.备注 || '' }
-      })
-      if (!accounts.length || accounts.length > 5000) throw new Error('CSV 需要 1 至 5000 条账号记录')
+      const accounts = readBrowserPasswordCsv(text(params.content, 1024 * 1024)).map(account => ({
+        title: account.title || '浏览器导入账号', username: account.username, password: account.password, link: account.link, remark: account.note
+      }))
+      if (accounts.length > 5000) throw new Error('CSV 记录超过 5000 条')
       const token = randomId(); const expiresAt = Date.now() + 600000
-      previews.clear(); previews.set(token, { accounts, expiresAt })
-      return { token, expiresAt, count: accounts.length, accounts: accounts.slice(0, 100).map((account, index) => ({ title: account.title, username: account.username, link: account.link, sourceId: String(index), hasPassword: Boolean(account.password) })) }
+      const plan = planBrowserImport(accounts, await existingImportCredentials(accounts))
+      previews.clear(); previews.set(token, { accounts, expiresAt, plan })
+      return { token, expiresAt, count: accounts.length, accounts: plan.rows, counts: plan.counts }
     }
     if (method === 'imports.commit') {
       const preview = previews.get(params.token)
@@ -852,14 +864,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const groupId = text(params.groupId, 200)
       if (!groupId.startsWith('group/')) throw new Error('请选择分组')
       getDoc(groupId)
+      const current = planBrowserImport(preview.accounts, await existingImportCredentials(preview.accounts))
+      const selected = selectBrowserImports(preview.accounts, preview.plan, current, params.approved)
+      if (!selected.length) return { imported: 0, groupId }
       let state = local.state
-      for (const account of preview.accounts) {
+      for (const account of selected) {
         const doc = { _id: 'account/' + randomId(), groupId, createAt: Date.now(), updateAt: Date.now() }
         for (const field of ['title', 'username', 'password', 'link', 'remark']) doc[field] = await encodeField(text(account[field], field === 'remark' ? 20000 : 4096))
         state = core.write(state, local.deviceId, doc._id, doc)
       }
-      await persist({ ...local, state, pending: local.pending + preview.accounts.length })
-      previews.delete(params.token); schedule(); return { imported: preview.accounts.length, groupId }
+      await persist({ ...local, state, pending: local.pending + selected.length })
+      previews.delete(params.token); schedule(); return { imported: selected.length, groupId }
     }
     if (method === 'backup.exportEncrypted') {
       const envelope = await sealSyncEnvelope(assertKey(), local.state, header)

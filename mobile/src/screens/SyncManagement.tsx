@@ -1,5 +1,6 @@
+import { peerPullStatus } from '../../../public/save-status';
 import React, {useState} from 'react';
-import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
 import {s} from '../ui/appStyles';
@@ -63,6 +64,9 @@ export function SyncManagement({
   const [names, setNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [upgradeBackup, setUpgradeBackup] = useState(false);
+  const [upgradeDevices, setUpgradeDevices] = useState(false);
+  const upgradeBlocked = Boolean(status.pending || status.conflicts.length || status.syncing);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -95,6 +99,8 @@ export function SyncManagement({
       setPreview(null);
       setSelected([]);
       setNames({});
+      setUpgradeBackup(false);
+      setUpgradeDevices(false);
       setError('');
     }
   };
@@ -181,7 +187,7 @@ export function SyncManagement({
             </Text>
             {status.lastRemoteDevice ? (
               <Text style={s.muted}>
-                最近其他设备：{status.lastRemoteDevice.platform ? status.lastRemoteDevice.platform + ' · ' : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{status.lastRemoteDevice.cursorDevices ? ` · 上传 ${status.lastRemoteDevice.uploadedCounter} / 拉取 ${status.lastRemoteDevice.pulledCounter}` : ''}
+                最近其他设备：{status.lastRemoteDevice.platform ? status.lastRemoteDevice.platform + ' · ' : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{' · ' + peerPullStatus(status.lastRemoteDevice)}
               </Text>
             ) : null}
             {status.action ? (
@@ -304,12 +310,21 @@ export function SyncManagement({
                 <View style={styles.upgradeCard}>
                   <Text style={styles.upgradeTitle}>可升级到协议 3</Text>
                   <Text style={styles.upgradeDesc}>
-                    加密清单、增量日志和周期快照可减少大密码库的同步流量。升级前请备份并更新所有设备。
+                    升级作用于共享密码库，旧客户端将无法读写。这里无法确认其他设备的版本。
                   </Text>
+                  <View style={s.switchRow}>
+                    <Text style={s.body}>已导出最新加密备份</Text>
+                    <Switch accessibilityLabel="已导出最新加密备份" value={upgradeBackup} onValueChange={setUpgradeBackup} />
+                  </View>
+                  <View style={s.switchRow}>
+                    <Text style={s.body}>已核对并更新在用设备</Text>
+                    <Switch accessibilityLabel="已核对并更新在用设备" value={upgradeDevices} onValueChange={setUpgradeDevices} />
+                  </View>
+                  {upgradeBlocked ? <Text style={s.muted}>请先完成同步并处理待上传修改与冲突。</Text> : null}
                   <Button
                     secondary
                     title="升级同步协议"
-                    disabled={busy}
+                    disabled={busy || upgradeBlocked || !upgradeBackup || !upgradeDevices}
                     onPress={() =>
                       change(
                         {action: 'upgrade', protocol: 3},
@@ -409,8 +424,8 @@ export function SyncManagement({
                       onPress={() =>
                         change(
                           {action: 'restore', snapshotId: preview.id, ids: selected},
-                          '恢复所选记录？',
-                          '当前记录会写入快照版本，其他条目保留。冲突需先处理；最多每次 1000 条。'
+                          `恢复所选 ${selected.length} 条记录？`,
+                          '选中记录会在本机写入快照版本；开启双向同步后，其他设备可收到更新。其他条目保留，冲突需先处理。'
                         )
                       }
                     />

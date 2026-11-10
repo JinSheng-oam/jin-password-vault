@@ -40,6 +40,7 @@ const parseCsvRows = (content) => {
     }
     if (char !== '\r') field += char
   }
+  if (inQuotes) throw new Error('CSV 引号未闭合')
   row.push(field)
   rows.push(row)
   return rows.filter((item) => item.some((value) => String(value || '').trim()))
@@ -232,12 +233,13 @@ const parseBrowserCsvHeuristically = ({ fileName = '', content = '', accounts = 
   }
 }
 
-const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
+const readBrowserPasswordCsv = (content = '') => {
   const rows = parseCsvRows(content)
   if (rows.length < 2) throw new Error('浏览器密码 CSV 至少需要包含表头和一条记录')
   const headers = rows[0].map(normalizeCsvHeader)
+  if (!headers.some(value => ['password', '密码', 'pass'].includes(value))) throw new Error('CSV 缺少密码列')
   const records = rows.slice(1).map((row) => {
-    const record = {}
+    const record = Object.create(null)
     headers.forEach((header, index) => {
       record[header] = row[index] || ''
     })
@@ -263,6 +265,11 @@ const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
     .filter((item) => item.title || item.link || item.username || item.password || item.note)
   if (accounts.length === 0)
     throw new Error('未在 CSV 中识别到浏览器密码记录，请确认表头包含 name/url/username/password')
+  return accounts
+}
+
+const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
+  const accounts = readBrowserPasswordCsv(content)
   const normalizedText = [
     '以下是 Edge/Chrome 浏览器导出的密码记录，请根据网址域名、系统名称和用途智能分组。',
     '如果无法判断分组，请使用 ["浏览器导入"]。',
@@ -300,6 +307,7 @@ module.exports = {
   pickCsvValue,
   inferBrowserNameFromUrl,
   inferCategoryAndTitle,
+  readBrowserPasswordCsv,
   prepareBrowserPasswordImport,
   parseBrowserCsvHeuristically
 }

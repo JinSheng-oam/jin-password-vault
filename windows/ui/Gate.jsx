@@ -110,23 +110,25 @@ export function Gate({ refresh, themeStyle }) {
           optionType="button"
           buttonStyle="solid"
           options={[
-            { label: '本机密码库', value: 'local' },
-            { label: '同步 uTools', value: 'utools' },
-            { label: '连接 WebDAV', value: 'remote' }
+            { label: '创建本机库', value: 'local' },
+            { label: '从 uTools 备份迁移', value: 'utools' },
+            { label: '使用 WebDAV 同步', value: 'remote' }
           ]}
         />
         {mode === 'local' && (
           <>
-            <label className="field-label">设置主密码</label>
+            <label className="field-label" htmlFor="setup-master">设置主密码</label>
             <Input.Password
+              id="setup-master"
               size="large"
               autoComplete="new-password"
               value={master}
               onChange={(event) => setMaster(event.target.value)}
               placeholder="至少 8 个字符"
             />
-            <label className="field-label">再次输入</label>
+            <label className="field-label" htmlFor="setup-confirm">再次输入</label>
             <Input.Password
+              id="setup-confirm"
               size="large"
               autoComplete="new-password"
               value={confirm}
@@ -143,32 +145,10 @@ export function Gate({ refresh, themeStyle }) {
         )}
         {mode === 'utools' && (
           <>
-            {utoolsDetected?.webdavUrl && (
-              <div className="utools-detected-card">
-                <div className="utools-detected-badge">
-                  <CloudSyncOutlined /> 检测到本机 uTools 同步服务
-                </div>
-                <p>
-                  地址：<code>{utoolsDetected.webdavUrl}</code>
-                  {utoolsDetected.accountCount ? `（包含约 ${utoolsDetected.accountCount} 个账号）` : ''}
-                </p>
-                <Button
-                  size="small"
-                  onClick={() => {
-                    setUrl(utoolsDetected.webdavUrl)
-                    setMode('remote')
-                    setRemoteCreate(false)
-                    setError('')
-                  }}
-                >
-                  一键载入 WebDAV 连接
-                </Button>
-              </div>
-            )}
-
-            <label className="field-label">uTools 加密备份文件 (.json)</label>
+            <label className="field-label" htmlFor="setup-backup">uTools 加密备份文件 (.json)</label>
             <div className="file-picker-row">
               <Input
+                id="setup-backup"
                 size="large"
                 readOnly
                 value={utoolsFile?.fileName || ''}
@@ -192,8 +172,9 @@ export function Gate({ refresh, themeStyle }) {
               </Button>
             </div>
 
-            <label className="field-label">原 uTools 开门密码</label>
+            <label className="field-label" htmlFor="setup-utools-master">原 uTools 开门密码</label>
             <Input.Password
+              id="setup-utools-master"
               size="large"
               autoComplete="current-password"
               value={utoolsPassword}
@@ -209,16 +190,18 @@ export function Gate({ refresh, themeStyle }) {
 
             {!useSamePassword && (
               <>
-                <label className="field-label">设置新主密码</label>
+                <label className="field-label" htmlFor="setup-new-master">设置新主密码</label>
                 <Input.Password
+                  id="setup-new-master"
                   size="large"
                   autoComplete="new-password"
                   value={master}
                   onChange={(event) => setMaster(event.target.value)}
                   placeholder="至少 8 个字符"
                 />
-                <label className="field-label">再次输入新主密码</label>
+                <label className="field-label" htmlFor="setup-new-confirm">再次输入新主密码</label>
                 <Input.Password
+                  id="setup-new-confirm"
                   size="large"
                   autoComplete="new-password"
                   value={confirm}
@@ -239,12 +222,34 @@ export function Gate({ refresh, themeStyle }) {
               开始同步并初始化
             </Button>
             <div className="gate-note">
-              <SafetyCertificateOutlined /> 导入不会修改源备份文件。
+              <SafetyCertificateOutlined /> 备份会导入到本机，之后不会自动与 uTools 同步。
             </div>
           </>
         )}
         {mode === 'remote' && (
           <>
+            {utoolsDetected?.webdavUrl && (
+              <div className="utools-detected-card">
+                <div className="utools-detected-badge">
+                  <CloudSyncOutlined /> 检测到本机 uTools 同步服务
+                </div>
+                <p>
+                  地址：<code>{utoolsDetected.webdavUrl}</code>
+                  {utoolsDetected.accountCount ? `（包含约 ${utoolsDetected.accountCount} 个账号）` : ''}
+                </p>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setUrl(utoolsDetected.webdavUrl)
+                    setRemoteCreate(false)
+                    setError('')
+                  }}
+                >
+                  使用此地址连接已有库
+                </Button>
+              </div>
+            )}
+
             <Radio.Group
               className="remote-mode"
               value={remoteCreate}
@@ -254,8 +259,9 @@ export function Gate({ refresh, themeStyle }) {
                 { label: '在 WebDAV 创建新库', value: true }
               ]}
             />
-            <label className="field-label">WebDAV 目录</label>
+            <label className="field-label" htmlFor="setup-url">WebDAV 目录</label>
             <Input
+              id="setup-url"
               size="large"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
@@ -263,8 +269,9 @@ export function Gate({ refresh, themeStyle }) {
             />
             <div className="gate-two">
               <div>
-                <label className="field-label">用户名</label>
+                <label className="field-label" htmlFor="setup-webdav-user">用户名</label>
                 <Input
+                  id="setup-webdav-user"
                   size="large"
                   autoComplete="username"
                   value={username}
@@ -273,8 +280,9 @@ export function Gate({ refresh, themeStyle }) {
                 />
               </div>
               <div>
-                <label className="field-label">WebDAV 密码</label>
+                <label className="field-label" htmlFor="setup-webdav-password">WebDAV 密码</label>
                 <Input.Password
+                  id="setup-webdav-password"
                   size="large"
                   autoComplete="current-password"
                   value={password}
@@ -283,8 +291,9 @@ export function Gate({ refresh, themeStyle }) {
                 />
               </div>
             </div>
-            <label className="field-label">密码库主密码</label>
+            <label className="field-label" htmlFor="setup-remote-master">密码库主密码</label>
             <Input.Password
+              id="setup-remote-master"
               size="large"
               autoComplete="current-password"
               value={master}
@@ -293,8 +302,9 @@ export function Gate({ refresh, themeStyle }) {
             />
             {remoteCreate && (
               <>
-                <label className="field-label">再次输入主密码</label>
+                <label className="field-label" htmlFor="setup-remote-confirm">再次输入主密码</label>
                 <Input.Password
+                  id="setup-remote-confirm"
                   size="large"
                   autoComplete="new-password"
                   value={confirm}

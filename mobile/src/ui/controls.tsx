@@ -100,6 +100,7 @@ export function Field({
   onChange,
   secret = false,
   multiline = false,
+  editable = true,
   placeholder,
   keyboardType,
 }: {
@@ -108,6 +109,7 @@ export function Field({
   onChange: (value: string) => void;
   secret?: boolean;
   multiline?: boolean;
+  editable?: boolean;
   placeholder?: string;
   keyboardType?: TextInputProps['keyboardType'];
 }) {
@@ -125,6 +127,7 @@ export function Field({
           focused && styles.inputFocused,
         ]}
         value={value}
+        editable={editable}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}

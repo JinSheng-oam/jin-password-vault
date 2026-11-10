@@ -250,6 +250,12 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     store.readableDatabase.rawQuery("SELECT envelope FROM vault WHERE id='local'", null).use { if (it.moveToFirst()) it.getString(0) else null }
   }
   @ReactMethod fun unlock(envelopeJson: String, password: String, promise: Promise) = task(promise) {
+    openWithPassword(envelopeJson, password, true)
+  }
+  @ReactMethod fun previewBackup(envelopeJson: String, password: String, promise: Promise) = task(promise) {
+    openWithPassword(envelopeJson, password, false)
+  }
+  private fun openWithPassword(envelopeJson: String, password: String, activate: Boolean): String {
     if (SystemClock.elapsedRealtime() < cooldown) throw VaultFailure("UNLOCK_COOLDOWN", "主密码错误次数过多，请稍后重试")
     val generation = synchronized(this) { sessionGeneration }
     val envelope = JSONObject(envelopeJson)
@@ -264,8 +270,12 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val derived = SCrypt.generate(password.toByteArray(Charsets.UTF_8), bytes(meta.getString("salt")), 16384, 8, 1, 32)
     try {
       val content = decrypt(envelope, derived)
-      synchronized(this) { require(generation == sessionGeneration); setSession(derived, meta) }
-      failures = 0; content
+      synchronized(this) {
+        require(generation == sessionGeneration)
+        if (activate) setSession(derived, meta)
+      }
+      failures = 0
+      return content
     } finally { derived.fill(0) }
   }
   @ReactMethod fun decryptEnvelope(envelopeJson: String, promise: Promise) = task(promise) {

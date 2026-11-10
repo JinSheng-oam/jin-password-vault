@@ -38,7 +38,7 @@ export function ClientBackupActions ({ call, onChanged }) {
     <Button disabled={busy} onClick={() => run(async () => {
       const envelope = await choose(); if (!envelope) return
       const preview = await call('backup.preview', { envelope })
-      Modal.confirm({ title: '合并加密备份？', content: `已验证同一密码库和同步代次，包含 ${preview.accounts} 个账号、${preview.trash} 条回收记录。保留当前修改，冲突需手动处理。`, onOk: () => run(async () => { await call('backup.importEncrypted', { envelope }); await onChanged() }) })
+      Modal.confirm({ title: '合并加密备份？', content: `已验证同一密码库和同步代次，包含 ${preview.accounts} 个账号、${preview.trash} 条回收记录。先合并到本机，保留当前修改；开启双向同步时，合并结果可传播到其他设备。冲突需手动处理。`, onOk: () => run(async () => { await call('backup.importEncrypted', { envelope }); await onChanged() }) })
     })}>从加密文件恢复</Button>
     <Button danger disabled={busy} onClick={() => run(async () => {
       const backup = await choose(); if (!backup) return

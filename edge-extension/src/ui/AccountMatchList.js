@@ -11,6 +11,7 @@ export const AccountMatchList = ({
   copying,
   canFill,
   searching,
+  onSearch,
   allAccounts = false
 }) => (
   <div className="match-list">
@@ -22,9 +23,13 @@ export const AccountMatchList = ({
             ? '没有找到账号，试试其他关键词'
             : allAccounts
             ? '密码库暂无账号，可在侧边栏新增或导入'
-            : '当前网站没有匹配账号，可搜索密码库'
+            : canFill
+              ? '没有匹配当前网站的账号。可搜索已有账号，检查保存的登录网址。'
+              : '当前页面无法填充；可搜索密码库并手动复制。'
         }
-      />
+      >
+        {!searching && !allAccounts && onSearch && <Button onClick={onSearch}>搜索密码库</Button>}
+      </Empty>
     ) : (
       accounts.map((account) => (
         <div className="match-item" key={account.id}>

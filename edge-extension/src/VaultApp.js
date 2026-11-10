@@ -1,6 +1,6 @@
 import { FullVault } from './ui/FullVault'
 import { PopupVault } from './ui/PopupVault'
-import { BrowserImportPreview } from './ui/BrowserImportPreview'
+import { savedLocally } from '../../public/save-status'
 import { GeneratorDialog } from './ui/GeneratorDialog'
 import { AccountInspector } from './ui/AccountInspector'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -280,7 +280,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       }
     } catch (fillError) {
       setMismatch(null)
-      setError(fillError.message)
+      setError(`${fillError.message || '无法填充此页面'}。如确认网站可信，可手动复制用户名和密码。`)
       await refresh()
     } finally {
       setBusyFillId('')
@@ -466,9 +466,10 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           : await callVault('accounts.create', accountDraft)
         setSelectedAccount(result)
         setAccountDraft({ ...result })
+        const sync = snapshot.vaultMode === 'standalone' ? await callVault('sync.status').catch(() => null) : null
         await refresh()
-      },
-      accountDraft.id ? '账号已更新' : '账号已创建'
+        setNotice(savedLocally(sync))
+      }
     )
 
   const toggleFavorite = () =>
@@ -550,14 +551,15 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     if (preview) setImportPreview(preview)
   }
 
-  const commitImport = () =>
+  const commitImport = (approved) =>
     run(async () => {
       if (!importGroupId) throw new Error('请选择导入分组')
-      const result = await callVault('imports.commit', { token: importPreview.token, groupId: importGroupId })
+      const result = await callVault('imports.commit', { token: importPreview.token, groupId: importGroupId, approved })
       setImportPreview(null)
       await refresh()
+      setNotice(`已导入 ${result.imported} 条到本机密码库`)
       return result
-    }, '浏览器密码已导入')
+    })
 
   const exportBackup = () =>
     run(async () => {
@@ -705,13 +707,14 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           </Button>
         </div>
       ) : (
-        <PairPanel onPaired={pair} busy={busy} error={error} />
+        <PairPanel onPaired={pair} onConnectionSettings={() => setWebdavOpen(true)} busy={busy} error={error} />
       )
     ) : snapshot.connection === 'offline' || snapshot.connection === 'locked' ? (
       <UnlockPanel
         independent={snapshot.vaultMode === 'standalone'}
         onUnlock={unlock}
         onRetry={refresh}
+        onConnectionSettings={() => setWebdavOpen(true)}
         busy={busy}
         error={error || refreshError || snapshot.error}
         offline={snapshot.connection === 'offline'}

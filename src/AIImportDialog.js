@@ -1,4 +1,5 @@
 import { readAiCredential } from './aiCredential'
+import { planBrowserImport } from '../public/browser-import-plan'
 import { isLoginEntry } from '../public/entry-policy'
 import { isCliMode, readModelCache } from './aiModelCache'
 import React from 'react'
@@ -355,8 +356,8 @@ export default class AIImportDialog extends React.Component {
         const result = this.services.parseBrowserCsvHeuristically
           ? this.services.parseBrowserCsvHeuristically({ fileName, content })
           : await this.services.analyzeImportWithAI({ apiKey, baseUrl, apiMode, model, sourceType, fileName, content })
+        await this.applyResult(this.mergeBrowserCredentials(result))
         this.setState({ doing: false })
-        this.applyResult(this.mergeBrowserCredentials(result))
       } catch (err) {
         this.setState({ doing: false, errorMessage: err.message || '本地规则解析失败' })
       }
@@ -379,8 +380,8 @@ export default class AIImportDialog extends React.Component {
         fileName,
         content
       })
+      await this.applyResult(this.mergeBrowserCredentials(result))
       this.setState({ doing: false })
-      this.applyResult(this.mergeBrowserCredentials(result))
     } catch (error) {
       // 容错降级：若大 CSV 导致 CLI/API 超时或报错，自动使用本地智能规则恢复全部数据，防止流程阻塞
       if (sourceType === 'browser_password' && this.services.parseBrowserCsvHeuristically) {
@@ -390,8 +391,8 @@ export default class AIImportDialog extends React.Component {
             `AI 执行未完成（${error.message || '执行超时'}），已自动启用本地智能规则解析全部 ${fallback.accounts.length} 条账号`
           ]
           fallback.summary = `已使用本地智能规则成功解析 ${fallback.accounts.length} 条账号（AI 异常或超时已自动降级）`
+          await this.applyResult(this.mergeBrowserCredentials(fallback))
           this.setState({ doing: false })
-          this.applyResult(this.mergeBrowserCredentials(fallback))
           return
         } catch (_) {}
       }
@@ -435,6 +436,10 @@ export default class AIImportDialog extends React.Component {
       remark: account.remark || '',
       group_path: Array.isArray(account.group_path) ? account.group_path.filter(Boolean) : []
     }))
+    if (this.state.sourceType === 'browser_password') {
+      const rows = this.props.classifyBrowserImport ? [] : this.classifyBrowserLocally(accounts).rows
+      return { draftGroups: [], draftAccounts: accounts, accountDecisions: this.browserDecisions(rows) }
+    }
     const seenCredentials = new Map()
     const accountDecisions = accounts.map((account, index) => {
       const username = normalizeMatchText(account.username)
@@ -464,8 +469,26 @@ export default class AIImportDialog extends React.Component {
     return { draftGroups: groups, draftAccounts: accounts, accountDecisions }
   }
 
-  applyResult = (result) => {
+  classifyBrowserLocally = accounts => planBrowserImport(accounts, (this.props.existingAccounts || [])
+    .filter(isLoginEntry).map(existing => ({ ...existing, password: existing.getPassword ? existing.getPassword() : existing.password })))
+
+  browserDecisions = rows => {
+    const reasons = { duplicate: '相同网站、用户名和密码', review: '相同网站和用户名，密码不同；可另存一条', invalid: '缺少密码' }
+    return rows.map(({ action }) => ({
+      selected: action === 'create',
+      action: action === 'create' ? 'create' : 'skip',
+      browserAction: action,
+      targetId: '',
+      duplicateReason: reasons[action] || ''
+    }))
+  }
+
+  applyResult = async (result) => {
     const draft = this.buildDraft(result)
+    if (this.state.sourceType === 'browser_password' && this.props.classifyBrowserImport) {
+      const rows = await this.props.classifyBrowserImport(draft.draftAccounts)
+      draft.accountDecisions = this.browserDecisions(rows)
+    }
     this.setState({ result, ...draft, errorMessage: '' })
   }
 
@@ -553,7 +576,7 @@ export default class AIImportDialog extends React.Component {
     this.setState({ externalResultText: e.target.value, errorMessage: '', ...this.getResultResetState() })
   }
 
-  handleParseExternalResult = () => {
+  handleParseExternalResult = async () => {
     const { externalResultText, sourceType, fileName } = this.state
     if (!externalResultText.trim()) {
       return this.setState({ errorMessage: '请先粘贴外部 AI 返回的 JSON 结果' })
@@ -564,7 +587,7 @@ export default class AIImportDialog extends React.Component {
         sourceType,
         fileName
       })
-      this.applyResult(this.mergeBrowserCredentials(result))
+      await this.applyResult(this.mergeBrowserCredentials(result))
     } catch (error) {
       this.setState({ errorMessage: error.message || '外部分析结果解析失败' })
     }
@@ -573,6 +596,8 @@ export default class AIImportDialog extends React.Component {
   handleImport = async () => {
     const { result, draftGroups, draftAccounts, accountDecisions } = this.state
     if (!result) return
+    const browser = this.state.sourceType === 'browser_password'
+    if (this.state.doing) return
     const selectedIndexes = accountDecisions
       .map((decision, index) => (decision.selected && decision.action !== 'skip' ? index : -1))
       .filter(index => index !== -1)
@@ -581,7 +606,18 @@ export default class AIImportDialog extends React.Component {
     }
     this.setState({ doing: true, errorMessage: '' })
     try {
+      if (browser) {
+        const selected = selectedIndexes.map(index => draftAccounts[index])
+        const rows = this.props.classifyBrowserImport
+          ? await this.props.classifyBrowserImport(selected)
+          : this.classifyBrowserLocally(selected).rows
+        if (rows.some(row => row.action === 'duplicate' || row.action === 'invalid')) throw new Error('所选记录含重复账号或空密码，请重新生成导入预览。')
+        if (rows.some((row, index) => row.action === 'review' && accountDecisions[selectedIndexes[index]].browserAction !== 'review')) {
+          throw new Error('网站或账号有变化，请重新分析并确认密码不同的记录。')
+        }
+      }
       await this.props.onImport({
+        source: browser ? 'browser_password' : undefined,
         summary: result.summary,
         confidence: result.confidence,
         warnings: result.warnings,
@@ -590,6 +626,7 @@ export default class AIImportDialog extends React.Component {
         accounts: selectedIndexes.map(index => ({
           ...draftAccounts[index],
           action: accountDecisions[index].action,
+          ...(browser ? { reviewed: accountDecisions[index].browserAction === 'review' } : {}),
           targetId: accountDecisions[index].targetId
         }))
       })
@@ -614,6 +651,7 @@ export default class AIImportDialog extends React.Component {
   renderResult () {
     const { result, draftGroups, draftAccounts, accountDecisions } = this.state
     if (!result) return null
+    const browser = this.state.sourceType === 'browser_password'
     const warnings = Array.isArray(result.warnings) ? result.warnings : []
     const groupPathOptions = (this.props.groupPaths || []).map(path => ({ value: path }))
     const selectedCount = accountDecisions.filter(item => item.selected).length
@@ -644,7 +682,9 @@ export default class AIImportDialog extends React.Component {
           <div className='ai-import-preview-head'>
             <div className='ai-import-preview-title'>待导入帐号（已选 {selectedCount} / {draftAccounts.length}）</div>
             <div className='ai-import-preview-tools'>
-              <span className='ai-import-preview-count'>新建 {createCount} · 更新 {updateCount}</span>
+              <span className='ai-import-preview-count'>新建 {createCount} · {browser
+                ? `重复 ${accountDecisions.filter(item => item.browserAction === 'duplicate').length} · 待确认 ${accountDecisions.filter(item => item.browserAction === 'review' && !item.selected).length} · 无效 ${accountDecisions.filter(item => item.browserAction === 'invalid').length}`
+                : `更新 ${updateCount}`}</span>
               {draftAccounts.length > 0 && <Button size='small' type='link' onClick={this.handleSelectAllDraft}>全选 / 全不选</Button>}
             </div>
           </div>
@@ -655,7 +695,7 @@ export default class AIImportDialog extends React.Component {
                 const decision = accountDecisions[index] || { selected: true, action: 'create', targetId: '' }
                 return (
                   <div key={index} className={'ai-import-row' + (decision.selected ? '' : ' is-skipped')}>
-                    <Checkbox checked={decision.selected} onChange={event => this.handleDecisionSelect(index, event.target.checked)} />
+                    <Checkbox aria-label={`导入 ${account.title || '未命名账号'}`} disabled={['duplicate', 'invalid'].includes(decision.browserAction)} checked={decision.selected} onChange={event => this.handleDecisionSelect(index, event.target.checked)} />
                     <div className='ai-import-row-body'>
                       <div className='ai-import-row-fields'>
                         <Input size='small' value={account.title} placeholder='标题' onChange={event => this.handleDraftAccountChange(index, 'title', event.target.value)} />
@@ -683,12 +723,12 @@ export default class AIImportDialog extends React.Component {
                       )}
                     </div>
                     <div className='ai-import-row-side'>
-                      <Segmented
+                      {!browser && <Segmented
                         size='small'
                         value={decision.action}
                         onChange={value => this.handleDecisionChange(index, value)}
                         options={[{ label: '新建', value: 'create' }, { label: '更新', value: 'update' }, { label: '跳过', value: 'skip' }]}
-                      />
+                      />}
                       <Tooltip title='移除这条记录'>
                         <Button size='small' type='text' aria-label='移除这条记录' icon={<DeleteOutlined />} onClick={() => this.handleRemoveDraftAccount(index)} />
                       </Tooltip>
@@ -699,7 +739,7 @@ export default class AIImportDialog extends React.Component {
           </div>
         </div>
         {draftAccounts.length > 0 && (
-          <div className='ai-import-preview-hint'>重复账号默认更新，可改为新建或跳过。</div>
+          <div className='ai-import-preview-hint'>{browser ? '仅导入所选账号。确认密码不同的记录后会另存，不会覆盖已有账号。' : '重复账号默认更新，可改为新建或跳过。'}</div>
         )}
       </div>
     )

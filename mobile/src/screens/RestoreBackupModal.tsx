@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { native, vault } from '../vault';
 import { Button, Field, SectionHeading } from '../ui/controls';
 import { ModalScreen } from '../ui/ScreenLayout';
@@ -20,6 +20,7 @@ export function RestoreBackupModal({
   const [backupText, setBackupText] = useState(initialText);
   const [password, setPassword] = useState('');
   const [restoring, setRestoring] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof vault.previewEncryptedBackup>> | null>(null);
 
   if (!visible) {
     return null;
@@ -28,7 +29,7 @@ export function RestoreBackupModal({
   return (
     <ModalScreen
       title="从离线加密备份恢复"
-      close={close}
+      close={() => { if (!restoring) close(); }}
       onInteract={() => native.touch().catch(() => {})}
     >
       <View style={s.card}>
@@ -37,23 +38,34 @@ export function RestoreBackupModal({
           label="加密备份数据 (JSON)"
           placeholder='粘贴 {"type":"utpm-encrypted-backup",...}'
           value={backupText}
-          onChange={setBackupText}
+          editable={!restoring}
+          onChange={value => { setBackupText(value); setPreview(null); }}
           multiline
         />
         <Field
           label="备份库主密码"
           placeholder="输入备份创建时的主密码"
           value={password}
-          onChange={setPassword}
+          editable={!restoring}
+          onChange={value => { setPassword(value); setPreview(null); }}
           secret
         />
+        {preview ? (
+          <Text style={s.body} accessibilityLiveRegion="polite">
+            {`已验证备份，包含 ${preview.accounts} 个账号。${preview.merge ? '将合并到本机现有库，冲突需处理。' : '将在本机恢复密码库。'}${preview.connected ? '开启双向同步后，恢复结果可传播到其他设备。' : '当前没有同步连接。'}`}
+          </Text>
+        ) : null}
         <Button
-          title={restoring ? '正在验证并导入…' : '验证并还原密码库'}
+          title={restoring ? '处理中…' : preview ? '确认恢复到本机' : '验证并预览备份'}
           disabled={restoring || !backupText.trim() || !password}
           onPress={() =>
             report(async () => {
               setRestoring(true);
               try {
+                if (!preview) {
+                  setPreview(await vault.previewEncryptedBackup(backupText, password));
+                  return;
+                }
                 const count = await vault.importEncryptedBackup(
                   backupText,
                   password,
@@ -63,7 +75,7 @@ export function RestoreBackupModal({
                 setPassword('');
                 Alert.alert(
                   '恢复成功',
-                  `成功从加密备份中恢复 ${count} 个账号！`,
+                  `恢复完成，本机密码库现有 ${count} 个账号。`,
                 );
               } finally {
                 setRestoring(false);
@@ -71,7 +83,7 @@ export function RestoreBackupModal({
             })
           }
         />
-        <Button secondary title="取消" onPress={close} />
+        <Button secondary title="取消" disabled={restoring} onPress={close} />
       </View>
     </ModalScreen>
   );

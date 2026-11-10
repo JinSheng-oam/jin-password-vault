@@ -1,21 +1,11 @@
 // 弹窗与门禁界面
 .gate-wrap {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  place-items: center;
-  overflow: auto;
-  padding: 28px;
-  background: var(--gate-background) !important;
-}
-
-.gate-wrap {
   display: flex;
+  flex-direction: column;
   width: 100%;
   flex: 1;
   min-height: 0;
   align-items: center;
-  justify-content: center;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 32px 24px;
@@ -23,6 +13,8 @@
 }
 
 .gate-panel {
+  flex-shrink: 0;
+  margin-block: auto;
   width: min(480px, 100%);
   padding: 32px 36px 36px;
   color: var(--gate-text);
@@ -182,9 +174,15 @@
 
   .ant-radio-button-wrapper {
     flex: 1 !important;
-    height: 38px !important;
-    line-height: 38px !important;
-    padding: 0 12px !important;
+    min-width: 0;
+    min-height: 38px;
+    height: auto !important;
+    line-height: 1.35 !important;
+    white-space: normal;
+    padding: 8px 4px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--gate-secondary) !important;
     background: transparent !important;
     border: 0 !important;
@@ -277,6 +275,7 @@
     margin: 4px 0 10px;
     color: #635b4d;
     font-size: 12px;
+    overflow-wrap: anywhere;
     code {
       background: rgba(0, 0, 0, 0.05);
       padding: 2px 6px;
@@ -285,13 +284,13 @@
       font-family: inherit;
     }
   }
-  .ant-btn {
-    border-color: @vermilion;
-    color: @vermilion;
+  .ant-btn.ant-btn-default {
+    background: var(--gate-input-background) !important;
+    border-color: var(--gate-primary);
+    color: var(--gate-primary);
     font-weight: 500;
     &:hover {
-      background: @vermilion !important;
-      color: #fff !important;
+      background: var(--gate-soft) !important;
     }
   }
 }

@@ -23,6 +23,7 @@ export const native = NativeModules.VaultNative as {
   cancelConnection(): Promise<boolean>;
   readLocal(): Promise<string | null>;
   unlock(envelope: string, password: string): Promise<string>;
+  previewBackup(envelope: string, password: string): Promise<string>;
   decryptEnvelope(envelope: string): Promise<string>;
   encryptEnvelope(content: string): Promise<string>;
   saveLocal(content: string): Promise<boolean>;
@@ -127,7 +128,7 @@ export interface VaultView {
   lastCheck?: number;
   protocol?: number;
   writeMode?: 'conditional' | 'lock';
-  lastRemoteDevice?: {platform?: string; name: string; lastSeen: number; lastSyncedAt?: number; uploadedCounter?: number; pulledCounter?: number; cursorDevices?: number} | null;
+  lastRemoteDevice?: {platform?: string; name: string; lastSeen: number; lastSyncedAt?: number; uploadedCounter?: number; pulledCounter?: number; pulledLocalChanges?: boolean | null; cursorDevices?: number} | null;
   syncMode?: 'bidirectional' | 'pull-only' | 'paused';
 }
 
@@ -537,7 +538,19 @@ class VaultController {
   ): Promise<number> {
     return this.queue(() => this.restoreBackup(backupText, password));
   }
-  private async restoreBackup(backupText: string, password: string): Promise<number> {
+  async previewEncryptedBackup(backupText: string, password: string) {
+    return this.queue(async () => {
+      const { envelope, currentEnvelope } = await this.readBackup(backupText);
+      const content = await native.previewBackup(JSON.stringify(envelope), password);
+      const { state } = this.validateBackupContent(envelope, content) as {state: SyncState};
+      return {
+        accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length,
+        merge: Boolean(currentEnvelope),
+        connected: Boolean(await native.getConnection()),
+      };
+    });
+  }
+  private async readBackup(backupText: string) {
     let parsed: any;
     try {
       parsed = JSON.parse(backupText.trim());
@@ -551,11 +564,9 @@ class VaultController {
     if (currentEnvelope && core.stable(core.envelopeHeader(JSON.parse(currentEnvelope))) !== core.stable(core.envelopeHeader(parsed.envelope))) {
       throw new Error('备份属于其他密码库或同步代次，未覆盖本机数据');
     }
-    await this.lock();
-    const generation = this.generation;
-    const envelopeStr = JSON.stringify(parsed.envelope);
-    const content = await native.unlock(envelopeStr, password);
-    this.assert(generation);
+    return { envelope: parsed.envelope, currentEnvelope };
+  }
+  private validateBackupContent(envelope: Envelope, content: string) {
     const localContent = JSON.parse(String(content));
     if (
       !localContent.state ||
@@ -564,13 +575,22 @@ class VaultController {
       throw new Error('备份文件内部密码库格式异常');
     }
     core.validateState(localContent.state);
-    const header = core.envelopeHeader(parsed.envelope);
+    const header = core.envelopeHeader(envelope);
     if (
       localContent.state.vaultId !== header.vaultId ||
       localContent.state.epoch !== header.epoch
     ) {
       throw new Error('密码库标识不一致');
     }
+    return localContent;
+  }
+  private async restoreBackup(backupText: string, password: string): Promise<number> {
+    const { envelope, currentEnvelope } = await this.readBackup(backupText);
+    await this.lock();
+    const generation = this.generation;
+    const content = await native.unlock(JSON.stringify(envelope), password);
+    this.assert(generation);
+    const localContent = this.validateBackupContent(envelope, content);
     if (currentEnvelope) {
       const current = JSON.parse(await native.decryptEnvelope(currentEnvelope));
       core.validateState(current.state);

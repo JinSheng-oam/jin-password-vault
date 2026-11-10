@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/JinSheng-oam/utools-password-manager.git"
+    "url": "https://github.com/JinSheng-oam/jin-password-vault.git"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

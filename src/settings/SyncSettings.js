@@ -468,7 +468,7 @@ export default class SyncSettings extends React.Component {
           onOk={this.handleWebdavRestore}
         >
           <div className="setting-restore-preview">
-            <div>恢复将覆盖本地数据，请先备份未上传的修改。</div>
+            <div>恢复将用这份备份替换本机密码库。请先备份本机未上传的修改；其他设备不会因这次操作立即恢复。</div>
             {restoreFileUrl && (
               <div className="setting-restore-source">来源文件：{restoreFileUrl.split('/').filter(Boolean).pop()}</div>
             )}

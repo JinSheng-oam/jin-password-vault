@@ -1,3 +1,4 @@
+import { savedLocally } from '../public/save-status'
 import React, { lazy, Suspense } from 'react'
 import { isLoginEntry } from '../public/entry-policy'
 import { entryTags } from '../public/entry-tags'
@@ -423,7 +424,10 @@ class Home extends React.Component {
 
   handleAccountUpdate = (account, baseDoc) => {
     const updated = this.writeAccountDoc(account, baseDoc)
-    if (updated) this.refreshDecryptedCache(account)
+    if (updated) {
+      this.refreshDecryptedCache(account)
+      this.showMessage(savedLocally(window.services.mobileSync.getStatus()), 'success')
+    }
     return updated
   }
 

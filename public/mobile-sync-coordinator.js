@@ -18,6 +18,8 @@ function createSyncCoordinator ({ runtime, syncNow, getStatus, getConflicts, set
   })
 }
 
+const contentClocks = new WeakMap()
+
 function syncDiagnostics ({ state, deviceId, writeMode, maintenance }) {
   const devices = state && typeof maintenance?.deviceList === 'function'
     ? maintenance.deviceList(state, deviceId)
@@ -32,6 +34,13 @@ function syncDiagnostics ({ state, deviceId, writeMode, maintenance }) {
   const peerId = peer?._id?.slice('device/'.length)
   const uploaded = peerId ? Number(peer.cursor?.uploaded?.[peerId]) || 0 : 0
   const pulled = peerId ? Number(peer.cursor?.pulled?.[peerId]) || 0 : 0
+  let contentClock = state && contentClocks.get(state)
+  if (peer && !contentClock && typeof maintenance?.contentClock === 'function') {
+    contentClock = maintenance.contentClock(state)
+    contentClocks.set(state, contentClock)
+  }
+  const localContent = contentClock?.[deviceId] || 0
+  const peerLocalCursor = peer?.cursor?.pulled?.[deviceId] || 0
   return {
     protocol: state?.protocol || 0,
     writeMode: writeMode || 'conditional',
@@ -42,6 +51,7 @@ function syncDiagnostics ({ state, deviceId, writeMode, maintenance }) {
       lastSyncedAt: peer.lastSyncedAt || 0,
       uploadedCounter: uploaded,
       pulledCounter: pulled,
+      pulledLocalChanges: localContent && peerLocalCursor ? peerLocalCursor >= localContent : null,
       cursorDevices: Math.max(Object.keys(peer.cursor?.uploaded || {}).length, Object.keys(peer.cursor?.pulled || {}).length)
     } : null
   }

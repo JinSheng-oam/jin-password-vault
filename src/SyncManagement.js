@@ -30,6 +30,9 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
   const [error, setError] = useState('')
   const [masterPassword, setMasterPassword] = useState('')
   const [unlockError, setUnlockError] = useState('')
+  const [upgradeBackup, setUpgradeBackup] = useState(false)
+  const [upgradeDevices, setUpgradeDevices] = useState(false)
+  const upgradeBlocked = Boolean(status.pending || status.conflicts || status.busy)
 
   const run = async action => {
     setBusy(true)
@@ -57,6 +60,8 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
 
   const handleOpen = () => {
     setOpen(true)
+    setUpgradeBackup(false)
+    setUpgradeDevices(false)
     setMasterPassword('')
     setUnlockError('')
     if (isSessionUnlocked()) {
@@ -312,7 +317,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                   const result = await manage({ action: 'file.preview', envelope })
                   Modal.confirm({
                     title: '合并此加密备份？',
-                    content: `已验证同库及代次，包含 ${result.accounts} 条账号。保留当前修改，冲突需处理。`,
+                    content: `备份包含 ${result.accounts} 条账号。先合并到本机；启用双向同步时，合并结果可上传并被其他设备拉取。当前修改会保留，冲突需处理。`,
                     centered: true,
                     okText: '确认合并',
                     cancelText: '取消',
@@ -325,7 +330,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                 })
               }
             >
-              预检并恢复加密备份
+              从加密备份合并
             </Button>
           </div>
 
@@ -371,12 +376,17 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                       <SafetyCertificateOutlined /> 推荐升级到协议 3
                     </div>
                     <div className='sync-mgmt-upgrade-desc'>
-                      协议 3 使用加密清单、日志分段和周期快照，减少大密码库每次同步的数据量。升级前导出备份并更新四端；旧客户端届时将停止读写此库。
+                      升级作用于共享密码库，旧客户端将无法读写。这里无法确认其他设备的版本。
+                    </div>
+                    <div><Checkbox checked={upgradeBackup} onChange={event => setUpgradeBackup(event.target.checked)}>已导出最新加密备份</Checkbox></div>
+                    <div><Checkbox checked={upgradeDevices} onChange={event => setUpgradeDevices(event.target.checked)}>已核对并更新所有仍在使用的设备</Checkbox></div>
+                    <div className='sync-mgmt-upgrade-desc' role='status'>
+                      {upgradeBlocked ? '请先完成同步并处理待上传修改与冲突。' : ''}
                     </div>
                   </div>
                   <Button
                     type='primary'
-                    disabled={busy}
+                    disabled={busy || upgradeBlocked || !upgradeBackup || !upgradeDevices}
                     onClick={() =>
                       change(
                         { action: 'upgrade', protocol: 3 },
@@ -500,7 +510,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                   change(
                                     { action: 'restore', snapshotId: preview.id, ids: selected },
                                     `恢复选中的 ${selected.length} 条记录？`,
-                                    '此操作会形成新的同步版本。请核对当前内容与快照，冲突记录需先处理。'
+                                    '选中的记录会在本机写入快照版本；启用双向同步时，新版本可传播到其他设备。其他记录保留，冲突记录需先处理。'
                                   )
                                 }
                               >
@@ -555,7 +565,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                       change(
                                         { action: 'recovery.restore', id: row.id },
                                         '恢复此记录？',
-                                        '原记录已存在或存在冲突时不会覆盖；原分组缺失时请先恢复分组。'
+                                        '将恢复 1 条记录。双向同步开启时，其他设备可收到恢复结果。已有记录不会被覆盖；原分组缺失时请先恢复分组。'
                                       )
                                     }
                                   >

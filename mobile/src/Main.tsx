@@ -1,7 +1,8 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { syncOutcome } from '../../public/save-status';
 import { core, native, vault } from "./vault";
 import { useAutoBiometricUnlock } from "./useAutoBiometricUnlock";
 import { useConnectionSetup } from './useConnectionSetup';
@@ -59,9 +60,6 @@ export function Main() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [backupFileText, setBackupFileText] = useState('');
-  useEffect(() => {
-    if (view.unlocked && backupFileText) setRestoreOpen(true);
-  }, [view.unlocked, backupFileText]);
   const [hasLocal, setHasLocal] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const {setup, setSetup, restoreSetup} = useConnectionSetup();
@@ -105,6 +103,7 @@ export function Main() {
       hasLocal &&
       !setup &&
       !connecting &&
+      !restoreOpen &&
       bio.available &&
       bio.enabled,
     active,
@@ -524,14 +523,14 @@ export function Main() {
                 {pairingCode
                   ? '输入配对主密码'
                   : isSetup
-                  ? '连接 WebDAV'
+                  ? '接入已有密码库'
                   : '解锁密码库'}
               </Text>
               <Text style={s.subtitle}>
                 {pairingCode
                   ? '已识别扫码配对凭据，请输入主密码完成验证'
                   : isSetup
-                  ? '扫描 uTools 电脑配对码或配置 WebDAV 远端服务'
+                  ? '扫码或手动连接电脑端密码库，也可以从加密备份恢复'
                   : '输入开门主密码或使用生物识别快速进入'}
               </Text>
             </View>
@@ -540,7 +539,7 @@ export function Main() {
                 {!pairingCode ? <View style={s.card}>
                   <SectionHeading title="扫码配对" icon="folder" />
                   <Text style={s.body}>
-                    扫描 uTools 手机同步页的配对码，或在下方填写已有密码库的 WebDAV 目录。
+                    在 Windows 或 uTools 的同步设置中生成配对码，再用手机扫描。
                   </Text>
                   <Button
                     secondary
@@ -648,6 +647,17 @@ export function Main() {
                       }}
                     />
                   </View>
+                ) : null}
+                {!pairingCode && !hasLocal ? (
+                  <Button secondary title="从加密备份文件恢复" disabled={working} onPress={() =>
+                    report(async () => {
+                      const content = await native.importBackupFile();
+                      if (content !== null) {
+                        setBackupFileText(content);
+                        setRestoreOpen(true);
+                      }
+                    })
+                  } />
                 ) : null}
                 {!pairingCode ? <View style={s.card}>
                   <SectionHeading title="手动配置 WebDAV" icon="server" />
@@ -783,6 +793,7 @@ export function Main() {
               主密码仅在设备本地通过密钥派生解密，不向云端传输。忘记主密码无法找回。
             </Text>
           </ScrollView>
+          {restoreOpen ? <RestoreBackupModal visible initialText={backupFileText} close={() => { setRestoreOpen(false); setBackupFileText(''); }} report={report} /> : null}
         </SafeAreaView>
       </KeyboardAvoidingView>
     );
@@ -1169,7 +1180,12 @@ export function Main() {
               onOpen={() => feedback.light()}
               onSync={() => {
                 feedback.light();
-                report(() => vault.coordinator.syncNow());
+                report(async () => {
+                  await vault.coordinator.syncNow();
+                  const current = vault.view();
+                  if (current.error) throw new Error(current.error);
+                  ToastAndroid.show(syncOutcome({...current, conflicts: current.conflicts.length}, view), ToastAndroid.SHORT);
+                });
               }}
               onReconnect={() =>
                 Alert.alert(
@@ -1221,10 +1237,7 @@ export function Main() {
                   const content = await native.importBackupFile();
                   if (content !== null) {
                     setBackupFileText(content);
-                    Alert.alert(
-                      '备份文件已选择',
-                      '解锁后可输入备份密码并验证恢复。',
-                    );
+                    setRestoreOpen(true);
                   }
                 })
               }
