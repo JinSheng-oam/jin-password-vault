@@ -16,19 +16,33 @@ const close = server => new Promise(resolve => server.close(resolve))
 
 // CDP can locate controls inside the closed shadow tree without exposing them
 // to page scripts. Dispatch a real mouse click so the trusted-event gate stays tested.
-const clickCaptureButton = async (page, name, disabled = false) => {
+const clickCaptureControl = async (page, name, role, disabled = false) => {
   const cdp = await page.context().newCDPSession(page)
   try {
     let button
     await expect.poll(async () => {
       const { nodes } = await cdp.send('Accessibility.getFullAXTree')
-      button = nodes.find(node => !node.ignored && node.role?.value === 'button' && node.name?.value === name &&
+      const dialog = nodes.find(node => node.role?.value === 'dialog' && node.name?.value === '保存登录信息')
+      const byId = new Map(nodes.map(node => [node.nodeId, node]))
+      const isInPrompt = node => {
+        for (let parent = byId.get(node.parentId); parent; parent = byId.get(parent.parentId)) {
+          if (parent === dialog) return true
+        }
+        return false
+      }
+      button = nodes.find(node => !node.ignored && node.role?.value === role && node.name?.value === name && isInPrompt(node) &&
         Boolean(node.properties?.find(property => property.name === 'disabled')?.value.value) === disabled)
       return Boolean(button?.backendDOMNodeId)
     }, { timeout: 5000 }).toBe(true)
     const { model } = await cdp.send('DOM.getBoxModel', { backendNodeId: button.backendDOMNodeId })
     await page.mouse.click((model.content[0] + model.content[4]) / 2, (model.content[1] + model.content[5]) / 2)
   } finally { await cdp.detach() }
+}
+const clickCaptureButton = (page, name, disabled = false) => clickCaptureControl(page, name, 'button', disabled)
+const editCaptureField = async (page, name, value) => {
+  await clickCaptureControl(page, name, 'textbox')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText(value)
 }
 
 const resolveBrowserExecutable = () => {
@@ -72,6 +86,7 @@ const run = async () => {
   let unlocked = false
   let createdAccount = null
   let updatedPassword = null
+  let updatedCapture = null
   let autoAccountGetCount = 0
   let splitPasswordGetCount = 0
   let passwordUpdateGate = null
@@ -144,6 +159,7 @@ const run = async () => {
             passwordUpdateGate = null
           }
           updatedPassword = params.password
+          updatedCapture = params
         }
         return { ...account, password: 'secret-value' }
       }
@@ -341,8 +357,9 @@ const run = async () => {
     await accountInspector.waitFor({ state: 'visible' })
     await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-inspector.png'), fullPage: true })
     await sidepanel.getByRole('button', { name: '编辑账号', exact: true }).click()
-    await sidepanel.getByLabel('标题', { exact: true }).waitFor()
-    assert.equal(await sidepanel.getByLabel('标题', { exact: true }).evaluate(element => element === document.activeElement), true, '明确选择编辑后应定位到编辑表单')
+    const editorTitle = sidepanel.locator('#account-title')
+    await editorTitle.waitFor()
+    assert.equal(await editorTitle.evaluate(element => element === document.activeElement), true, '明确选择编辑后应定位到编辑表单')
     assert.equal(await sidepanel.getByText('已连接', { exact: true }).isVisible(), true)
     await sidepanel.getByRole('button', { name: '收藏该账号' }).click()
     await sidepanel.getByText('已收藏', { exact: true }).waitFor()
@@ -474,10 +491,20 @@ const run = async () => {
     await fixture.emulateMedia({ colorScheme: 'dark' })
     const promptBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
     assert.ok(promptBox.x >= 0 && promptBox.x + promptBox.width <= 320, '窄网页提示不得溢出视口')
+    await editCaptureField(fixture, '标题', '我的登录记录')
+    await editCaptureField(fixture, '用户名', 'edited-login@example.com')
+    await editCaptureField(fixture, '备注', '用于浏览器测试的备注')
+    await clickCaptureButton(fixture, '保存到分组 测试分组')
     await fixture.screenshot({ path: path.join(artifacts, 'save-prompt-new-320-dark.png'), fullPage: true })
+    await fixture.keyboard.press('End')
+    await fixture.keyboard.press('Escape')
+    await clickCaptureButton(fixture, '保存到分组 测试分组')
+    await fixture.keyboard.press('Enter')
     await clickCaptureButton(fixture, '保存密码')
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'detached' })
-    assert.equal(createdAccount.username, 'new-login@example.com')
+    assert.equal(createdAccount.title, '我的登录记录')
+    assert.equal(createdAccount.username, 'edited-login@example.com')
+    assert.equal(createdAccount.remark, '用于浏览器测试的备注')
     assert.equal(createdAccount.password, 'fictional-save-secret')
     assert.equal(createdAccount.groupId, 'group/test')
 
@@ -489,9 +516,12 @@ const run = async () => {
     await fixture.locator('#password').fill('fictional-updated-secret')
     await fixture.getByRole('button', { name: '登录' }).click()
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
+    await editCaptureField(fixture, '备注', '本次更新的备注')
     await clickCaptureButton(fixture, '更新密码')
     await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'detached' })
     assert.equal(updatedPassword, 'fictional-updated-secret', '网页确认后才更新原账号密码')
+    assert.equal(updatedCapture.title, '测试站点')
+    assert.equal(updatedCapture.remark, '本次更新的备注')
 
     await fixture.locator('#password').fill('fictional-dismissed-secret')
     await fixture.getByRole('button', { name: '登录' }).click()

@@ -53,7 +53,8 @@ export const getSnapshotCurrent = async (preferencesRequest = null) => {
     )
     pending = {
       captureId: rawPending.captureId,
-      title: rawPending.title,
+      title: existing?.title || rawPending.title || new URL(rawPending.url).hostname,
+      remark: existing?.remark || '',
       username: rawPending.username,
       url: rawPending.url,
       createdAt: rawPending.createdAt,

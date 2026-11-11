@@ -204,12 +204,18 @@ html.edge-popup-root body.edge-popup-page #root {
   }
 }
 
-.capture-card-user {
-  margin: 6px 0;
+.capture-fields {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
   color: var(--vault-text);
   font-size: 12px;
-  font-weight: 500;
-  word-break: break-all;
+
+  label {
+    display: grid;
+    gap: 4px;
+    font-weight: 500;
+  }
 }
 
 .capture-card .ant-select {

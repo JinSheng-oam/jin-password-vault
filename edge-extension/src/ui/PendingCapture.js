@@ -2,8 +2,16 @@ import React, { useEffect, useState } from 'react'
 import { Button, Input, Select } from 'antd'
 import { PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 
-export const PendingCapture = ({ snapshot, onSave, onDismiss, busy }) => {
+export const PendingCapture = (props) => {
+  const pending = props.snapshot.pending
+  return pending ? <CaptureForm key={`${pending.captureId}:${pending.mode}:${pending.existingAccountId}`} {...props} /> : null
+}
+
+const CaptureForm = ({ snapshot, onSave, onDismiss, busy }) => {
   const pending = snapshot.pending
+  const [initialFields] = useState(() => ({ title: pending.title || '', username: pending.username || '', remark: pending.remark || '' }))
+  const [fields, setFields] = useState(initialFields)
+  const change = (field, value) => setFields(current => ({ ...current, [field]: value }))
   const [groupId, setGroupId] = useState('')
   const [isCreatingGroup, setIsCreatingGroup] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
@@ -20,19 +28,15 @@ export const PendingCapture = ({ snapshot, onSave, onDismiss, busy }) => {
     }
   }, [pending?.captureId, pending?.mode, snapshot.groups])
 
-  if (!pending) return null
-
   const canSave =
     !busy &&
+    Boolean(fields.title.trim()) &&
     (pending.mode === 'update' ||
       (isCreatingGroup ? Boolean(newGroupName.trim()) : Boolean(groupId)))
 
   const handleSave = () => {
-    if (isCreatingGroup) {
-      onSave('', newGroupName.trim())
-    } else {
-      onSave(groupId, '')
-    }
+    const edits = Object.fromEntries(Object.entries(fields).filter(([field, value]) => value !== initialFields[field]))
+    onSave({ ...edits, groupId: isCreatingGroup ? '' : groupId, newGroupName: isCreatingGroup ? newGroupName.trim() : '' })
   }
 
   return (
@@ -41,10 +45,14 @@ export const PendingCapture = ({ snapshot, onSave, onDismiss, busy }) => {
         <SafetyCertificateOutlined />
         <div>
           <strong>{pending.mode === 'update' ? '更新已保存的密码？' : '保存新的登录信息？'}</strong>
-          <span>{pending.title || pending.url}</span>
+          <span>{pending.url}</span>
         </div>
       </div>
-      <div className="capture-card-user">{pending.username || '未识别用户名'}</div>
+      <div className="capture-fields">
+        <label>标题<Input value={fields.title} maxLength={4096} disabled={busy} onChange={event => change('title', event.target.value)} /></label>
+        <label>用户名<Input value={fields.username} maxLength={4096} disabled={busy} onChange={event => change('username', event.target.value)} /></label>
+        <label>备注<Input.TextArea value={fields.remark} maxLength={20000} autoSize={{ minRows: 2, maxRows: 4 }} disabled={busy} onChange={event => change('remark', event.target.value)} /></label>
+      </div>
       {pending.mode === 'create' && (
         <div className="capture-group-section">
           {isCreatingGroup ? (

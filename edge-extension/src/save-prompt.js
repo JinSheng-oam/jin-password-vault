@@ -14,7 +14,7 @@ export const createSavePrompt = request => {
   const show = pending => {
     if (!pending) return hide()
     const themeStyle = ['extension', 'windows', 'classic'].includes(pending.themeStyle) ? pending.themeStyle : 'extension'
-    const signature = JSON.stringify([pending.captureId, pending.connection, pending.mode, pending.groups, themeStyle])
+    const signature = JSON.stringify([pending.captureId, pending.connection, pending.mode, pending.existingAccountId, pending.groups, themeStyle])
     if (busy || (host?.isConnected && currentSignature === signature)) return
     hide()
     currentSignature = signature
@@ -29,15 +29,24 @@ export const createSavePrompt = request => {
       :host([data-theme-style="windows"]) { color-scheme:light; font-family:"Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif; --surface:#faf7ef; --surface-soft:#f3ede1; --text:#23201a; --muted:#625b50; --line:#dfd6c4; --primary:#9e3a34; --primary-hover:#832b26; --focus:#9e3a34; --shadow:0 8px 32px #38261f24; }
       :host([data-theme-style="classic"]) { color-scheme:light; --surface:#ffffff; --surface-soft:#f4f4f6; --text:#18181b; --muted:#71717a; --line:#e4e4e7; --primary:#18181b; --primary-hover:#3f3f46; --focus:#18181b; --shadow:0 4px 16px #0002; }
       * { box-sizing:border-box; }
+      [hidden] { display:none!important; }
       section { font:inherit; color:var(--text); color-scheme:inherit; padding:18px 20px; border-radius:12px; background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); max-height:calc(100dvh - 32px); overflow:auto; }
       h2 { margin:0 0 12px; font-size:17px; line-height:1.4; font-weight:700; letter-spacing:-0.01em; }
       p { margin:0; overflow-wrap:anywhere; }
       .site { color:var(--muted); font-size:12px; font-weight:500; margin-bottom:4px; }
-      .user { font-size:14px; font-weight:650; line-height:1.4; }
-      label { display:block; font-size:12px; font-weight:600; margin:14px 0 4px; color:var(--muted); }
-      select { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); }
-      input.new-group-input { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); margin-top:8px; }
+      label { display:block; font-size:12px; font-weight:600; margin:10px 0 4px; color:var(--muted); }
+      input, textarea, button.group-trigger { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; color:inherit; background:var(--surface); }
+      textarea { display:block; min-height:56px; resize:vertical; }
+      input.new-group-input:not(:first-child) { margin-top:6px; }
+      button.group-trigger { display:flex; gap:10px; align-items:center; justify-content:space-between; text-align:left; }
+      .group-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .group-trigger::after { content:""; flex:none; width:7px; height:7px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg) translateY(-2px); }
+      .group-trigger[aria-expanded="true"]::after { transform:rotate(225deg) translateY(-1px); }
+      .group-options { display:grid; gap:2px; max-height:144px; overflow:auto; margin-top:4px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:8px; }
+      .group-options button { border:0; border-radius:5px; min-width:0; text-align:left; overflow-wrap:anywhere; padding:5px 8px; }
+      .group-options button[aria-pressed="true"] { background:var(--surface-soft); font-weight:650; }
       .status { margin-top:12px; font-size:12px; color:var(--muted); }
+      .status:empty { margin:0; }
       .error { color:#b91c1c; }
       .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
       button { min-height:34px; padding:6px 14px; border:1px solid var(--line); border-radius:8px; font:inherit; font-weight:500; color:inherit; background:var(--surface); cursor:pointer; transition:all 0.15s ease; }
@@ -47,7 +56,7 @@ export const createSavePrompt = request => {
       button:disabled { opacity:.55; cursor:default; }
       :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
       @media (prefers-color-scheme:dark) {
-        :host([data-theme-style="extension"]) { color-scheme:dark; --surface:#111827; --surface-soft:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --line:#334155; --primary:#60a5fa; --primary-hover:#3b82f6; --focus:#60a5fa; --shadow:0 8px 32px #0008; }
+        :host([data-theme-style="extension"]) { color-scheme:dark; --surface:#111827; --surface-soft:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --line:#334155; --primary:#2563eb; --primary-hover:#1d4ed8; --focus:#60a5fa; --shadow:0 8px 32px #0008; }
         :host([data-theme-style="extension"]) .error { color:#fca5a5; }
       }
     `
@@ -59,43 +68,104 @@ export const createSavePrompt = request => {
     const site = document.createElement('p')
     site.className = 'site'
     site.textContent = pending.origin
-    const user = document.createElement('p')
-    user.className = 'user'
-    user.textContent = pending.username || '未识别用户名'
-    card.append(title, site, user)
-    const select = document.createElement('select')
+    card.append(title, site)
+    const unlocked = pending.connection === 'unlocked'
+    const creating = pending.mode !== 'update'
+    const initialFields = { title: pending.title || pending.origin, username: pending.username || '', remark: pending.remark || '' }
+    const fields = new Map()
+    if (unlocked) {
+      for (const [key, labelText, maxLength] of [['title', '标题', 4096], ['username', '用户名', 4096], ['remark', '备注', 20000]]) {
+        const label = document.createElement('label')
+        const input = document.createElement(key === 'remark' ? 'textarea' : 'input')
+        input.id = 'utpm-save-' + key
+        input.value = initialFields[key]
+        input.maxLength = maxLength
+        input.autocomplete = 'off'
+        if (key === 'title') input.required = true
+        if (key === 'remark') input.rows = 2
+        label.htmlFor = input.id
+        label.textContent = labelText
+        fields.set(key, input)
+        card.append(label, input)
+      }
+    }
+    const groupTrigger = document.createElement('button')
+    const groupValue = document.createElement('span')
+    const groupOptions = document.createElement('div')
+    const groupPicker = document.createElement('div')
+    const options = []
+    const groups = Array.isArray(pending.groups) ? pending.groups : []
+    let groupId = groups[0]?.id || ''
+    const setGroupExpanded = (open, focusTrigger = false) => {
+      groupOptions.hidden = !open
+      groupTrigger.setAttribute('aria-expanded', String(open))
+      if (focusTrigger) groupTrigger.focus()
+    }
     const newGroupInput = document.createElement('input')
     newGroupInput.type = 'text'
     newGroupInput.className = 'new-group-input'
     newGroupInput.id = 'utpm-new-group-name'
     newGroupInput.placeholder = '输入新分组名称'
     newGroupInput.setAttribute('aria-label', '新分组名称')
+    newGroupInput.maxLength = 50
 
-    const hasExistingGroups = Array.isArray(pending.groups) && pending.groups.length > 0
-    if (pending.mode !== 'update' && pending.connection === 'unlocked') {
+    if (creating && unlocked) {
       const label = document.createElement('label')
-      label.htmlFor = hasExistingGroups ? 'utpm-save-group' : 'utpm-new-group-name'
-      label.textContent = hasExistingGroups ? '保存到分组' : '新建分组并保存'
+      label.htmlFor = groups.length ? 'utpm-save-group' : 'utpm-new-group-name'
+      label.id = 'utpm-save-group-label'
+      label.textContent = groups.length ? '保存到分组' : '新建分组并保存'
       card.append(label)
 
-      if (hasExistingGroups) {
-        select.id = 'utpm-save-group'
-        for (const group of pending.groups) {
-          const option = document.createElement('option')
-          option.value = group.id
+      if (groups.length) {
+        groupTrigger.type = 'button'
+        groupTrigger.id = 'utpm-save-group'
+        groupTrigger.className = 'group-trigger'
+        groupTrigger.setAttribute('aria-controls', 'utpm-save-group-options')
+        groupTrigger.setAttribute('aria-labelledby', 'utpm-save-group-label utpm-save-group-value')
+        groupValue.id = 'utpm-save-group-value'
+        groupValue.textContent = groups[0].name
+        groupTrigger.append(groupValue)
+        groupOptions.id = 'utpm-save-group-options'
+        groupOptions.className = 'group-options'
+        groupOptions.setAttribute('role', 'group')
+        groupOptions.setAttribute('aria-labelledby', label.id)
+        for (const group of [...groups, { id: '', name: '新建分组…' }]) {
+          const option = document.createElement('button')
+          option.type = 'button'
           option.textContent = group.name
-          select.append(option)
+          option.setAttribute('aria-pressed', String(group.id === groupId))
+          option.addEventListener('click', () => {
+            groupId = group.id
+            groupValue.textContent = group.name
+            for (const item of options) item.setAttribute('aria-pressed', String(item === option))
+            newGroupInput.hidden = Boolean(groupId)
+            setGroupExpanded(false, Boolean(groupId))
+            if (!groupId) newGroupInput.focus()
+            updateControlsState()
+          })
+          options.push(option)
+          groupOptions.append(option)
         }
-        const newOption = document.createElement('option')
-        newOption.value = '__NEW__'
-        newOption.textContent = '+ 新建分组...'
-        select.append(newOption)
-        card.append(select)
-
-        newGroupInput.style.display = 'none'
-        card.append(newGroupInput)
+        groupTrigger.addEventListener('click', () => {
+          const open = groupOptions.hidden
+          setGroupExpanded(open)
+          if (open) options.find(option => option.getAttribute('aria-pressed') === 'true')?.focus()
+        })
+        groupOptions.addEventListener('keydown', event => {
+          const index = options.indexOf(event.target)
+          const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: options.length - 1 }[event.key]
+          if (target === undefined) return
+          event.preventDefault()
+          options[Math.min(options.length - 1, Math.max(0, target))]?.focus()
+        })
+        groupPicker.addEventListener('focusout', event => {
+          if (!groupPicker.contains(event.relatedTarget)) setGroupExpanded(false)
+        })
+        setGroupExpanded(false)
+        newGroupInput.hidden = true
+        groupPicker.append(groupTrigger, groupOptions, newGroupInput)
+        card.append(groupPicker)
       } else {
-        newGroupInput.style.display = 'block'
         card.append(newGroupInput)
       }
     }
@@ -114,73 +184,40 @@ export const createSavePrompt = request => {
     save.textContent = pending.mode === 'update' ? '更新密码' : '保存密码'
 
     const updateControlsState = () => {
-      if (pending.connection !== 'unlocked') {
+      status.className = 'status'
+      status.textContent = ''
+      if (!unlocked) {
         status.textContent = '请先在扩展中连接并解锁密码库，再确认保存。'
         save.disabled = true
         return
       }
-      if (pending.mode === 'update') {
-        status.textContent = '确认后才会写入密码库。'
-        save.disabled = false
-        return
-      }
-      if (!hasExistingGroups) {
-        const hasText = Boolean(newGroupInput.value.trim())
-        status.textContent = hasText
-          ? '确认后将新建该分组并保存账号。'
-          : '请输入新分组名称，确认后将自动新建分组并保存。'
-        save.disabled = !hasText
-        return
-      }
-      if (select.value === '__NEW__') {
-        const hasText = Boolean(newGroupInput.value.trim())
-        status.textContent = hasText
-          ? '确认后将新建该分组并保存账号。'
-          : '请输入新分组名称，确认后将自动新建分组并保存。'
-        save.disabled = !hasText
-        return
-      }
-      status.textContent = '确认后才会写入密码库。'
-      save.disabled = false
+      save.disabled = !fields.get('title').value.trim() || (creating && !groupId && !newGroupInput.value.trim())
     }
 
-    if (hasExistingGroups) {
-      select.addEventListener('change', () => {
-        if (select.value === '__NEW__') {
-          newGroupInput.style.display = 'block'
-          newGroupInput.focus()
-        } else {
-          newGroupInput.style.display = 'none'
-        }
-        updateControlsState()
-      })
-    }
-
-    newGroupInput.addEventListener('input', () => {
-      updateControlsState()
-    })
+    for (const input of [...fields.values(), newGroupInput]) input.addEventListener('input', updateControlsState)
 
     const act = async (event, type) => {
-      if (!event.isTrusted || busy) return
+      if (!event.isTrusted || busy || (type === 'SAVE_CAPTURE_PROMPT' && save.disabled)) return
       busy = true
       dismiss.disabled = true
       save.disabled = true
-      select.disabled = true
-      newGroupInput.disabled = true
+      setGroupExpanded(false)
+      const inputs = [groupTrigger, newGroupInput, ...fields.values()]
+      for (const input of inputs) input.disabled = true
       const id = pending.captureId
       try {
-        const isNew = pending.mode !== 'update' && (!hasExistingGroups || select.value === '__NEW__')
-        const newGroupName = isNew ? newGroupInput.value.trim() : ''
-        const groupId = isNew ? '' : select.value
-        await request(type, { captureId: id, groupId, newGroupName })
+        const edits = Object.fromEntries([...fields].filter(([key, input]) => input.value !== initialFields[key]).map(([key, input]) => [key, input.value]))
+        const newGroupName = creating && !groupId ? newGroupInput.value.trim() : ''
+        await request(type, type === 'DISMISS_CAPTURE_PROMPT' ? { captureId: id } : {
+          captureId: id, mode: pending.mode, accountId: pending.existingAccountId, groupId, newGroupName, ...edits
+        })
         hide()
       } catch (error) {
+        dismiss.disabled = false
+        for (const input of inputs) input.disabled = false
+        updateControlsState()
         status.className = 'status error'
         status.textContent = error.message || '操作失败，请重试'
-        dismiss.disabled = false
-        select.disabled = false
-        newGroupInput.disabled = false
-        updateControlsState()
       } finally {
         busy = false
       }
@@ -192,7 +229,10 @@ export const createSavePrompt = request => {
     dismiss.addEventListener('click', event => act(event, 'DISMISS_CAPTURE_PROMPT'))
     save.addEventListener('click', event => act(event, 'SAVE_CAPTURE_PROMPT'))
     shadow.addEventListener('keydown', event => {
-      if (event.key === 'Escape') act(event, 'DISMISS_CAPTURE_PROMPT')
+      if (event.key !== 'Escape' || !event.isTrusted) return
+      event.stopPropagation()
+      if (!groupOptions.hidden && groups.length && creating && unlocked) setGroupExpanded(false, true)
+      else act(event, 'DISMISS_CAPTURE_PROMPT')
     })
     actions.append(dismiss, save)
     card.append(status, actions)

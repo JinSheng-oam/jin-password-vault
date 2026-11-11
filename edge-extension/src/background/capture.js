@@ -30,6 +30,13 @@ export const savePendingLogin = async (payload) => {
   if (!captureIsFresh(pending)) throw new Error('待保存登录信息已过期，请重新登录')
   if (!payload.captureId || pending.captureId !== payload.captureId)
     throw new Error('登录信息已更新，请核对最新记录后再保存')
+  const fields = {}
+  for (const [field, label, maxLength] of [['title', '标题', 4096], ['username', '用户名', 4096], ['remark', '备注', 20000]]) {
+    if (payload[field] === undefined) continue
+    if (typeof payload[field] !== 'string' || payload[field].length > maxLength) throw new Error(label + '格式无效或过长')
+    fields[field] = field === 'remark' ? payload[field] : payload[field].trim()
+  }
+  if (fields.title === '') throw new Error('请输入标题')
   let result = null
   if (payload.mode === 'update' && payload.accountId) {
     const account = await callBridge('accounts.get', { id: payload.accountId })
@@ -39,6 +46,7 @@ export const savePendingLogin = async (payload) => {
       }
       result = await callBridge('accounts.update', {
         ...account,
+        ...fields,
         id: account.id,
         expectedRev: account.rev,
         password: pending.password
@@ -58,11 +66,12 @@ export const savePendingLogin = async (payload) => {
     }
     result = await callBridge('accounts.create', {
       groupId: targetGroupId,
-      title: payload.title || pending.title || new URL(pending.url).hostname,
+      title: pending.title || new URL(pending.url).hostname,
       username: pending.username,
       password: pending.password,
       link: pending.url,
-      remark: ''
+      remark: '',
+      ...fields
     })
   }
   pending.password = ''
@@ -122,6 +131,8 @@ export const getCapturePrompt = async (sender) => {
   return {
     captureId: pending.captureId,
     username: pending.username,
+    title: existing?.title || pending.title || new URL(pending.url).hostname,
+    remark: existing?.remark || '',
     origin: new URL(pending.url).origin,
     mode: existing ? 'update' : 'create',
     existingAccountId: existing?.id || '',
@@ -142,6 +153,8 @@ export const handleCapturePrompt = (message, sender) =>
       return dismissPendingLogin({ tabId: tab.id, captureId: pending.captureId })
     const prompt = await getCapturePrompt(sender)
     if (!prompt || prompt.connection !== 'unlocked') throw new Error('请先在扩展中解锁密码库，再确认保存')
+    if (payload.mode !== prompt.mode || (prompt.mode === 'update' && payload.accountId !== prompt.existingAccountId))
+      throw new Error('匹配账号已变化，请重新核对')
     const trimmedNewGroup = typeof payload.newGroupName === 'string' ? payload.newGroupName.trim() : ''
     const hasValidGroup =
       payload.groupId &&
@@ -155,7 +168,10 @@ export const handleCapturePrompt = (message, sender) =>
       mode: prompt.mode,
       accountId: prompt.existingAccountId,
       groupId: hasValidGroup ? payload.groupId : '',
-      newGroupName: trimmedNewGroup
+      newGroupName: hasValidGroup ? '' : trimmedNewGroup,
+      title: payload.title,
+      username: payload.username,
+      remark: payload.remark
     })
     // Never return an account response (which may contain a password) to a page.
     return { saved: true, mode: prompt.mode }

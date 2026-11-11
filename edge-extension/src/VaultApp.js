@@ -303,7 +303,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     setGeneratorOpen(true)
   }
 
-  const saveCapture = (groupId, newGroupName) =>
+  const saveCapture = ({ groupId, newGroupName, title, username, remark }) =>
     run(
       async () => {
         const pending = snapshot.pending
@@ -315,7 +315,9 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
             accountId: pending.existingAccountId,
             groupId: groupId || undefined,
             newGroupName: newGroupName || undefined,
-            title: pending.title
+            title,
+            username,
+            remark
           })
         } finally {
           await refresh()
