@@ -786,6 +786,101 @@
   }
 }
 
+.change-webdav-modal {
+  max-width: calc(100vw - 24px);
+
+  .ant-modal-body {
+    max-height: calc(100vh - 160px);
+    overflow-y: auto;
+  }
+}
+
+.change-webdav-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--gate-text, @ink);
+
+  .change-webdav-fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .change-webdav-current {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--gate-soft, @paper-card);
+    border: 1px solid var(--gate-border, @border-rule);
+  }
+
+  .change-webdav-current-label {
+    font-size: 11px;
+    color: var(--gate-muted, @muted);
+  }
+
+  .change-webdav-current-value {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--gate-text, @ink);
+    overflow-wrap: anywhere;
+  }
+
+  .change-webdav-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .change-webdav-desc {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--gate-soft, @paper-card);
+    border: 1px solid var(--gate-border, @border-rule);
+    color: var(--gate-secondary, @ink-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .change-webdav-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .change-webdav-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gate-secondary, @ink-secondary);
+  }
+
+  .change-webdav-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 2px;
+  }
+
+  .change-webdav-confirm {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(217, 119, 6, 0.08);
+    border: 1px solid rgba(217, 119, 6, 0.3);
+  }
+
+  .change-webdav-alert {
+    margin-top: 2px;
+  }
+}
+
 // -------------------------------------------------------------
 // 密码生成器界面样式
 // -------------------------------------------------------------

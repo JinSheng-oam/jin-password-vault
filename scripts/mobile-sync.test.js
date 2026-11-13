@@ -439,6 +439,29 @@ test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only late
   assert.equal(protectedDelta.state.records['device/' + deviceA][0].doc.writer, core.DEVICE_DELETE_WRITER)
 })
 
+test('uTools moves an existing vault without changing its identity or touching the old server', async t => {
+  const original = await serverFixture()
+  const target = await serverFixture()
+  const values = new Map()
+  const db = makeDb([group, account])
+  const controller = createDesktopSync({ db, getKey: () => key, getConfig: () => config, getHash: () => hash,
+    settings: { getItem: id => values.get(id), setItem: (id, value) => values.set(id, value) } })
+  t.after(async () => { controller.stop(); await original.close(); await target.close() })
+  await controller.enable({ url: original.url, allowHttp: true })
+  const originalHead = (await original.transport.read()).envelope
+  await assert.rejects(controller.changeServer({ url: target.url, allowHttp: true }), /没有密码库/)
+  assert.equal(controller.getStatus().url, original.url)
+  assert.equal(controller.db.put({ ...db.get(account._id), title: field('local before migration') }).ok, true)
+  await controller.changeServer({ url: target.url, allowHttp: true, seed: true, confirmed: true })
+  assert.equal(controller.getStatus().url, target.url)
+  assert.equal(controller.getStatus().pending, 0)
+  assert.deepEqual((await original.transport.read()).envelope, originalHead)
+  const migrated = (await target.transport.read()).envelope
+  assert.equal(migrated.epoch, originalHead.epoch)
+  assert.equal(migrated.vaultId, originalHead.vaultId)
+  assert.equal(core.materialize(open(migrated, key, config, hash)).find(doc => doc._id === account._id).title, db.get(account._id).title)
+})
+
 test('uTools protocol-3 sync uploads local journal deltas and pull-only mode keeps its outbox', async () => {
   const server = await serverFixture()
   const values = new Map()

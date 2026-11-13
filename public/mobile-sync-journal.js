@@ -175,4 +175,44 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
   return {ok, cursor: {revision, snapshotId: current.snapshot.file}, manifest}
 }
 
-module.exports = {MANIFEST_KIND, SEGMENT_KIND, SNAPSHOT_KIND, SNAPSHOT_INTERVAL, MAX_SEGMENTS, MAX_SEGMENT_BYTES, emptyState, toJournalState, validateManifest, makeManifest, makeSnapshot, makeSegment, applySegment, readJournalRemote, publishJournal}
+// A new endpoint has its own journal timeline; never reuse the old endpoint's cursor.
+async function prepareServerChange ({transport, state, seed, encode, decrypt, randomId, assertCurrent, cursor}) {
+  const remote = await transport.read()
+  assertCurrent()
+  if (seed ? remote : !remote) throw new Error(seed ? '目标已有密码库，请使用空目录；未覆盖任何数据' : '新地址没有密码库，请先在一台设备迁移当前库')
+  if (remote) {
+    const h = core.envelopeHeader(remote.envelope)
+    if (h.vaultId !== state.vaultId || h.epoch !== state.epoch || h.protocol !== state.protocol) {
+      throw new Error('目标不是当前密码库、同步代次或协议版本；原连接未修改')
+    }
+  }
+  const capabilities = await transport.probe()
+  assertCurrent()
+  if (remote) {
+    const loaded = await readJournalRemote({remote, transport, decrypt: envelope => {
+      assertCurrent()
+      if (core.stable(core.envelopeHeader(envelope)) !== core.stable(core.envelopeHeader(remote.envelope))) {
+        throw new Error('新服务器的同步对象与密码库不匹配')
+      }
+      return decrypt(envelope)
+    }})
+    assertCurrent()
+    if (cursor && loaded.cursor.revision < cursor.revision) throw new Error('云端日志版本早于本机记录，请核对备份')
+    const merged = core.merge(state, loaded.state)
+    return {state: merged, cursor: loaded.cursor, writeMode: capabilities.writeMode, needsUpload: core.stable(merged) !== core.stable(loaded.state)}
+  }
+  let publishedCursor
+  if (state.protocol === core.JOURNAL_PROTOCOL) {
+    const published = await publishJournal({remote: {etag: undefined}, transport, state, encode: async (...args) => { assertCurrent(); const result = await encode(...args); assertCurrent(); return result }, randomId})
+    if (!published.ok) throw new Error('新目录已被其他设备初始化，请检查后重试')
+    publishedCursor = published.cursor
+  } else {
+    const envelope = await encode(state, state)
+    assertCurrent()
+    if (!await transport.put(envelope, undefined)) throw new Error('新目录已被其他设备初始化，请检查后重试')
+  }
+  assertCurrent()
+  return {state, cursor: publishedCursor, writeMode: capabilities.writeMode, needsUpload: false}
+}
+
+module.exports = {MANIFEST_KIND, SEGMENT_KIND, SNAPSHOT_KIND, SNAPSHOT_INTERVAL, MAX_SEGMENTS, MAX_SEGMENT_BYTES, emptyState, toJournalState, validateManifest, makeManifest, makeSnapshot, makeSegment, applySegment, readJournalRemote, publishJournal, prepareServerChange}

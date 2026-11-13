@@ -14,6 +14,7 @@ import { desk, AUTO_LOCK_MINUTES } from './desktop'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
+import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
 import SyncManagement from '../../src/SyncManagement'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
@@ -53,6 +54,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [allowHttp, setAllowHttp] = useState(false)
+  const [changeServerOpen, setChangeServerOpen] = useState(false)
   const [syncStatus, setSyncStatus] = useState(null)
   const [conflicts, setConflicts] = useState([])
   const [conflictDialog, setConflictDialog] = useState(false)
@@ -90,6 +92,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         setSyncStatus(status)
         setUrl(status.url || '')
         setUsername(status.username || '')
+        setAllowHttp(/^http:\/\//i.test(status.url || ''))
       })
       .catch(() => {})
     desk.ai
@@ -136,6 +139,10 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
 
   const saveWebdav = () =>
     run('webdav', async () => {
+      if (syncStatus?.enabled && url.trim().replace(/\/+$/, '') !== syncStatus.url?.trim().replace(/\/+$/, '')) {
+        setChangeServerOpen(true)
+        return
+      }
       const method = syncStatus && syncStatus.enabled ? 'sync.configure' : 'sync.enable'
       const next = await desk.call(method, { url, username, password, allowHttp })
       setPassword('')
@@ -538,6 +545,26 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         )}
 
         <h4 className="sync-center-section-title">WebDAV 连接</h4>
+        {changeServerOpen && (
+          <ChangeWebdavDialog
+            currentUrl={syncStatus?.url}
+            initialUrl={url}
+            initialUsername={username}
+            initialAllowHttp={allowHttp}
+            onClose={() => setChangeServerOpen(false)}
+            onSave={async params => {
+              const next = await desk.call('sync.configure', params)
+              setSyncStatus(next)
+              setUrl(params.url)
+              setUsername(params.username)
+              setAllowHttp(Boolean(params.allowHttp))
+              setPassword('')
+              setSectionFeedback('webdav', 'success', '已切换 WebDAV 连接')
+              await refresh()
+            }}
+          />
+        )}
+
         <label>同步目录</label>
         <Input
           value={url}
@@ -601,6 +628,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 }
               >
                 立即同步
+              </Button>
+              <Button disabled={busy || syncStatus?.busy} onClick={() => setChangeServerOpen(true)}>
+                更换 WebDAV 服务器
               </Button>
               <Button type={syncStatus?.syncMode === 'bidirectional' ? 'primary' : 'default'} loading={busy} onClick={() => run('webdav', async () => setSyncStatus(await desk.call('sync.setMode', { mode: 'bidirectional' })))}>双向同步</Button>
               <Button type={syncStatus?.syncMode === 'pull-only' ? 'primary' : 'default'} loading={busy} onClick={() => run('webdav', async () => setSyncStatus(await desk.call('sync.setMode', { mode: 'pull-only' })))}>只拉取</Button>

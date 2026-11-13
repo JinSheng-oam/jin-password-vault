@@ -1,5 +1,6 @@
 import { peerPullStatus, syncOutcome } from '../public/save-status'
 import React from 'react'
+import { ChangeWebdavDialog } from './ChangeWebdavDialog'
 import SyncManagement from './SyncManagement'
 import { Alert, Button, Input, Modal, QRCode, Switch } from 'antd'
 import {
@@ -16,6 +17,7 @@ export default function MobileSyncPanel ({ keyIV }) {
   const [status, setStatus] = React.useState(window.services.mobileSync.getStatus())
   const [error, setError] = React.useState('')
   const [notice, setNotice] = React.useState('')
+  const [changeServerOpen, setChangeServerOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [conflicts, setConflicts] = React.useState([])
   const [unlockRequest, setUnlockRequest] = React.useState(null)
@@ -69,12 +71,17 @@ export default function MobileSyncPanel ({ keyIV }) {
       setUnlockError(e.message || '主密码验证失败')
       return
     }
-    const { reset, pair, conflicts: show, sync } = unlockRequest
+    const { reset, pair, conflicts: show, sync, changeServer } = unlockRequest
     cancelUnlock()
     if (pair) return run(() => setPairing(window.services.mobileSync.pairing()))
     if (show) return showConflicts()
     if (sync) return run(syncNow)
+    if (changeServer) return setChangeServerOpen(true)
     return initializeSync(reset)
+  }
+  const openChangeServer = () => {
+    if (window.services.getVaultSessionStatus().unlocked) return setChangeServerOpen(true)
+    requestUnlock({ changeServer: true })
   }
   const showConflicts = () => {
     if (!window.services.getVaultSessionStatus().unlocked) return requestUnlock({ conflicts: true })
@@ -125,6 +132,22 @@ export default function MobileSyncPanel ({ keyIV }) {
         uTools、Windows、Edge 独立库和 Android 需使用同一 WebDAV 目录与主密码。
       </div>
 
+      {changeServerOpen && (
+        <ChangeWebdavDialog
+          currentUrl={status.url}
+          initialAllowHttp={/^http:\/\//i.test(status.url || '')}
+          onClose={() => setChangeServerOpen(false)}
+          onSave={async params => {
+            const next = await window.services.mobileSync.changeServer(params)
+            window.localStorage.setItem('mobile-sync-url', params.url)
+            setUrl(params.url)
+            setStatus(next)
+            setError('')
+            setNotice('已切换 WebDAV 连接')
+          }}
+        />
+      )}
+
       {!status.enabled ? (
         <>
           <div className='setting-field'>
@@ -172,6 +195,11 @@ export default function MobileSyncPanel ({ keyIV }) {
             <Button type='primary' loading={busy} onClick={() => enable(false)}>
               初始化手机同步
             </Button>
+            {status.hasHistory && !status.maintenanceRequired && (
+              <Button disabled={busy || status.busy} onClick={openChangeServer}>
+                更换 WebDAV 服务器
+              </Button>
+            )}
             <Button
               danger
               disabled={busy}
@@ -200,6 +228,10 @@ export default function MobileSyncPanel ({ keyIV }) {
               <span className={'setting-mobile-status-val' + (status.conflicts > 0 ? ' is-warning' : '')}>
                 {status.conflicts} 项
               </span>
+            </div>
+            <div className='setting-mobile-status-item setting-mobile-status-item-full'>
+              <span className='setting-mobile-status-label'>同步目录</span>
+              <span className='setting-mobile-status-sub setting-mobile-status-url'>{status.url || '未配置'}</span>
             </div>
             <div className='setting-mobile-status-item setting-mobile-status-item-full'>
               <span className='setting-mobile-status-label'>本机同步模式</span>
@@ -261,6 +293,9 @@ export default function MobileSyncPanel ({ keyIV }) {
             >
               处理冲突{status.conflicts > 0 ? ` (${status.conflicts})` : ''}
             </Button>
+            <Button disabled={busy || status.busy} onClick={openChangeServer}>
+              更换 WebDAV 服务器
+            </Button>
             <Button
               danger
               disabled={busy || status.busy}
@@ -292,9 +327,9 @@ export default function MobileSyncPanel ({ keyIV }) {
       )}
 
       <Modal
-        title={unlockRequest?.pair ? '验证主密码以生成配对码' : unlockRequest?.conflicts ? '验证主密码以处理冲突' : unlockRequest?.sync ? '验证主密码以同步' : '验证主密码以初始化同步'}
+        title={unlockRequest?.pair ? '验证主密码以生成配对码' : unlockRequest?.conflicts ? '验证主密码以处理冲突' : unlockRequest?.sync ? '验证主密码以同步' : unlockRequest?.changeServer ? '验证主密码以更换 WebDAV 服务器' : '验证主密码以初始化同步'}
         open={unlockRequest !== null}
-        okText={unlockRequest?.pair || unlockRequest?.conflicts || unlockRequest?.sync ? '验证并继续' : '验证并初始化'}
+        okText={unlockRequest?.pair || unlockRequest?.conflicts || unlockRequest?.sync || unlockRequest?.changeServer ? '验证并继续' : '验证并初始化'}
         cancelText='取消'
         onOk={unlockAndInitialize}
         onCancel={cancelUnlock}

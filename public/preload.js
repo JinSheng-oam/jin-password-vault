@@ -304,6 +304,7 @@ window.services = {
     manage: params => mobileSync.manage(params),
     getStatus: mobileSync.getStatus,
     enable: mobileSync.enable,
+    changeServer: mobileSync.changeServer,
     disable: mobileSync.disable,
     sync: options => mobileSync.coordinator.syncNow(options),
     wake: () => mobileSync.coordinator.wake(),

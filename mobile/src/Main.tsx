@@ -21,6 +21,7 @@ import { ConflictCard } from './screens/ConflictCard'
 import { AccountEditor } from './screens/AccountEditor'
 import { GroupEditor } from './screens/GroupEditor'
 import { PasswordGenerator } from './screens/PasswordGenerator'
+import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import { SyncManagement } from './screens/SyncManagement'
 import { AmbientBackdrop } from './ui/AmbientBackdrop'
@@ -58,6 +59,7 @@ export function Main() {
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [changeServerOpen, setChangeServerOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [backupFileText, setBackupFileText] = useState('');
   const [hasLocal, setHasLocal] = useState(false);
@@ -197,6 +199,7 @@ export function Main() {
       setGeneratorOpen(false);
       setHealthOpen(false);
       setRestoreOpen(false);
+      setChangeServerOpen(false);
       setSummaries([]);
       setQuery('');
       setSelectedGroup('');
@@ -1187,6 +1190,7 @@ export function Main() {
                   ToastAndroid.show(syncOutcome({...current, conflicts: current.conflicts.length}, view), ToastAndroid.SHORT);
                 });
               }}
+              onChangeServer={() => setChangeServerOpen(true)}
               onReconnect={() =>
                 Alert.alert(
                   view.reconnectRequired ? '重新连接密码库？' : '重新连接？',
@@ -1691,6 +1695,17 @@ export function Main() {
           onLocateAccount={account => {
             setHealthOpen(false);
             report(() => openAccount(account));
+          }}
+        />
+      ) : null}
+      {changeServerOpen ? (
+        <ChangeServerModal
+          connection={config}
+          close={() => setChangeServerOpen(false)}
+          onSaved={connection => {
+            setConfig(connection);
+            setChangeServerOpen(false);
+            Alert.alert('已切换 WebDAV 连接', `当前同步目录：${connection.url}`);
           }}
         />
       ) : null}

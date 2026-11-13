@@ -213,11 +213,11 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     suppressed = true
     try { replace(journal.docs); save(journal.previous); fs.unlinkSync(journalPath) } finally { suppressed = false }
   }
-  const transaction = (next, docs, operation) => {
+  const transaction = (next, docs, operation, preserveOutbox = false) => {
     const previous = load()
     const original = currentDocs()
     if (previous?.state && core.stable(previous.state) !== core.stable(next.state)) next = { ...next, managementRevision: (previous.managementRevision || 0) + 1, snapshots: maintenance.changed(previous.state, next.state) ? maintenance.snapshot(snapshotHistory(next), previous.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || previous.snapshots }
-    next = attachOutbox(previous, next)
+    if (!preserveOutbox) next = attachOutbox(previous, next)
     if (journalPath) writeFile(journalPath, { previous, docs: original })
     suppressed = true
     try {
@@ -234,7 +234,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
   }
   const getStatus = () => {
     const local = load()
-    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空 WebDAV 目录并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
+    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), url: local?.url || '', hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空 WebDAV 目录并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
   }
   const track = (method, input) => {
     const local = load()
@@ -411,6 +411,65 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       return getStatus()
     } finally { busy = false }
   }
+  const changeServer = async ({ url, username = '', password = '', allowHttp = false, seed = false, confirmed = false }) => {
+    if (busy) throw new Error('请等待当前同步结束')
+    const key = getKey()
+    if (!key) throw new Error('请先使用主密码解锁')
+    if (seed && !confirmed) throw new Error('请确认将本机密码库迁移到空目录')
+    recover()
+    const previous = load()
+    if (!previous?.state || previous.maintenanceRequiresNewDirectory) throw new Error('请先初始化当前密码库的同步')
+    const target = core.syncUrl(url, allowHttp)
+    const same = target === core.syncUrl(previous.url, previous.allowHttp)
+    if (same && seed) throw new Error('请输入不同的新同步目录')
+    const generation = cancelGeneration
+    const assertCurrent = () => assertSession(key, generation)
+    const credentials = JSON.stringify({ username, password })
+    const previousCredentials = settings.getItem('mobile-sync-credentials')
+    busy = true
+    try {
+      const send = request({ username, password })
+      const transport = createTransport((...args) => { assertCurrent(); return send(...args) }, target, randomId)
+      const state = core.reconcile(previous.state, deviceId, currentDocs())
+      const next = await journal.prepareServerChange({
+        transport, state, seed, randomId, assertCurrent,
+        encode: (value, state) => encodeJournal(value, state, key),
+        decrypt: envelope => decodeJournal(envelope, key),
+        cursor: same ? previous.remoteCursor : undefined
+      })
+      if (load() !== previous || core.stable(state) !== core.stable(core.reconcile(previous.state, deviceId, currentDocs()))) {
+        throw new Error('迁移期间本机密码库发生变化，连接未切换。请用“连接已有库”重试；若目标仍为空，可重新迁移。')
+      }
+      let queue = readOutbox(previous)
+      if (!same) {
+        queue = { ...queue, entries: [] }
+        if (next.needsUpload) {
+          queue = outbox.seedSnapshotOutboxSync(queue, next.state, deviceId, {
+            encryptPayload: (payload, metadata) => sealPayload(payload, key, outboxEntryHeader(next.state, metadata))
+          })
+        }
+      }
+      const connected = { ...previous, enabled: true, url, allowHttp, state: next.state, writeMode: next.writeMode,
+        remoteCursor: next.cursor, protocolUpgradePending: false, outboxDeferred: false,
+        pending: same ? previous.pending : queue.entries.length || Number(next.needsUpload),
+        lastSuccess: same ? previous.lastSuccess : seed ? Date.now() : 0 }
+      if (!same) connected.outboxEnvelope = sealOutbox(connected, queue)
+      assertCurrent()
+      settings.setItem('mobile-sync-credentials', credentials)
+      try {
+        transaction(connected, core.materialize(next.state), null, !same)
+      } catch (failure) {
+        settings.setItem('mobile-sync-credentials', previousCredentials || '')
+        throw failure
+      }
+      coordinator.stop()
+      remoteCache = {}
+      status.error = ''
+      onChanged()
+      schedule()
+    } finally { busy = false }
+    return getStatus()
+  }
   const disable = () => {
     if (busy) throw new Error('请等待当前同步结束或先锁定密码库')
     const local = load(); if (local) save({ ...local, enabled: false })
@@ -539,6 +598,6 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     return { ...previous, state: rewriteState(maintenance.checkpoint(previous.state, deviceId, epoch)), snapshots, enabled: false, maintenanceRequiresNewDirectory: true, pending: 0, lastSuccess: 0 }
   }
   const coordinator = createSyncCoordinator({ runtime, syncNow: options => sync(options), getStatus, getConflicts: listConflicts, setMode: mode => Promise.resolve(setSyncMode(mode)), getMode: () => getStatus().syncMode })
-  return { db: trackedDb, getStatus, enable, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
+  return { db: trackedDb, getStatus, enable, changeServer, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
 }
 module.exports = { seal, open, equivalentAccount, createDesktopSync }

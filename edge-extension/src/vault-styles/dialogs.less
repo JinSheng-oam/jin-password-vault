@@ -247,6 +247,99 @@
   }
 }
 
+.change-webdav-modal {
+  .ant-modal-body {
+    max-height: calc(100dvh - 140px);
+    overflow-y: auto;
+  }
+}
+
+.change-webdav-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--vault-text);
+
+  .change-webdav-fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .change-webdav-current {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--vault-surface-soft);
+    border: 1px solid var(--vault-border);
+  }
+
+  .change-webdav-current-label {
+    font-size: 11px;
+    color: var(--vault-muted);
+  }
+
+  .change-webdav-current-value {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--vault-text);
+    overflow-wrap: anywhere;
+  }
+
+  .change-webdav-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .change-webdav-desc {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--vault-surface-soft);
+    border: 1px solid var(--vault-border);
+    color: var(--vault-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .change-webdav-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .change-webdav-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--vault-text);
+  }
+
+  .change-webdav-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 2px;
+  }
+
+  .change-webdav-confirm {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--vault-surface-soft);
+    border: 1px solid var(--vault-border-strong);
+  }
+
+  .change-webdav-alert {
+    margin-top: 2px;
+  }
+}
+
 .webdav-pair-form {
   display: flex;
   flex-direction: column;

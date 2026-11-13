@@ -260,6 +260,66 @@ class VaultController {
       this.emit();
     }
   }
+  async changeServer(config: Connection) {
+    if (this.busy || !this.local) throw new Error('请解锁密码库并等待当前同步结束');
+    const generation = this.generation;
+    this.busy = true;
+    this.emit();
+    try {
+      return await this.queue(async () => {
+        this.assert(generation);
+        const current = this.local;
+        if (!current) throw new Error('密码库已锁定');
+        config = {...config, url: new URL(config.url.trim()).toString()};
+        const saved = await native.getConnection();
+        const old = saved ? JSON.parse(saved) as Connection : null;
+        const same = old && core.syncUrl(old.url, old.allowHttp) === core.syncUrl(config.url, config.allowHttp);
+        const assertCurrent = () => this.assert(generation);
+        const transport = await this.makeTransport({...config, writeMode: undefined});
+        try {
+          await native.configure(JSON.stringify(config));
+          assertCurrent();
+          const next = await journal.prepareServerChange({
+            transport, state: current.state, seed: false, assertCurrent,
+            cursor: same ? current.remoteCursor : undefined,
+            decrypt: async (envelope: Envelope) => {
+              const h = core.envelopeHeader(envelope);
+              if (h.protocol !== current.state.protocol || h.vaultId !== current.state.vaultId || h.epoch !== current.state.epoch) throw new Error('目标同步文件不匹配');
+              return JSON.parse(await native.decryptEnvelope(JSON.stringify(envelope)));
+            },
+          });
+          let queue = outbox.normalizeOutbox(current.outbox);
+          if (!same) {
+            queue = {...queue, entries: []};
+            if (next.needsUpload) {
+              queue = await outbox.seedSnapshotOutbox(queue, next.state, current.deviceId, {
+                encryptPayload: async (payload: unknown) => JSON.parse(await native.encryptEnvelope(JSON.stringify({
+                  state: {vaultId: next.state.vaultId, epoch: next.state.epoch, protocol: next.state.protocol, payload},
+                }))),
+              });
+            }
+          }
+          assertCurrent();
+          const connection = {...config, writeMode: next.writeMode};
+          await native.configure(JSON.stringify(connection));
+          await this.persist({...current, state: next.state, remoteCursor: next.cursor, outbox: queue,
+            protocolUpgradePending: false, lastSuccess: same ? current.lastSuccess : 0}, generation, {preserveOutbox: !same});
+          this.coordinator.stop();
+          this.transport = transport;
+          this.reconnectRequired = false;
+          this.error = '';
+          this.schedule();
+          return {...connection, password: ''};
+        } catch (failure) {
+          await native.cancelConnection();
+          throw failure;
+        }
+      });
+    } finally {
+      this.busy = false;
+      this.emit();
+    }
+  }
   async resumeConnection() {
     if (this.local || this.busy) {
       return false;

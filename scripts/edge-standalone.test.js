@@ -33,6 +33,40 @@ const fixtureDav = () => {
   }
   return { files, request, offline: value => { offline = value } }
 }
+test('standalone server migration publishes a complete journal and rejoining preserves pending edits', async t => {
+  const dav = fixtureDav()
+  const desktop = createStandaloneVault(storage(), storage(), dav.request)
+  const peer = createStandaloneVault(storage(), storage(), dav.request)
+  t.after(async () => { await desktop.lock(); await peer.lock() })
+  const old = { url: 'https://old.example.invalid/dav/', username: 'fixture', password: 'fixture-dav', masterPassword: 'fixture-master', create: true }
+  const next = { ...old, url: 'https://new.example.invalid/dav/' }
+  const file = url => core.syncUrl(url) + 'vault.json'
+  await desktop.connect(old)
+  const status = await desktop.call('sync.manage', { action: 'status' })
+  await desktop.call('sync.manage', { action: 'upgrade', protocol: 3, revision: status.revision, confirmed: true })
+  await desktop.call('sync.run')
+  await peer.connect({ ...old, create: false })
+  const offline = await peer.call('accounts.create', { groupId: 'group/default', title: 'peer pending', password: 'fixture-password' })
+  const source = await desktop.call('accounts.create', { groupId: 'group/default', title: 'source pending', password: 'fixture-password' })
+  const oldHead = dav.files.get(file(old.url)).body
+  await assert.rejects(desktop.call('sync.configure', next), /没有密码库/)
+  assert.equal((await desktop.call('sync.status')).url, old.url)
+  await desktop.call('sync.configure', { ...next, seed: true, confirmed: true })
+  assert.equal(dav.files.get(file(old.url)).body, oldHead)
+  const newHead = JSON.parse(dav.files.get(file(next.url)).body)
+  assert.equal(newHead.epoch, JSON.parse(oldHead).epoch)
+  assert.equal(newHead.protocol, 3)
+  assert.equal((await desktop.call('sync.status')).pending, 0)
+  await assert.rejects(peer.call('sync.configure', { ...next, seed: true, confirmed: true }), /已有密码库/)
+  assert.equal((await peer.call('sync.status')).url, old.url)
+  await peer.call('sync.configure', next)
+  assert.equal((await peer.call('accounts.get', { id: source.id })).title, 'source pending')
+  assert.ok((await peer.call('sync.status')).pending > 0)
+  await peer.call('sync.run')
+  await desktop.call('sync.run')
+  assert.equal((await desktop.call('accounts.get', { id: offline.id })).title, 'peer pending')
+})
+
 test('Edge WebCrypto envelopes interoperate with desktop scrypt/AES-GCM and reject tampering', async () => {
   const config = { salt: '00112233445566778899aabbccddeeff' }
   const password = '虚构主密码🔐!'
@@ -112,7 +146,7 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   await restarted.call('sync.disconnect')
   assert.equal((await restarted.call('sync.status')).enabled, false)
   assert.equal((await restarted.call('accounts.get', { id: created.id })).password, 'fixture-account-secret')
-  await assert.rejects(restarted.call('sync.configure', { ...params, url: 'https://other.example.invalid/' }), /没有当前密码库/)
+  await assert.rejects(restarted.call('sync.configure', { ...params, url: 'https://other.example.invalid/' }), /没有密码库/)
 })
 
 test('Edge and Windows shared vault upgrade to protocol 3 and retain edits in pull-only mode', async t => {

@@ -13,6 +13,7 @@ type Props = {
   onOpen: () => void;
   onSync: () => void;
   onReconnect: () => void;
+  onChangeServer: () => void;
   onConflicts: () => void;
   onInteract: () => void;
 };
@@ -54,6 +55,7 @@ export function SyncManagement({
   onOpen,
   onSync,
   onReconnect,
+  onChangeServer,
   onConflicts,
   onInteract,
 }: Props) {
@@ -250,10 +252,21 @@ export function SyncManagement({
             </View>
             <Button
               secondary
+              icon="server"
+              disabled={status.syncing || busy}
+              title="更换 WebDAV 服务器"
+              onPress={() => {
+                close();
+                onChangeServer();
+              }}
+            />
+            <Button
+              secondary
+              icon="cloud"
               title={
                 status.reconnectRequired
                   ? '连接电脑端的新同步代次'
-                  : '重新连接 WebDAV'
+                  : '连接不同密码库或代次'
               }
               onPress={onReconnect}
             />

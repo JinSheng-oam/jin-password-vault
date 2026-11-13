@@ -92,6 +92,25 @@ const setup = async () => {
 beforeEach(async () => { jest.useFakeTimers(); await native.cancelConnection(); bridge.__test.objects.clear(); bridge.__test.connection = {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional'}; bridge.__test.lockToken = null; });
 afterEach(async () => { await vault.lock(); jest.clearAllTimers(); jest.useRealTimers(); });
 
+test('server change merges the same vault and keeps the original connection if saving fails', async () => {
+  await setup();
+  const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  await vault.saveAccount({...await vault.decrypt(original), password: 'fictional-local-change', _base: core.stable(original)});
+  const old = {...bridge.__test.connection};
+  const next = {...old, url: 'https://new.example.invalid/dav/', password: 'fictional-dav'};
+  const stored = bridge.__test.local;
+  bridge.__test.failSave = true;
+  await expect(vault.changeServer(next)).rejects.toThrow('disk full');
+  expect(bridge.__test.connection).toEqual(old);
+  expect(bridge.__test.local).toBe(stored);
+  await expect(vault.changeServer(next)).resolves.toMatchObject({url: next.url, password: ''});
+  expect(vault.view().pending).toBeGreaterThan(0);
+  expect(vault.view().unlocked).toBe(true);
+  await vault.sync();
+  expect(vault.view().pending).toBe(0);
+  expect((await vault.decrypt(vault.view().docs.find(doc => doc._id === original._id)!)).password).toBe('fictional-local-change');
+});
+
 test('offline unlock, edit and restart retain encrypted pending changes and password history', async () => {
   await setup();
   const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;

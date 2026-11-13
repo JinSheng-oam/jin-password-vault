@@ -757,15 +757,42 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return syncStatus()
     }
     if (method === 'sync.configure') {
-      remoteCache = {}
+      const expected = assertKey()
+      const revision = generation
+      const assertCurrent = () => assertKey(expected, revision, false)
       const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
-      const remoteTransport = transport(connection)
-      const remote = await remoteTransport.read()
-      if (!remote) throw new Error('目录中没有当前密码库，未上传或覆盖任何数据')
-      if (core.stable({...headerFor(remote.envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标不是同一密码库或同步代次')
-      await journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => openValue(assertKey(), envelope, headerFor(envelope)), cursor: local.remoteCursor})
-      const capabilities = await remoteTransport.probe()
-      await persist({ ...local, connection, writeMode: capabilities.writeMode }); coordinator.stop(); schedule(); return syncStatus()
+      const directory = core.syncUrl(connection.url, connection.allowHttp)
+      const same = local.connection && directory === core.syncUrl(local.connection.url, local.connection.allowHttp)
+      const seed = params.seed === true
+      if (seed && (same || params.confirmed !== true)) throw new Error('请确认迁移并填写不同的空目录')
+      const remoteTransport = transport(connection, undefined, expected, revision)
+      const next = await journal.prepareServerChange({
+        transport: remoteTransport, state: local.state, seed, randomId, assertCurrent,
+        encode: (value, state) => encryptJournal(value, state, expected, revision),
+        decrypt: envelope => {
+          if (core.stable({...headerFor(envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标密码库密钥不匹配')
+          return decryptJournal(envelope, expected, revision)
+        },
+        cursor: same ? local.remoteCursor : undefined
+      })
+      let queued = outbox.normalizeOutbox(local.outbox)
+      if (!same) {
+        queued = { ...queued, entries: [] }
+        if (next.needsUpload) {
+          queued = await outbox.seedSnapshotOutbox(queued, next.state, local.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
+        }
+      }
+      const oldCredentials = credentialStorage ? await credentialStorage.get() : null
+      try {
+        await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
+          outbox: queued, protocolUpgradePending: false, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
+        expected, revision, { preserveOutbox: !same })
+      } catch (failure) {
+        if (oldCredentials?.password && key === expected && generation === revision) await credentialStorage.save(oldCredentials)
+        throw failure
+      }
+      remoteCache = {}; error = ''; coordinator.stop(); schedule()
+      return syncStatus()
     }
     if (method === 'sync.conflicts') {
       return Promise.all(core.conflicts(local.state).map(async conflict => ({ id: conflict.id, fingerprint: core.stable(conflict.entries), fields: maintenance.differences(conflict.entries), versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc) : {}), clock: entry.clock }))) })))

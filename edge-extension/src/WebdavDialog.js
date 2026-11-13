@@ -1,5 +1,6 @@
 import { peerPullStatus, syncOutcome } from '../../public/save-status'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
+import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
 import SyncManagement from '../../src/SyncManagement'
 import React, { useEffect, useState } from 'react'
 import { Alert, Button, Checkbox, Input, Modal, Radio, Tag } from 'antd'
@@ -48,12 +49,8 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
       onClose()
     } finally { params.password = ''; params.masterPassword = '' }
   })
-  const configure = () => run(async () => {
-    const params = { url, username, password, allowHttp }
-    setPassword('')
-    try { setStatus(await callVault('sync.configure', params)); setEditing(false); setNotice('WebDAV 配置已更新') } finally { params.password = '' }
-  })
   const switchMode = mode => run(async () => {
+    setEditing(false)
     onSnapshot(await sendUiMessage('USE_VAULT_MODE', { mode }))
     setModeChoice(mode)
     setStatus(null)
@@ -157,14 +154,27 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
         <div className='webdav-actions'>
           <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); if (result.error) throw new Error(result.error); setNotice(syncOutcome(result, status)) })}>立即同步</Button>
           <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
-          <Button disabled={busy || status.busy} onClick={() => { setEditing(!editing); setUrl(status.url) }}>配置连接</Button>
+          <Button disabled={busy || status.busy} onClick={() => setEditing(true)}>更换 WebDAV 服务器</Button>
           <Button type={status.syncMode === 'bidirectional' ? 'primary' : 'default'} disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: 'bidirectional'})))}>双向同步</Button>
           <Button type={status.syncMode === 'pull-only' ? 'primary' : 'default'} disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: 'pull-only'})))}>只拉取</Button>
           <Button disabled={busy || status.busy || !status.enabled} onClick={() => run(async () => setStatus(await callVault('sync.setMode', {mode: status.syncMode === 'paused' ? 'bidirectional' : 'paused'})))}>{status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'}</Button>
         </div>
         <h4 className='webdav-section-title'>加密备份 / 恢复</h4>
         <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
-        {editing && <section><h4 className='webdav-section-title'>WebDAV 连接</h4>{connectionFields}<Button type='primary' loading={busy} disabled={!url.trim()} onClick={configure}>验证并保存连接</Button></section>}
+        {editing && (
+          <ChangeWebdavDialog
+            currentUrl={status.url}
+            initialUsername={status.username}
+            initialAllowHttp={/^http:\/\//i.test(status.url || '')}
+            onClose={() => setEditing(false)}
+            onSave={async params => {
+              setStatus(await callVault('sync.configure', params))
+              setError('')
+              setNotice('已切换 WebDAV 连接')
+              onSnapshot(await sendUiMessage('GET_STATE'))
+            }}
+          />
+        )}
         {conflicts.map(conflict => (
           <section className='webdav-conflict' key={conflict.id}>
             <div className='webdav-conflict-head'>
