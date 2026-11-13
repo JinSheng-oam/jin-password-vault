@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Input } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, Switch } from 'antd'
 import { LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import zxcvbn from 'zxcvbn'
 
@@ -8,12 +8,21 @@ export default class Setting extends React.Component {
     score: 0,
     password: '',
     confirmPassword: '',
-    confirmPasswordVerifyFail: false
+    confirmPasswordVerifyFail: false,
+    connectOpen: false,
+    url: '',
+    username: '',
+    davPassword: '',
+    allowHttp: false,
+    cloudMasterPassword: '',
+    connectBusy: false,
+    connectError: ''
   }
 
   scoreWords = ['密码太简单', '密码太简单', '密码强度一般', '密码强度较高', '密码强度极高']
 
   enterAction = (e) => {
+    if (this.state.connectOpen) return
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault()
       this.handleOkClick()
@@ -46,8 +55,42 @@ export default class Setting extends React.Component {
     this.props.onSet(password)
   }
 
+  handleConnectExisting = async () => {
+    const { url, username, davPassword, allowHttp, cloudMasterPassword, connectBusy } = this.state
+    if (connectBusy || !url.trim() || !cloudMasterPassword) return
+    this.setState({ connectBusy: true, connectError: '' })
+    try {
+      await window.services.mobileSync.connectExisting({
+        url: url.trim(),
+        username,
+        password: davPassword,
+        allowHttp,
+        masterPassword: cloudMasterPassword,
+        confirmed: true
+      })
+      window.localStorage.setItem('mobile-sync-url', url.trim())
+      this.setState({ connectOpen: false, davPassword: '', cloudMasterPassword: '', connectBusy: false })
+      if (this.props.onConnectedExisting) this.props.onConnectedExisting()
+    } catch (error) {
+      this.setState({ connectBusy: false, connectError: error.message || '接入已有同步库失败' })
+    }
+  }
+
   render () {
-    const { score, password, confirmPassword, confirmPasswordVerifyFail } = this.state
+    const {
+      score,
+      password,
+      confirmPassword,
+      confirmPasswordVerifyFail,
+      connectOpen,
+      url,
+      username,
+      davPassword,
+      allowHttp,
+      cloudMasterPassword,
+      connectBusy,
+      connectError
+    } = this.state
     return (
       <div className='setting-body setting-init-body'>
         <div className='setting-init-card'>
@@ -87,11 +130,65 @@ export default class Setting extends React.Component {
           </div>
           <div>
             <Button onClick={this.handleOkClick} disabled={!password || !confirmPassword || score < 2 || confirmPasswordVerifyFail} block type='primary' size='large'>确认</Button>
+            {window.services?.mobileSync?.connectExisting && (
+              <Button
+                type='link'
+                block
+                style={{ marginTop: 6 }}
+                onClick={() => this.setState({ connectOpen: true, connectError: '' })}
+              >
+                从 WebDAV 接入已有同步库
+              </Button>
+            )}
             {this.props.errorMessage && <div className='setting-field-help setting-field-error'>{this.props.errorMessage}</div>}
-            <div className='setting-remark'>开门密码用于验证进入及加密数据，忘记开门密码无法找回</div>
           </div>
         </div>
         </div>
+        <Modal
+          title='从 WebDAV 接入已有同步库'
+          open={connectOpen}
+          okText='验证并接入'
+          cancelText='取消'
+          confirmLoading={connectBusy}
+          closable={!connectBusy}
+          maskClosable={!connectBusy}
+          okButtonProps={{ disabled: !url.trim() || !cloudMasterPassword }}
+          onOk={this.handleConnectExisting}
+          onCancel={() => !connectBusy && this.setState({ connectOpen: false, davPassword: '', cloudMasterPassword: '', connectError: '' })}
+          destroyOnHidden
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <Input
+              value={url}
+              onChange={e => this.setState({ url: e.target.value, connectError: '' })}
+              placeholder='WebDAV 目录（如 https://nas.example.com/dav/passwords/）'
+              autoComplete='off'
+            />
+            <Input
+              value={username}
+              onChange={e => this.setState({ username: e.target.value, connectError: '' })}
+              placeholder='WebDAV 用户名'
+              autoComplete='off'
+            />
+            <Input.Password
+              value={davPassword}
+              onChange={e => this.setState({ davPassword: e.target.value, connectError: '' })}
+              placeholder='WebDAV 密码'
+              autoComplete='new-password'
+            />
+            <Input.Password
+              value={cloudMasterPassword}
+              onChange={e => this.setState({ cloudMasterPassword: e.target.value, connectError: '' })}
+              onPressEnter={this.handleConnectExisting}
+              placeholder='云端密码库主密码'
+              autoComplete='current-password'
+            />
+            <Checkbox checked={allowHttp} disabled={connectBusy} onChange={e => this.setState({ allowHttp: e.target.checked })}>
+              允许局域网 HTTP
+            </Checkbox>
+            {connectError && <Alert type='error' showIcon message={connectError} />}
+          </div>
+        </Modal>
       </div>)
   }
 }

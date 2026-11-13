@@ -78,7 +78,7 @@ function equivalentAccount (entries, keyIV) {
   } catch (_) { return null }
 }
 
-function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, getHash, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
+function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, getHash, deriveKey = (passphrase, salt) => ({ version: 2, keyV2: crypto.scryptSync(String(passphrase || ''), Buffer.from(salt, 'hex'), 32).toString('hex') }), verifyPassword, adoptCredentials, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
   const randomId = () => crypto.randomBytes(16).toString('hex')
   let memory = null
   const statePath = storageDirectory ? path.join(storageDirectory, 'mobile-sync-state.json') : null
@@ -144,10 +144,10 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     core.envelopeHeader(header)
     return sealPayload(value, key, header)
   }
-  const decodeJournal = (envelope, key = getKey()) => {
+  const decodeJournal = (envelope, key = getKey(), expectedConfig = getConfig(), expectedHash = getHash()) => {
     if (!key?.keyV2) throw new Error('请先解锁密码库再读取增量同步数据')
     const header = core.envelopeHeader(envelope)
-    if (header.salt !== getConfig().salt || header.passwordHash !== getHash()) throw new Error('密码库密钥配置已变化，请重新连接')
+    if (header.salt !== expectedConfig.salt || header.passwordHash !== expectedHash) throw new Error('密码库密钥配置已变化，请重新连接')
     return openPayload(envelope, key, header)
   }
   const attachOutbox = (previous, next) => {
@@ -411,6 +411,61 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       return getStatus()
     } finally { busy = false }
   }
+  const connectExisting = async ({ url, username = '', password = '', allowHttp = false, masterPassword, confirmed = false }) => {
+    if (busy) throw new Error('请等待当前同步结束')
+    if (!confirmed) throw new Error('请确认使用云端已有密码库替换本机数据并建立同步')
+    if (!masterPassword) throw new Error('请输入云端密码库的主密码')
+    recover()
+    const previous = load()
+    if (previous?.enabled) throw new Error('请先停用当前同步')
+    if (previous?.maintenanceRequiresNewDirectory) throw new Error('主密码维护后请使用新的空 WebDAV 目录，再让其他设备重新连接')
+    const credentials = { username, password }
+    const local = { url, credentials, allowHttp }
+    busy = true
+    try {
+      const transport = transportFor(local)
+      const capabilities = await transport.probe()
+      const remote = await transport.read()
+      if (!remote) throw new Error('此目录没有同步密码库，请使用“初始化手机同步”或核对地址')
+      const remoteHeader = core.envelopeHeader(remote.envelope)
+      if (verifyPassword && !verifyPassword(masterPassword, remoteHeader.passwordHash)) throw new Error('云端密码库主密码错误')
+      const remoteKey = deriveKey(masterPassword, remoteHeader.salt)
+      const remoteData = await journal.readJournalRemote({
+        remote,
+        transport,
+        decrypt: envelope => decodeJournal(envelope, remoteKey, { salt: remoteHeader.salt }, remoteHeader.passwordHash)
+      })
+      const localConfig = getConfig()
+      const localHash = getHash()
+      const credentialsChanged = !localConfig || localConfig.salt !== remoteHeader.salt || localHash !== remoteHeader.passwordHash
+      const merged = maintenance.recordSyncCursor(remoteData.state, remoteData.state, deviceId, 'uTools', 'bidirectional')
+      const connected = {
+        ...(previous || {}),
+        maintenanceRequiresNewDirectory: false,
+        enabled: true,
+        url,
+        allowHttp,
+        writeMode: capabilities.writeMode,
+        state: merged,
+        remoteCursor: remoteData.cursor,
+        syncMode: 'bidirectional',
+        pending: 0,
+        lastSuccess: Date.now()
+      }
+      delete connected.outboxEnvelope
+      delete connected.snapshots
+      transaction(connected, core.materialize(merged), null, true)
+      settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
+      remoteCache = {}
+      if (credentialsChanged && adoptCredentials) {
+        adoptCredentials({ salt: remoteHeader.salt, passwordHash: remoteHeader.passwordHash, keyIV: remoteKey })
+      } else {
+        onChanged()
+        schedule()
+      }
+      return { ...getStatus(), credentialsChanged }
+    } finally { busy = false }
+  }
   const changeServer = async ({ url, username = '', password = '', allowHttp = false, seed = false, confirmed = false }) => {
     if (busy) throw new Error('请等待当前同步结束')
     const key = getKey()
@@ -598,6 +653,6 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     return { ...previous, state: rewriteState(maintenance.checkpoint(previous.state, deviceId, epoch)), snapshots, enabled: false, maintenanceRequiresNewDirectory: true, pending: 0, lastSuccess: 0 }
   }
   const coordinator = createSyncCoordinator({ runtime, syncNow: options => sync(options), getStatus, getConflicts: listConflicts, setMode: mode => Promise.resolve(setSyncMode(mode)), getMode: () => getStatus().syncMode })
-  return { db: trackedDb, getStatus, enable, changeServer, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
+  return { db: trackedDb, getStatus, enable, connectExisting, changeServer, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
 }
 module.exports = { seal, open, equivalentAccount, createDesktopSync }

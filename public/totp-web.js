@@ -2,9 +2,9 @@
 
 function normalizeTotp (value) {
   let secret = String(value || '').trim()
-  if (secret.startsWith('otpauth://')) {
+  if (/^otpauth:\/\//i.test(secret)) {
     const uri = new URL(secret)
-    if (uri.hostname !== 'totp' || (uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !== 'SHA1' || Number(uri.searchParams.get('digits') || 6) !== 6 || Number(uri.searchParams.get('period') || 30) !== 30) throw new Error('支持 SHA1、6 位、30 秒 TOTP')
+    if (uri.hostname.toLowerCase() !== 'totp' || (uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !== 'SHA1' || Number(uri.searchParams.get('digits') || 6) !== 6 || Number(uri.searchParams.get('period') || 30) !== 30) throw new Error('支持 SHA1、6 位、30 秒 TOTP')
     secret = uri.searchParams.get('secret') || ''
   }
   secret = secret.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()

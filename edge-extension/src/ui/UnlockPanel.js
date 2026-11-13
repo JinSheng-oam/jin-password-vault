@@ -21,7 +21,7 @@ export const UnlockPanel = ({ onUnlock, onRetry, onConnectionSettings, busy, err
         <KeyOutlined />
       </div>
       <h1>{offline ? '无法连接 uTools' : '解锁密码库'}</h1>
-      {offline && <p>请打开 uTools 密码管理插件并保持后台运行。</p>}
+      {offline && <p>请先打开 uTools 密码管理插件。</p>}
       {!offline && (
         <>
           <label htmlFor="vault-password">开门密码</label>

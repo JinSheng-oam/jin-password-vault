@@ -2,9 +2,7 @@ import React from 'react'
 import { Alert, AutoComplete, Button, Input, Select, Tag } from 'antd'
 import {
   CodeOutlined,
-  ReloadOutlined,
   RobotOutlined,
-  SafetyCertificateOutlined,
   SaveOutlined,
   ThunderboltOutlined,
   UploadOutlined
@@ -102,9 +100,7 @@ export default class AiSettings extends React.Component {
     window.localStorage.setItem('aiImport.apiMode', aiApiMode)
     window.localStorage.setItem('aiImport.model', aiModel.trim() || (isCli ? 'default' : 'gpt-5'))
     this.setState({
-      aiSaveMessage: isCli
-        ? 'CLI 本地配置已保存，在 AI 智能导入与管理中即时生效'
-        : 'AI 配置已保存，在 AI 智能导入与管理中即时生效'
+      aiSaveMessage: '配置已保存'
     })
     setTimeout(() => {
       if (this.state.aiSaveMessage) this.setState({ aiSaveMessage: '' })
@@ -157,7 +153,7 @@ export default class AiSettings extends React.Component {
           aiModel: model,
           aiTestResult: {
             success: true,
-            message: `本地 ${cliType} CLI 连接正常！版本：${res.version}，已加载 ${uniqueModels.length} 个可用模型，配置已自动同步。`
+            message: `本地 ${cliType} CLI 已就绪（${res.version}，已加载 ${uniqueModels.length} 个模型）`
           }
         })
         return
@@ -185,7 +181,7 @@ export default class AiSettings extends React.Component {
         aiTesting: false,
         aiModels: uniqueModels,
         aiModel: aiModel || uniqueModels[0] || 'gpt-5',
-        aiTestResult: { success: true, message: '连接成功！已验证服务并拉取 ' + uniqueModels.length + ' 个可用模型' }
+        aiTestResult: { success: true, message: `连接成功，已拉取 ${uniqueModels.length} 个可用模型` }
       })
     } catch (error) {
       if (requestId !== this.modelRequestId) return
@@ -246,244 +242,157 @@ export default class AiSettings extends React.Component {
       aiTestResult,
       aiSaveMessage
     } = this.state
+    const isCli = aiApiMode.startsWith('cli_')
 
     return (
       <>
         {this.props.active && (
-          <div className="setting-columns">
-            <div className="setting-panel setting-ai-config-panel">
-              <div className="setting-panel-header">
-                <span className="setting-panel-icon setting-panel-icon-ai" aria-hidden="true">
-                  <RobotOutlined />
-                </span>
-                <div className="setting-panel-title">AI 服务商与接口配置</div>
+          <div className="setting-panel setting-full-width setting-ai-config-panel">
+            <div className="setting-panel-header">
+              <span className="setting-panel-icon setting-panel-icon-ai" aria-hidden="true">
+                <RobotOutlined />
+              </span>
+              <div className="setting-panel-title">AI 服务与模型配置</div>
+              <div className="setting-ai-header-extra">
                 {aiSaveMessage && (
                   <Tag color="success" className="setting-ai-save-tag">
                     {aiSaveMessage}
                   </Tag>
                 )}
-              </div>
-
-              <div className="setting-field">
-                <div className="setting-field-label">快速选择服务商预设</div>
-                <div className="setting-ai-presets">
-                  {AI_PRESETS.map((preset) => {
-                    const isMatch = aiBaseUrl === preset.baseUrl && aiApiMode === preset.apiMode
-                    return (
-                      <Button
-                        key={preset.key}
-                        size="small"
-                        className={'setting-ai-preset-chip' + (isMatch ? ' is-active' : '')}
-                        onClick={() => this.handleSelectAiPreset(preset)}
-                      >
-                        {preset.name}
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {aiApiMode.startsWith('cli_') && (
-                <Alert
-                  type="info"
-                  showIcon
-                  style={{ marginBottom: 16 }}
-                  message="使用本机已登录的 CLI，无需填写 API Key。"
-                />
-              )}
-
-              <div className="setting-field">
-                <div className="setting-field-label">
-                  API 地址 (Base URL)
-                  {aiApiMode.startsWith('cli_') && (
-                    <Tag color="processing" style={{ marginLeft: 8 }}>
-                      CLI 通道
-                    </Tag>
-                  )}
-                </div>
-                <Input
-                  disabled={aiApiMode.startsWith('cli_')}
-                  placeholder={
-                    aiApiMode.startsWith('cli_')
-                      ? '本地命令行执行通道 (无需填写 HTTP 地址)'
-                      : '例如：https://api.openai.com/v1 或 http://localhost:11434/v1'
-                  }
-                  value={aiBaseUrl}
-                  onChange={(e) => this.handleAiDraftChange('aiBaseUrl', e.target.value)}
-                />
-              </div>
-
-              <div className="setting-field">
-                <div className="setting-field-label">
-                  API Key (接口密钥)
-                  {aiApiMode.startsWith('cli_') && (
-                    <Tag color="success" style={{ marginLeft: 8 }}>
-                      CLI 免密模式
-                    </Tag>
-                  )}
-                </div>
-                <Input.Password
-                  disabled={aiApiMode.startsWith('cli_')}
-                  placeholder={
-                    aiApiMode.startsWith('cli_')
-                      ? '本地 CLI 自动使用已认证会话，无需配置 API Key'
-                      : '填入 API Key（Ollama 本地私有模型可填任意字符）'
-                  }
-                  value={aiApiMode.startsWith('cli_') ? '' : aiApiKey}
-                  onChange={(e) => this.handleAiDraftChange('aiApiKey', e.target.value)}
-                />
-              </div>
-
-              <div className="setting-cloud-row setting-ai-row-grid">
-                <div className="setting-field">
-                  <div className="setting-field-label">接口协议类型</div>
-                  <Select
-                    value={aiApiMode}
-                    onChange={this.handleAiApiModeChange}
-                    popupMatchSelectWidth={false}
-                    dropdownStyle={{ minWidth: 200 }}
-                    options={[
-                      { value: 'responses', label: 'Responses' },
-                      { value: 'chat_completions', label: 'Chat Completions' },
-                      { value: 'cli_agy', label: 'Antigravity CLI (本地)' },
-                      { value: 'cli_codex', label: 'Codex CLI (本地)' }
-                    ]}
-                  />
-                </div>
-                <div className="setting-field">
-                  <div className="setting-field-label">默认 AI 模型</div>
-                  <div className="setting-ai-model-box">
-                    <AutoComplete
-                      value={aiModel}
-                      options={aiModels.map((m) => ({ value: m }))}
-                      filterOption={(input, option) =>
-                        (option?.value || '').toLowerCase().includes(input.toLowerCase())
-                      }
-                      onChange={(v) => this.setState({ aiModel: v, aiSaveMessage: '', aiTestResult: null })}
-                      placeholder="输入或选择模型"
-                    />
-                    <Button
-                      loading={aiModelLoading}
-                      onClick={this.handleFetchModelsOnly}
-                      title={aiApiMode.startsWith('cli_') ? '检测本地 CLI 模型' : '从服务器拉取模型列表'}
-                    >
-                      刷新
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              {aiTestResult && (
-                <Alert
-                  type={aiTestResult.success ? 'success' : 'error'}
-                  showIcon
-                  className="setting-ai-alert"
-                  message={aiTestResult.message}
-                />
-              )}
-
-              <div className="setting-ai-actions">
-                <Button type="primary" icon={<SaveOutlined />} onClick={this.handleSaveAiSettings}>
-                  保存配置
-                </Button>
-                <Button loading={aiTesting} icon={<ThunderboltOutlined />} onClick={this.handleTestAiConnection}>
-                  {aiApiMode.startsWith('cli_') ? '测试 CLI 并同步模型' : '测试连通性并拉取模型'}
-                </Button>
-                <Button disabled={aiApiMode.startsWith('cli_') || !aiApiKey} onClick={this.handleClearAiApiKey}>
-                  清除 Key
-                </Button>
-              </div>
-            </div>
-
-            <div className="setting-panel setting-ai-info-panel">
-              <div className="setting-panel-header">
-                <span className="setting-panel-icon setting-panel-icon-security" aria-hidden="true">
-                  <SafetyCertificateOutlined />
-                </span>
-                <div className="setting-panel-title">AI 工作台与安全边界</div>
-              </div>
-
-              <div className="setting-ai-quick-card">
-                <div className="setting-ai-quick-body">
-                  <div className="setting-ai-quick-icon">
-                    <UploadOutlined />
-                  </div>
-                  <div className="setting-ai-quick-text">
-                    <div className="setting-ai-quick-title">AI 智能导入与管理工作台</div>
-                    <div className="setting-ai-quick-desc">
-                      智能解析多格式文本、批量归类入库与自动整理账号
-                    </div>
-                  </div>
-                </div>
                 <Button
+                  size="small"
                   type="primary"
-                  block
-                  className="setting-ai-quick-btn"
+                  ghost
+                  icon={<UploadOutlined />}
                   onClick={() => {
                     if (this.props.onCancel) this.props.onCancel()
                     if (this.props.onOpenAiImport) this.props.onOpenAiImport()
                   }}
                 >
-                  打开 AI 智能导入与管理
+                  AI 导入与管理
                 </Button>
               </div>
+            </div>
 
-              {aiApiMode.startsWith('cli_') && (
-                <div className="setting-ai-cli-card">
-                  <div className="setting-ai-cli-header">
-                    <div className="setting-ai-cli-badge">
-                      <CodeOutlined />
-                      <span>{aiApiMode === 'cli_agy' ? 'Antigravity CLI (本地 agy)' : 'Codex CLI (本地 codex)'}</span>
-                    </div>
-                    <Tag color="cyan">本地免密管道</Tag>
-                  </div>
-                  <CliDiagnostics
-                    key={aiApiMode}
-                    type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'}
-                    load={window.services.getLocalCliDiagnostics}
-                    copy={(text) => {
-                      window.utools.copyText(text)
-                      this.setState({ aiSaveMessage: '脱敏诊断报告已复制' })
-                    }}
+            <div className="setting-field">
+              <div className="setting-field-label">服务商预设</div>
+              <div className="setting-ai-presets">
+                {AI_PRESETS.map((preset) => {
+                  const isMatch = aiBaseUrl === preset.baseUrl && aiApiMode === preset.apiMode
+                  return (
+                    <Button
+                      key={preset.key}
+                      size="small"
+                      className={'setting-ai-preset-chip' + (isMatch ? ' is-active' : '')}
+                      onClick={() => this.handleSelectAiPreset(preset)}
+                    >
+                      {preset.name}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="setting-cloud-row setting-ai-row-grid">
+              <div className="setting-field">
+                <div className="setting-field-label">接口协议</div>
+                <Select
+                  value={aiApiMode}
+                  onChange={this.handleAiApiModeChange}
+                  popupMatchSelectWidth={false}
+                  dropdownStyle={{ minWidth: 200 }}
+                  options={[
+                    { value: 'responses', label: 'Responses' },
+                    { value: 'chat_completions', label: 'Chat Completions' },
+                    { value: 'cli_agy', label: 'Antigravity CLI (本地)' },
+                    { value: 'cli_codex', label: 'Codex CLI (本地)' }
+                  ]}
+                />
+              </div>
+              <div className="setting-field">
+                <div className="setting-field-label">默认 AI 模型</div>
+                <div className="setting-ai-model-box">
+                  <AutoComplete
+                    value={aiModel}
+                    options={aiModels.map((m) => ({ value: m }))}
+                    filterOption={(input, option) =>
+                      (option?.value || '').toLowerCase().includes(input.toLowerCase())
+                    }
+                    onChange={(v) => this.setState({ aiModel: v, aiSaveMessage: '', aiTestResult: null })}
+                    placeholder="输入或选择模型"
                   />
-                </div>
-              )}
-
-              <div className="setting-ai-security-box">
-                <div className="setting-ai-sec-item">
-                  <div className="setting-ai-sec-icon is-green">
-                    <SafetyCertificateOutlined />
-                  </div>
-                  <div className="setting-ai-sec-text">
-                    <strong>敏感字段绝不外发</strong>
-                    <p>
-                      主密码、账号密码、支付卡信息与 TOTP 密钥物理隔离，绝不发送给模型。
-                    </p>
-                  </div>
-                </div>
-                <div className="setting-ai-sec-item">
-                  <div className="setting-ai-sec-icon is-blue">
-                    <RobotOutlined />
-                  </div>
-                  <div className="setting-ai-sec-text">
-                    <strong>按需传输元数据</strong>
-                    <p>
-                      仅发送所选账号的标题、网址、用户名和分组给配置的模型。
-                    </p>
-                  </div>
-                </div>
-                <div className="setting-ai-sec-item">
-                  <div className="setting-ai-sec-icon is-purple">
-                    <ReloadOutlined />
-                  </div>
-                  <div className="setting-ai-sec-text">
-                    <strong>变更透明可撤销</strong>
-                    <p>
-                      所有 AI 操作生成草案均由您人工确认后生效，并支持一键撤销。
-                    </p>
-                  </div>
+                  <Button
+                    loading={aiModelLoading}
+                    onClick={this.handleFetchModelsOnly}
+                    title={isCli ? '检测本地 CLI 模型' : '从服务器拉取模型列表'}
+                  >
+                    刷新
+                  </Button>
                 </div>
               </div>
+            </div>
+
+            {!isCli ? (
+              <div className="setting-ai-credentials-grid">
+                <div className="setting-field">
+                  <div className="setting-field-label">API 地址 (Base URL)</div>
+                  <Input
+                    placeholder="https://api.openai.com/v1 或 http://localhost:11434/v1"
+                    value={aiBaseUrl}
+                    onChange={(e) => this.handleAiDraftChange('aiBaseUrl', e.target.value)}
+                  />
+                </div>
+                <div className="setting-field">
+                  <div className="setting-field-label">API Key</div>
+                  <Input.Password
+                    placeholder="填入密钥（Ollama 本地可填任意字符）"
+                    value={aiApiKey}
+                    onChange={(e) => this.handleAiDraftChange('aiApiKey', e.target.value)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="setting-ai-cli-card">
+                <div className="setting-ai-cli-header">
+                  <div className="setting-ai-cli-badge">
+                    <CodeOutlined />
+                    <span>{aiApiMode === 'cli_agy' ? 'Antigravity CLI (本地 agy)' : 'Codex CLI (本地 codex)'}</span>
+                  </div>
+                  <Tag color="cyan">本地免密通道</Tag>
+                </div>
+                <CliDiagnostics
+                  key={aiApiMode}
+                  type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'}
+                  load={window.services.getLocalCliDiagnostics}
+                  copy={(text) => {
+                    window.utools.copyText(text)
+                    this.setState({ aiSaveMessage: '脱敏诊断报告已复制' })
+                  }}
+                />
+              </div>
+            )}
+
+            {aiTestResult && (
+              <Alert
+                type={aiTestResult.success ? 'success' : 'error'}
+                showIcon
+                className="setting-ai-alert"
+                message={aiTestResult.message}
+              />
+            )}
+
+            <div className="setting-ai-actions">
+              <Button type="primary" icon={<SaveOutlined />} onClick={this.handleSaveAiSettings}>
+                保存配置
+              </Button>
+              <Button loading={aiTesting} icon={<ThunderboltOutlined />} onClick={this.handleTestAiConnection}>
+                {isCli ? '测试 CLI 并同步模型' : '测试连通性并拉取模型'}
+              </Button>
+              {!isCli && (
+                <Button disabled={!aiApiKey} onClick={this.handleClearAiApiKey}>
+                  清除 Key
+                </Button>
+              )}
             </div>
           </div>
         )}

@@ -34,9 +34,9 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
       {error && <Alert type='error' showIcon message={error} />}
       <div className='autofill-settings-body'>
         {[
-          ['autoFillOnLoad', '页面加载时自动填充', '仅自动填充唯一同源的 HTTPS 账号，始终由你提交登录。'],
+          ['autoFillOnLoad', '页面加载时自动填充', '仅填充唯一同源 HTTPS 账号'],
           ['showInlineMenu', '输入框旁显示账号入口'],
-          ['promptToSave', '提交登录后提示保存', '新账号与新密码均需确认后保存。'],
+          ['promptToSave', '提交登录后提示保存'],
           ['showMatchCount', '工具栏显示匹配数量'],
           ['contextMenu', '显示右键菜单']
         ].map(([field, label, hint]) => (
@@ -67,13 +67,9 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
                 <InputNumber aria-label='自定义分钟' min={0} max={59} step={1} precision={0} value={lockRemainder} disabled={busy} onChange={value => change('autoLockMinutes', Math.min(1440, lockHours * 60 + Math.max(0, Math.min(59, Number(value) || 0))))} />
                 <span>分钟</span>
               </div>}
-              <p className='autofill-setting-hint'>无操作时长：1 分钟至 24 小时。</p>
             </>}
-            {draft.autoLockMode === 'system-lock' && <p className='autofill-setting-hint'>检测到系统锁屏或屏幕保护程序启动时执行所选操作。</p>}
-            {draft.autoLockMode === 'browser-restart' && <p className='autofill-setting-hint'>重新加载扩展也会结束会话。</p>}
-            {draft.autoLockMode === 'never' && <p className='autofill-setting-hint'>重启浏览器或重新加载扩展仍会结束会话。</p>}
           </>
-          : <Alert type='info' showIcon message='当前使用 uTools 密码库，会话超时由 uTools 设置管理。' />}
+          : <Alert type='info' showIcon message='会话超时由 uTools 设置管理。' />}
         <label className='modal-field-label' htmlFor='autofill-match-mode'>网站匹配方式</label>
         <Select id='autofill-match-mode' aria-label='网站匹配方式' value={draft.matchDetection} onChange={value => change('matchDetection', value)} options={[
           { value: 'domain', label: '主域名：相关子域名也显示在扩展列表' },
@@ -81,10 +77,9 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
           { value: 'origin', label: '同源：协议、主机、端口均一致' },
           { value: 'exact', label: '完整网址：包括路径和参数均一致' }
         ]} />
-        <p className='autofill-setting-hint'>网页内和快捷填充始终要求同源；不同来源需在扩展中核对后确认。</p>
         <label className='modal-field-label' htmlFor='autofill-excluded-sites'>停用站点（每行一个完整网址）</label>
         <Input.TextArea id='autofill-excluded-sites' value={sites} rows={3} placeholder='https://example.com' onChange={event => setSites(event.target.value)} />
-        <p className='autofill-setting-hint'>按协议、主机和端口停用自动识别及保存提示，路径不区分。</p>
+        <p className='autofill-setting-hint'>按来源（协议、主机、端口）停用自动识别与保存提示。</p>
         {currentOrigin && <Button size='small' disabled={busy} onClick={() => setSites(current => [...new Set([...current.split(/\r?\n/).filter(Boolean), currentOrigin])].join('\n'))}>停用当前网站</Button>}
         <label className='modal-field-label' htmlFor='theme-style-select'>外观与主题风格</label>
         <Select

@@ -98,7 +98,7 @@ export default class SystemSettings extends React.Component {
                 <div className="setting-panel-title">诊断日志</div>
               </div>
               <div className="setting-edge-description">
-                日志不记录开门密码、账号密码或 WebDAV 凭据。
+                不含密码与凭据。
               </div>
               <div className="setting-edge-actions">
                 <Button onClick={this.handleOpenDiagnostics}>查看诊断日志</Button>
@@ -114,7 +114,7 @@ export default class SystemSettings extends React.Component {
                 <div className="setting-danger-title">清空数据</div>
               </div>
               <div className="setting-edge-description">
-                清空后会彻底删除所有本地分组、帐号和开门密码，此操作不可撤销。
+                彻底删除本地分组、账号与开门密码，不可撤销。
               </div>
               <div className="setting-field">
                 <div className="setting-field-label">输入当前开门密码确认</div>

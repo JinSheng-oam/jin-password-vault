@@ -12,6 +12,7 @@ import {
 export default class Door extends React.Component {
   state = {
     fail: false,
+    failMessage: '',
     passwordValue: '',
     isCapsLock: false,
     isComposition: false
@@ -19,11 +20,11 @@ export default class Door extends React.Component {
 
   handleEnter = () => {
     if (this.state.fail || !this.state.passwordValue) return
-    this.props.onVerify(this.state.passwordValue, () => {
-      this.setState({ fail: true, passwordValue: '' })
+    this.props.onVerify(this.state.passwordValue, (message = '') => {
+      this.setState({ fail: true, failMessage: message, passwordValue: '' })
       this.failResetTimer = setTimeout(() => {
-        this.setState({ fail: false })
-      }, 1000)
+        this.setState({ fail: false, failMessage: '' })
+      }, message ? 2500 : 1000)
     })
   }
 
@@ -52,7 +53,7 @@ export default class Door extends React.Component {
   }
 
   render () {
-    const { fail, passwordValue, isCapsLock, isComposition } = this.state
+    const { fail, failMessage, passwordValue, isCapsLock, isComposition } = this.state
     return (
       <div className={'door-body' + (fail ? ' door-fail' : '')}>
         <div className='door-container'>
@@ -104,7 +105,7 @@ export default class Door extends React.Component {
               )}
               {fail && (
                 <div className='door-indicator-tag door-indicator-error'>
-                  <span>开门密码错误，请重试</span>
+                  <span>{failMessage || '开门密码错误，请重试'}</span>
                 </div>
               )}
             </div>

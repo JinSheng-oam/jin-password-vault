@@ -1,4 +1,4 @@
-import { peerPullStatus } from '../../../public/save-status';
+import { peerPullStatus, SYNC_CONFIRM_COPY } from '../../../public/save-status';
 import React, {useState} from 'react';
 import {Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {vault} from '../vault';
@@ -352,9 +352,6 @@ export function SyncManagement({
               {/* 本机恢复快照 */}
               <View style={styles.sectionWrap}>
                 <SectionHeading title="本机恢复快照" icon="cloud" />
-                <Text style={s.muted}>
-                  自动保留最近 12 份、总计约 8 MiB。快照只保存在本机；恢复按原 ID 写入新版本，不影响其他记录。
-                </Text>
 
                 {!data.snapshots.length ? (
                   <View style={styles.emptyCard}>
@@ -449,11 +446,6 @@ export function SyncManagement({
               {/* 跨端回收 */}
               <View style={styles.sectionWrap}>
                 <SectionHeading title="跨端回收" icon="cloud" />
-                <Text style={s.muted}>
-                  {data.protocol === 1
-                    ? '当前仅同步删除标记。'
-                    : '仅协议升级后的删除生成跨端回收；永久删除也会同步，请先备份。'}
-                </Text>
 
                 {!data.recovery.length ? (
                   <View style={styles.emptyCard}>
@@ -502,11 +494,11 @@ export function SyncManagement({
               {/* 设备记录 */}
               <View style={styles.sectionWrap}>
                 <SectionHeading title="设备记录" icon="cloud" />
-                <Text style={s.muted}>
-                  {data.protocol < 3
-                    ? '退役和删除保护需要协议 3。请先更新所有客户端，再升级同步库。'
-                    : '已退役或超过 30 天未同步的设备可删除。删除后，其他旧版客户端需先更新才能同步；记录会保留阻止旧设备回连的标记。'}
-                </Text>
+                {data.protocol < 3 ? (
+                  <Text style={s.muted}>
+                    退役与删除保护需要协议 3，请先更新所有客户端并升级同步库。
+                  </Text>
+                ) : null}
 
                 {!data.devices.length ? (
                   <View style={styles.emptyCard}>
@@ -554,10 +546,8 @@ export function SyncManagement({
                             onPress={() =>
                               change(
                                 {action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id},
-                                row.retired ? '重新启用此设备？' : '退役此设备？',
-                                row.retired
-                                  ? '允许此设备下次连接时恢复同步。操作须由另一台活动设备发起。'
-                                  : '设备下次同步时会被阻止；只能由其他活动设备重新启用。不会擦除本地数据或撤销 WebDAV 凭据。',
+                                row.retired ? SYNC_CONFIRM_COPY.reactivateDeviceTitle : SYNC_CONFIRM_COPY.retireDeviceTitle,
+                                row.retired ? SYNC_CONFIRM_COPY.reactivateDeviceDesc : SYNC_CONFIRM_COPY.retireDeviceDesc,
                                 row.retired ? '重新启用' : '退役设备'
                               )
                             }
@@ -572,8 +562,8 @@ export function SyncManagement({
                             onPress={() =>
                               change(
                                 {action: 'device.delete', id: row._id},
-                                '删除此设备记录？',
-                                '设备将从列表移除并被阻止回连。同步库会要求其他客户端更新到支持删除的版本；操作不可撤销，也不会擦除本地数据或撤销 WebDAV 凭据。',
+                                SYNC_CONFIRM_COPY.deleteDeviceTitle,
+                                SYNC_CONFIRM_COPY.deleteDeviceDesc,
                                 '删除记录'
                               )
                             }

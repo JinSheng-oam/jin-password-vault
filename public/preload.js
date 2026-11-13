@@ -227,9 +227,43 @@ const mobileSync = createDesktopSync({
     } catch (_) { return null }
   },
   getConfig: () => window.utools.db.get(CRYPTO_CONFIG_ID),
-  getHash: () => window.utools.db.get('bcryptpass').value,
+  getHash: () => window.utools.db.get('bcryptpass')?.value,
+  deriveKey: (passphrase, salt) => ({
+    ...getLegacyKeyIv(String(passphrase || '')),
+    version: 2,
+    keyV2: crypto.scryptSync(String(passphrase || ''), Buffer.from(salt, 'hex'), 32).toString('hex')
+  }),
+  verifyPassword: (passphrase, hash) => bcrypt.compareSync(String(passphrase || ''), hash),
+  adoptCredentials: ({ salt, passwordHash, keyIV }) => {
+    const existingConfig = window.utools.db.get(CRYPTO_CONFIG_ID)
+    assertDbResult(
+      vaultDb.put({
+        ...(existingConfig || { _id: CRYPTO_CONFIG_ID, createdAt: Date.now() }),
+        version: 2,
+        salt
+      }),
+      '更新加密配置失败'
+    )
+    const existingPass = window.utools.db.get('bcryptpass')
+    assertDbResult(
+      vaultDb.put({
+        ...(existingPass || { _id: 'bcryptpass' }),
+        value: passwordHash
+      }),
+      '更新开门密码配置失败'
+    )
+    if (readSecureSetting(secureSettingKeys.dangerousEnabled, 'dangerousNoPassword.enabled') === '1') {
+      writeSecureSetting(secureSettingKeys.dangerousKeyIV, JSON.stringify(keyIV))
+    }
+    lockEdgeVaultSession()
+  },
   storageDirectory: window.utools.getPath
-    ? require('path').join(window.utools.getPath('userData'), 'utools-password-manager')
+    ? require('path').join(
+        window.utools.getPath('userData'),
+        typeof window.utools.isDev === 'function' && window.utools.isDev()
+          ? 'utools-password-manager-dev'
+          : 'utools-password-manager'
+      )
     : null,
   settings: {
     getItem: (key) => readSecureSetting('password-manager.' + key),
@@ -304,6 +338,7 @@ window.services = {
     manage: params => mobileSync.manage(params),
     getStatus: mobileSync.getStatus,
     enable: mobileSync.enable,
+    connectExisting: mobileSync.connectExisting,
     changeServer: mobileSync.changeServer,
     disable: mobileSync.disable,
     sync: options => mobileSync.coordinator.syncNow(options),

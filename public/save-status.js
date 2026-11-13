@@ -23,4 +23,13 @@ function peerPullStatus(peer) {
   return '暂无拉取确认'
 }
 
-module.exports = { savedLocally, syncOutcome, peerPullStatus }
+const SYNC_CONFIRM_COPY = {
+  retireDeviceTitle: '退役此设备？',
+  retireDeviceDesc: '设备下次同步时将被阻止，需由其他活动设备重新启用；不会擦除本地数据。',
+  reactivateDeviceTitle: '重新启用此设备？',
+  reactivateDeviceDesc: '允许此设备下次连接时恢复同步。',
+  deleteDeviceTitle: '删除此设备记录？',
+  deleteDeviceDesc: '移除记录并阻止该设备回连，此操作不可撤销（不会擦除本地数据）。'
+}
+
+module.exports = { savedLocally, syncOutcome, peerPullStatus, SYNC_CONFIRM_COPY }

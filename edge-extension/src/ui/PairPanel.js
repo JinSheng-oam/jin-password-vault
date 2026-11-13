@@ -14,7 +14,7 @@ export const PairPanel = ({ onPaired, onConnectionSettings, busy, error }) => {
         <SettingOutlined />
       </div>
       <h1>连接 uTools 密码库</h1>
-      <p>粘贴 uTools 设置页生成的配对信息。</p>
+      <p>从 uTools 设置页复制配对信息。</p>
       <label htmlFor="pair-code">配对信息</label>
       <Input.Password
         id="pair-code"

@@ -98,9 +98,9 @@ export default class AIImportDialog extends React.Component {
   componentDidUpdate (prevProps) {
     if (!prevProps.open && this.props.open) {
       this.cancelModelRefresh()
-      const apiMode = window.localStorage.getItem('aiImport.apiMode') || 'responses'
+      const apiMode = this.props.aiSettings?.apiMode || window.localStorage.getItem('aiImport.apiMode') || 'responses'
       const cachedModels = this.readCachedModels(apiMode)
-      const savedApiKey = readAiCredential()
+      const savedApiKey = this.props.desktopAi ? '' : readAiCredential()
       this.setState({
         workspaceMode: 'import',
         managerVisited: false,
@@ -796,7 +796,7 @@ export default class AIImportDialog extends React.Component {
               onClick={this.handleAnalyze}
               disabled={doing}
             >
-              {doing ? '解析中…' : (isLocalBrowser ? '极速智能解析 (推荐)' : '开始分析')}
+              {doing ? '解析中…' : (isLocalBrowser ? '本地解析' : '开始分析')}
             </Button>
           ),
           <Button
@@ -908,8 +908,8 @@ export default class AIImportDialog extends React.Component {
                         value={browserStrategy}
                         onChange={value => this.setState({ browserStrategy: value, errorMessage: '' })}
                         options={[
-                          { label: '⚡ 本地智能规则 (推荐 · 零超时 · 毫秒完成)', value: 'local' },
-                          { label: '🤖 AI 深度分析 (结合大模型细化)', value: 'ai' }
+                          { label: '本地规则（推荐）', value: 'local' },
+                          { label: 'AI 深度分析', value: 'ai' }
                         ]}
                       />
                     </div>
@@ -935,11 +935,17 @@ export default class AIImportDialog extends React.Component {
                     {analyzeMode === 'builtin' ? (
                       <div className='ai-import-card'>
                         {this.props.desktopAi ? (
-                          <Alert type='info' message={`使用设置中的 ${apiMode} / ${model}`} />
+                          <div className='ai-import-desktop-bar'>
+                            <span>当前通道：<strong>{apiMode}</strong> · <strong>{model || '默认模型'}</strong></span>
+                            {this.props.onOpenSettings && (
+                              <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
+                                修改 AI 设置
+                              </Button>
+                            )}
+                          </div>
                         ) : (
                           <>
                             {isCli ? (
-                              // CLI 模式：优雅紧凑的一行，彻底去除无效的灰色 disabled 占位框！
                               <div className='ai-import-cli-row'>
                                 <div className='ai-import-cli-tag-box'>
                                   <span className='ai-import-cli-dot' />
@@ -977,7 +983,6 @@ export default class AIImportDialog extends React.Component {
                                 </div>
                               </div>
                             ) : (
-                              // API Key 模式：2x2 网格整齐排列
                               <div className='ai-import-connection-grid'>
                                 <Input.Password
                                   value={apiKey}
@@ -1019,20 +1024,20 @@ export default class AIImportDialog extends React.Component {
                             {this.props.onOpenSettings && (
                               <div className='ai-import-settings-link'>
                                 <Button type='link' size='small' onClick={() => { onClose(); this.props.onOpenSettings('ai') }}>
-                                  前往系统 AI 设置（可管理服务商预设）
+                                  前往系统 AI 设置
                                 </Button>
                               </div>
                             )}
-
-                            <Checkbox
-                              checked={privacyAccepted}
-                              onChange={this.handlePrivacyAcceptedChange}
-                              className='ai-import-privacy-confirm'
-                            >
-                              我确认当前脱敏内容将发送到所填 AI 接口；浏览器 CSV 的密码列只在本地合并，不会发送。
-                            </Checkbox>
                           </>
                         )}
+
+                        <Checkbox
+                          checked={privacyAccepted}
+                          onChange={this.handlePrivacyAcceptedChange}
+                          className='ai-import-privacy-confirm'
+                        >
+                          我确认当前脱敏内容将发送到所填 AI 接口；浏览器 CSV 的密码列只在本地合并，不会发送。
+                        </Checkbox>
                       </div>
                     ) : (
                       <div className='ai-import-card ai-import-external-section'>
@@ -1053,19 +1058,6 @@ export default class AIImportDialog extends React.Component {
                         />
                       </div>
                     )}
-                  </div>
-                )}
-
-                {/* 浏览器本地规则提示 */}
-                {isLocalBrowser && (
-                  <div className='ai-import-local-tip-card'>
-                    <ThunderboltOutlined className='ai-import-local-tip-icon' />
-                    <div className='ai-import-local-tip-body'>
-                      <div className='ai-import-local-tip-title'>本地智能规则解析（零延迟 · 免等待）</div>
-                      <div className='ai-import-local-tip-desc'>
-                        直接在本地完成全部记录解析与网址域名归纳，无需依赖网络或外部大模型，彻底避免大文件超时问题。
-                      </div>
-                    </div>
                   </div>
                 )}
               </div>

@@ -16,6 +16,7 @@ import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
 import SyncManagement from '../../src/SyncManagement'
+import { AI_PRESETS } from '../../src/settings/settingsDefaults'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'general')
@@ -301,7 +302,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             </div>
             <strong className="theme-card-name">纸本文册</strong>
             <span className="theme-card-sub">暖纸朱砂 · 宋体优先</span>
-            <p className="theme-card-desc">古典雅致的暖纸质感，适合长时间沉浸浏览与大字号阅读。</p>
           </div>
 
           <div
@@ -317,7 +317,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             </div>
             <strong className="theme-card-name">题名检阅</strong>
             <span className="theme-card-sub">冰蓝微光 · 科技蓝清爽</span>
-            <p className="theme-card-desc">轻快现代的科技蓝与冰蓝底色，视线聚焦明确、信息分明。</p>
           </div>
 
           <div
@@ -333,7 +332,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             </div>
             <strong className="theme-card-name">极简灰白</strong>
             <span className="theme-card-sub">纯粹石墨 · 现代无彩</span>
-            <p className="theme-card-desc">极致纯粹黑白灰阶，剔除所有彩色干扰，专注数据本真。</p>
           </div>
         </div>
         {renderSectionFeedback('theme')}
@@ -655,116 +653,157 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   )
 
   // Tab 4: AI 管理
+  const selectAiPreset = (preset) => {
+    aiRequestRef.current += 1
+    const isCli = Boolean(preset.isCli || preset.apiMode?.startsWith('cli_'))
+    setAiModels(isCli ? [] : preset.models || [])
+    setAiModelsBusy(false)
+    if (preset.key === 'ollama' && !aiKeyDraft && !aiSettings.keyConfigured) {
+      setAiKeyDraft('ollama')
+    }
+    setAiSettings((current) => ({
+      ...current,
+      baseUrl: isCli ? current.baseUrl : preset.baseUrl,
+      apiMode: preset.apiMode,
+      model: isCli ? '' : preset.model || current.model
+    }))
+  }
+
   const renderAiTab = () => (
     <div className="settings-tab-pane">
       <section className="settings-section desktop-ai-settings">
-        <h3>
-          <RobotOutlined /> AI 智能助手管理
-        </h3>
-        <p className="settings-help">
-          AI 仅接收所选账号的标题、用户名、网址、备注和分组元数据，绝不发送密码或 TOTP 密钥；所有建议均需人工预览确认。
-        </p>
-        <label>AI 接口架构</label>
-        <Select
-          aria-label="AI 接口"
-          value={aiSettings.apiMode}
-          onChange={(apiMode) => {
-            aiRequestRef.current += 1
-            setAiModels([])
-            setAiModelsBusy(false)
-            setAiSettings((current) => ({ ...current, apiMode, model: '' }))
-          }}
-          options={[
-            { value: 'cli_codex', label: 'Codex CLI（本地原生模型）' },
-            { value: 'cli_agy', label: 'agy CLI（本地原生模型）' },
-            { value: 'responses', label: 'Responses API' },
-            { value: 'chat_completions', label: 'Chat Completions 标准接口' }
-          ]}
-        />
-        {isLocalCli ? (
-          <Alert
-            className="settings-alert"
-            type="info"
-            showIcon
-            message={`请确保已在本机安装并登录 ${cliLabel}，无需配置 API Key。`}
-          />
-        ) : (
-          <>
-            <label>API 服务地址</label>
-            <Input
-              value={aiSettings.baseUrl}
-              onChange={(event) =>
-                setAiSettings((current) => ({ ...current, baseUrl: event.target.value }))
-              }
-              placeholder="https://api.openai.com/v1"
-            />
-            <label>API Key</label>
-            <Input.Password
-              autoComplete="new-password"
-              value={aiKeyDraft}
-              onChange={(event) => setAiKeyDraft(event.target.value)}
-              placeholder={
-                aiSettings.keyConfigured
-                  ? '已安全保存；留空则保留现有密钥'
-                  : '仅保存在 Windows 用户安全存储中'
-              }
-            />
-          </>
-        )}
-
-        <label>选择 AI 模型</label>
-        <div className="desktop-ai-model-row">
-          {aiSettings.apiMode === 'cli_codex' ? (
-            <Select
-              aria-label="AI 模型"
-              showSearch
-              optionFilterProp="label"
-              value={aiSettings.model || undefined}
-              onChange={(model) => setAiSettings((current) => ({ ...current, model }))}
-              options={aiModels.map((model) => ({ value: model, label: model }))}
-              placeholder="搜索并选择 Codex CLI 模型"
-            />
-          ) : (
-            <>
-              <Input
-                aria-label="AI 模型"
-                value={aiSettings.model}
-                onChange={(event) =>
-                  setAiSettings((current) => ({ ...current, model: event.target.value }))
-                }
-                placeholder="输入模型名称（如 gpt-5, claude-3-7-sonnet）"
-                list="desktop-ai-model-list"
-              />
-              <datalist id="desktop-ai-model-list">
-                {aiModels.map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
-            </>
+        <div className="desktop-ai-header">
+          <h3>
+            <RobotOutlined /> AI 服务与模型配置
+          </h3>
+          {aiSettings.configured && (
+            <span className="settings-status-pill status-ready">
+              <CheckCircleFilled /> {isLocalCli ? '本地 CLI 已就绪' : '已配置并验证'}
+            </span>
           )}
-          <Button loading={aiModelsBusy} onClick={loadAiModels}>
-            {isLocalCli ? '刷新模型' : '读取模型'}
-          </Button>
         </div>
+
+        <label>服务商预设</label>
+        <div className="desktop-ai-presets">
+          {AI_PRESETS.map((preset) => {
+            const isMatch = preset.isCli
+              ? aiSettings.apiMode === preset.apiMode
+              : !isLocalCli && aiSettings.baseUrl === preset.baseUrl && aiSettings.apiMode === preset.apiMode
+            return (
+              <Button
+                key={preset.key}
+                size="small"
+                className={'desktop-ai-preset-chip' + (isMatch ? ' is-active' : '')}
+                onClick={() => selectAiPreset(preset)}
+              >
+                {preset.name}
+              </Button>
+            )
+          })}
+        </div>
+
+        <div className="desktop-ai-grid">
+          <div className="desktop-ai-field">
+            <label>AI 接口架构</label>
+            <Select
+              aria-label="AI 接口"
+              value={aiSettings.apiMode}
+              onChange={(apiMode) => {
+                aiRequestRef.current += 1
+                setAiModels([])
+                setAiModelsBusy(false)
+                setAiSettings((current) => ({ ...current, apiMode, model: '' }))
+              }}
+              options={[
+                { value: 'cli_codex', label: 'Codex CLI（本地）' },
+                { value: 'cli_agy', label: 'agy CLI（本地）' },
+                { value: 'responses', label: 'Responses API' },
+                { value: 'chat_completions', label: 'Chat Completions' }
+              ]}
+            />
+          </div>
+
+          <div className="desktop-ai-field">
+            <label>默认 AI 模型</label>
+            <div className="desktop-ai-model-row">
+              {aiSettings.apiMode === 'cli_codex' ? (
+                <Select
+                  aria-label="AI 模型"
+                  showSearch
+                  optionFilterProp="label"
+                  value={aiSettings.model || undefined}
+                  onChange={(model) => setAiSettings((current) => ({ ...current, model }))}
+                  options={aiModels.map((model) => ({ value: model, label: model }))}
+                  placeholder="搜索并选择 Codex CLI 模型"
+                />
+              ) : (
+                <>
+                  <Input
+                    aria-label="AI 模型"
+                    value={aiSettings.model}
+                    onChange={(event) =>
+                      setAiSettings((current) => ({ ...current, model: event.target.value }))
+                    }
+                    placeholder="输入或选择模型（如 gpt-5）"
+                    list="desktop-ai-model-list"
+                  />
+                  <datalist id="desktop-ai-model-list">
+                    {aiModels.map((model) => (
+                      <option key={model} value={model} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+              <Button loading={aiModelsBusy} onClick={loadAiModels}>
+                {isLocalCli ? '刷新' : '读取'}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {isLocalCli ? (
+          <div className="desktop-ai-cli-bar">
+            <span>使用本机已登录的 {cliLabel}，无需配置 API Key</span>
+            <Button size="small" onClick={runCliDiagnostics}>
+              诊断 {cliLabel}
+            </Button>
+          </div>
+        ) : (
+          <div className="desktop-ai-grid">
+            <div className="desktop-ai-field">
+              <label>API 服务地址</label>
+              <Input
+                value={aiSettings.baseUrl}
+                onChange={(event) =>
+                  setAiSettings((current) => ({ ...current, baseUrl: event.target.value }))
+                }
+                placeholder="https://api.openai.com/v1"
+              />
+            </div>
+            <div className="desktop-ai-field">
+              <label>API Key</label>
+              <Input.Password
+                autoComplete="new-password"
+                value={aiKeyDraft}
+                onChange={(event) => setAiKeyDraft(event.target.value)}
+                placeholder={
+                  aiSettings.keyConfigured
+                    ? '已安全保存；留空则保留现有密钥'
+                    : '保存在 Windows 用户安全存储中'
+                }
+              />
+            </div>
+          </div>
+        )}
 
         <div className="settings-actions">
           <Button type="primary" loading={busy} onClick={saveAiSettings}>
             保存 AI 设置
           </Button>
-          {isLocalCli && (
-            <Button onClick={runCliDiagnostics}>
-              诊断 {cliLabel}
-            </Button>
-          )}
           {!isLocalCli && aiSettings.keyConfigured && (
             <Button danger loading={busy} onClick={clearAiApiKey}>
               清除 API Key
             </Button>
-          )}
-          {aiSettings.configured && (
-            <span className="settings-status-pill status-ready">
-              <CheckCircleFilled /> {isLocalCli ? '本地 CLI 已就绪' : '已配置并验证'}
-            </span>
           )}
         </div>
         {renderSectionFeedback('ai')}

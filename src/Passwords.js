@@ -36,6 +36,7 @@ export default class Passwords extends React.Component {
   }
 
   handleVerify = (passText, errorCallback) => {
+    let failureMessage = ''
     try {
       const keyIV = window.services.unlockVaultSession(passText)
       if (keyIV) {
@@ -43,8 +44,9 @@ export default class Passwords extends React.Component {
       }
     } catch (error) {
       console.error('[密码管理][解锁失败]', error)
+      if (error?.message && error.message !== '开门密码错误') failureMessage = error.message
     }
-    errorCallback()
+    errorCallback(failureMessage)
   }
 
   handleOut = () => {
@@ -89,7 +91,7 @@ export default class Passwords extends React.Component {
 
   render () {
     const { hadKey, keyIV, initializationError } = this.state
-    if (!hadKey) return <Setting onSet={this.handleSetBcryptPass} errorMessage={initializationError} />
+    if (!hadKey) return <Setting onSet={this.handleSetBcryptPass} onConnectedExisting={() => this.setState({ hadKey: Boolean(window.utools.db.get('bcryptpass')), keyIV: '' })} errorMessage={initializationError} />
     if (!keyIV) return <Door onVerify={this.handleVerify} />
     return <Home keyIV={keyIV} onOut={this.handleOut} onClearData={this.handleClearData} onRestoreData={this.handleRestoreData} />
   }

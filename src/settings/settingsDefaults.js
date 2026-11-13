@@ -17,7 +17,7 @@ export const getAutoLockValue = () => {
 export const AI_PRESETS = [
   {
     key: 'openai',
-    name: 'OpenAI 官方',
+    name: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     apiMode: 'responses',
     model: 'gpt-5',
@@ -25,7 +25,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'deepseek',
-    name: 'DeepSeek 深度求索',
+    name: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     apiMode: 'chat_completions',
     model: 'deepseek-chat',
@@ -41,7 +41,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'qwen',
-    name: '通义千问 (Qwen)',
+    name: '通义千问',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiMode: 'chat_completions',
     model: 'qwen-plus',
@@ -49,7 +49,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'ollama',
-    name: 'Ollama 本地私有',
+    name: 'Ollama 本地',
     baseUrl: 'http://localhost:11434/v1',
     apiMode: 'chat_completions',
     model: 'qwen2.5',
@@ -57,7 +57,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'cli_agy',
-    name: 'Antigravity CLI (本地 agy)',
+    name: 'Antigravity CLI',
     baseUrl: 'cli://agy',
     apiMode: 'cli_agy',
     model: '',
@@ -66,7 +66,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'cli_codex',
-    name: 'Codex CLI (本地 codex)',
+    name: 'Codex CLI',
     baseUrl: 'cli://codex',
     apiMode: 'cli_codex',
     model: '',
@@ -75,7 +75,7 @@ export const AI_PRESETS = [
   },
   {
     key: 'custom',
-    name: '自定义服务商',
+    name: '自定义',
     baseUrl: '',
     apiMode: 'chat_completions',
     model: '',

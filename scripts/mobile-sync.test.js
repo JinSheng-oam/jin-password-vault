@@ -1034,3 +1034,74 @@ test('uTools management encrypts local snapshots, exports compatible backups and
     assert.equal(controller.manage({action:'status'}).protocol, 2);
   } finally {controller.stop(); await server.close(); fs.rmSync(directory, {recursive: true, force: true});}
 });
+
+test('uTools connectExisting imports an existing WebDAV vault and adopts its salt and passwordHash when local differs', async () => {
+  const bcrypt = require('../public/bcrypt/bcrypt');
+  const server = await serverFixture();
+  const emptyServer = await serverFixture();
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-src-'));
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-dst-'));
+  const remotePassword = 'remote-vault-master-password';
+  const remoteSalt = crypto.randomBytes(16).toString('hex');
+  const remoteHash = bcrypt.hashSync(remotePassword, 4);
+  const remoteKey = { version: 2, keyV2: crypto.scryptSync(remotePassword, Buffer.from(remoteSalt, 'hex'), 32).toString('hex') };
+  const remoteConfig = { _id: 'system/crypto-config', version: 2, salt: remoteSalt };
+  const remoteCodec = require('../public/preload/crypto').createCrypto({ getDb: () => makeDb([remoteConfig]) });
+  const remoteAccount = { _id: 'account/remote-1', groupId: group._id, title: remoteCodec.encryptValue(remoteKey, '云端账号'), username: remoteCodec.encryptValue(remoteKey, 'alice'), password: remoteCodec.encryptValue(remoteKey, 's3cr3t'), updateAt: 100 };
+  const dbA = makeDb([group, remoteAccount]);
+  const settingsA = new Map();
+  const controllerA = createDesktopSync({ db: dbA, getKey: () => remoteKey, getConfig: () => remoteConfig, getHash: () => remoteHash, storageDirectory: dirA, settings: { getItem: k => settingsA.get(k), setItem: (k, v) => settingsA.set(k, v) } });
+
+  const localSalt = crypto.randomBytes(16).toString('hex');
+  const localHash = bcrypt.hashSync('local-different-password', 4);
+  const localKey = { version: 2, keyV2: crypto.scryptSync('local-different-password', Buffer.from(localSalt, 'hex'), 32).toString('hex') };
+  let activeConfig = { _id: 'system/crypto-config', version: 2, salt: localSalt };
+  let activeHash = localHash;
+  let activeKey = localKey;
+  let adopted = 0;
+  const dbB = makeDb([{ _id: 'group/local-only', name: '本机旧分组', parentId: '' }]);
+  const settingsB = new Map();
+  const controllerB = createDesktopSync({
+    db: dbB,
+    getKey: () => activeKey,
+    getConfig: () => activeConfig,
+    getHash: () => activeHash,
+    verifyPassword: (pass, h) => bcrypt.compareSync(String(pass || ''), h),
+    adoptCredentials: ({ salt, passwordHash, keyIV }) => {
+      adopted += 1;
+      activeConfig = { _id: 'system/crypto-config', version: 2, salt };
+      activeHash = passwordHash;
+      activeKey = keyIV;
+    },
+    storageDirectory: dirB,
+    settings: { getItem: k => settingsB.get(k), setItem: (k, v) => settingsB.set(k, v) }
+  });
+
+  try {
+    await controllerA.enable({ url: server.url, allowHttp: true });
+    await assert.rejects(controllerB.enable({ url: server.url, allowHttp: true }), /目录已有密码库/);
+    await assert.rejects(controllerB.connectExisting({ url: server.url, allowHttp: true, masterPassword: remotePassword, confirmed: false }), /确认/);
+    await assert.rejects(controllerB.connectExisting({ url: emptyServer.url, allowHttp: true, masterPassword: remotePassword, confirmed: true }), /没有同步密码库/);
+    await assert.rejects(controllerB.connectExisting({ url: server.url, allowHttp: true, masterPassword: 'wrong-password', confirmed: true }), /主密码错误/);
+    assert.equal(adopted, 0);
+
+    const result = await controllerB.connectExisting({ url: server.url, allowHttp: true, masterPassword: remotePassword, confirmed: true });
+    assert.equal(result.enabled, true);
+    assert.equal(result.credentialsChanged, true);
+    assert.equal(adopted, 1);
+    assert.equal(activeConfig.salt, remoteSalt);
+    assert.equal(activeHash, remoteHash);
+    assert.equal(dbB.get('group/local-only'), null);
+    assert.equal(dbB.get(group._id)?.name, group.name);
+    assert.equal(remoteCodec.decryptValue(activeKey, dbB.get(remoteAccount._id).title), '云端账号');
+    await controllerB.sync();
+    assert.equal(controllerB.getStatus().pending, 0);
+  } finally {
+    controllerA.stop();
+    controllerB.stop();
+    await server.close();
+    await emptyServer.close();
+    fs.rmSync(dirA, { recursive: true, force: true });
+    fs.rmSync(dirB, { recursive: true, force: true });
+  }
+});

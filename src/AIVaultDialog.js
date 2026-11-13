@@ -296,9 +296,8 @@ export default class AIVaultDialog extends React.Component {
   }
 
   openConversation = (conversation) => {
-    this.setState({ messages: conversation.messages, conversationId: conversation.id, historyOpen: false, tab: 'chat', input: '' }, () => {
+    this.setState({ messages: conversation.messages, conversationId: conversation.id, historyOpen: false, tab: 'chat', input: '', error: '' }, () => {
       this.refreshContext()
-      this.setState({ error: '已载入历史对话。请发送新的指令，基于当前密码库重新生成草案。' })
     })
   }
 
@@ -325,7 +324,9 @@ export default class AIVaultDialog extends React.Component {
     }
     return (
       <div className='ai-vault-preview'>
-        <Alert type='info' showIcon message='勾选要应用的调整；修改密码仅更新本地记录，不会修改网站密码。' />
+        {operations.some(op => op.type === 'replace_password') && (
+          <Alert type='info' showIcon message='修改密码仅更新本地记录，不会同步修改网站密码。' />
+        )}
         {!operations.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='还没有调整草案，请先通过对话提出要求' />}
         {operations.map((op, index) => {
           const account = context?.accounts.find(a => a.id === op.id)
@@ -340,6 +341,7 @@ export default class AIVaultDialog extends React.Component {
                   <Tag color={opColors[op.type] || 'default'} className='ai-vault-op-tag'>{LABELS[op.type]}{op.field ? ' · ' + FIELDS[op.field] : ''}</Tag>
                 </Checkbox>
                 <strong className='ai-vault-operation-target'>{label}</strong>
+                {op.reason && <small className='ai-vault-reason'>{op.reason}</small>}
               </div>
               <div className='ai-vault-diff-box'>
                 <div className='ai-vault-before'>
@@ -370,8 +372,6 @@ export default class AIVaultDialog extends React.Component {
                   </div>
                 )}
               </div>
-              {isDanger && <Tag color='error'>将删除此记录</Tag>}
-              {op.reason && <small className='ai-vault-reason'>{op.reason}</small>}
             </div>
           )
         })}
@@ -484,9 +484,6 @@ export default class AIVaultDialog extends React.Component {
                   <div className='ai-vault-messages'>
                     {!s.messages.length && (
                       <div className='ai-vault-empty-guide'>
-                        <div className='ai-vault-empty-avatar'>
-                          <RobotOutlined />
-                        </div>
                         <div className='ai-vault-prompt-suggestions'>
                           <span className='ai-vault-prompt-hint'>快捷示例：</span>
                           {PROMPT_SUGGESTIONS.map((item, pIdx) => (

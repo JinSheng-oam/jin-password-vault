@@ -281,9 +281,6 @@ export default class SyncSettings extends React.Component {
                 </span>
                 <div className="setting-panel-title">加密备份 / 恢复</div>
               </div>
-              <div className="setting-edge-description">
-                整库快照用于备份与恢复，不参与设备间自动合并。
-              </div>
               <div className="setting-field">
                 <div className="setting-field-label">WebDAV 地址</div>
                 <Input
@@ -429,7 +426,7 @@ export default class SyncSettings extends React.Component {
                 </div>
               </div>
               <div className="setting-edge-description">
-                这是 Edge 扩展访问本机 uTools 密码库的连接，不传输到其他设备。配对信息请勿转发。
+                仅限本机 Edge 扩展配对，请勿转发配对信息。
               </div>
               {edgePairingCode && (
                 <div className="setting-field setting-edge-code-field">

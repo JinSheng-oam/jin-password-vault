@@ -1,3 +1,4 @@
+import { SYNC_CONFIRM_COPY } from '../public/save-status'
 import React, { useState } from 'react'
 import { Alert, Badge, Button, Checkbox, Empty, Input, Modal, Space, Tabs, Tag, Tooltip } from 'antd'
 import {
@@ -271,67 +272,68 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                 </div>
               )}
             </div>
-            <Button
-              icon={<ReloadOutlined />}
-              loading={busy}
-              onClick={() => {
-                if (isSessionUnlocked()) {
-                  run(refresh)
-                } else {
-                  setError('密码库已锁定')
-                }
-              }}
-              className='sync-mgmt-refresh-btn'
-            >
-              刷新维护状态
-            </Button>
-          </div>
-
-          {/* 备份与预检快捷栏 */}
-          <div className='sync-mgmt-actions-bar'>
-            <Button
-              icon={<DownloadOutlined />}
-              disabled={busy || !data}
-              onClick={() =>
-                run(async () => {
-                  const file = await manage({ action: 'export' })
-                  const url = URL.createObjectURL(new Blob([file.content], { type: 'application/json' }))
-                  const anchor = document.createElement('a')
-                  anchor.href = url
-                  anchor.download = file.fileName
-                  anchor.click()
-                  setTimeout(() => URL.revokeObjectURL(url), 1000)
-                })
-              }
-            >
-              导出同步加密备份
-            </Button>
-            <Button
-              icon={<UploadOutlined />}
-              disabled={busy || !data}
-              onClick={() =>
-                run(async () => {
-                  const text = await selectTextFile()
-                  if (!text) return
-                  const envelope = JSON.parse(text)
-                  const result = await manage({ action: 'file.preview', envelope })
-                  Modal.confirm({
-                    title: '合并此加密备份？',
-                    content: `备份包含 ${result.accounts} 条账号。先合并到本机；启用双向同步时，合并结果可上传并被其他设备拉取。当前修改会保留，冲突需处理。`,
-                    centered: true,
-                    okText: '确认合并',
-                    cancelText: '取消',
-                    onOk: () =>
-                      run(async () => {
-                        await manage({ action: 'file.import', envelope, revision: result.revision, confirmed: true })
-                        await refresh()
-                      })
+            <Space size={8} wrap>
+              <Button
+                size='small'
+                icon={<DownloadOutlined />}
+                disabled={busy || !data}
+                onClick={() =>
+                  run(async () => {
+                    const file = await manage({ action: 'export' })
+                    const url = URL.createObjectURL(new Blob([file.content], { type: 'application/json' }))
+                    const anchor = document.createElement('a')
+                    anchor.href = url
+                    anchor.download = file.fileName
+                    anchor.click()
+                    setTimeout(() => URL.revokeObjectURL(url), 1000)
                   })
-                })
-              }
-            >
-              从加密备份合并
-            </Button>
+                }
+              >
+                导出备份
+              </Button>
+              <Button
+                size='small'
+                icon={<UploadOutlined />}
+                disabled={busy || !data}
+                onClick={() =>
+                  run(async () => {
+                    const text = await selectTextFile()
+                    if (!text) return
+                    const envelope = JSON.parse(text)
+                    const result = await manage({ action: 'file.preview', envelope })
+                    Modal.confirm({
+                      title: '合并此加密备份？',
+                      content: `包含 ${result.accounts} 条账号，将合并到本机并保留现有修改（冲突需手动处理）。`,
+                      centered: true,
+                      okText: '确认合并',
+                      cancelText: '取消',
+                      onOk: () =>
+                        run(async () => {
+                          await manage({ action: 'file.import', envelope, revision: result.revision, confirmed: true })
+                          await refresh()
+                        })
+                    })
+                  })
+                }
+              >
+                合并备份
+              </Button>
+              <Button
+                size='small'
+                icon={<ReloadOutlined />}
+                loading={busy}
+                onClick={() => {
+                  if (isSessionUnlocked()) {
+                    run(refresh)
+                  } else {
+                    setError('密码库已锁定')
+                  }
+                }}
+                className='sync-mgmt-refresh-btn'
+              >
+                刷新状态
+              </Button>
+            </Space>
           </div>
 
           {data && (
@@ -418,10 +420,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     ),
                     children: (
                       <div className='sync-mgmt-tab-pane'>
-                        <p className='sync-mgmt-section-desc'>
-                          自动保留最近 12 份、总计约 8 MiB；只在本机保存，设备丢失不能依赖本机快照恢复。
-                        </p>
-
                         {!data.snapshots.length ? (
                           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='暂无快照' />
                         ) : (
@@ -534,14 +532,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     ),
                     children: (
                       <div className='sync-mgmt-tab-pane'>
-                        <p className='sync-mgmt-section-desc'>
-                          {data.protocol === 1
-                            ? '当前协议仅同步删除标记。Windows 原有完整回收站仍只保存在本机。'
-                            : '仅协议升级后的删除会生成跨端回收记录。永久删除也会同步，请先备份。'}
-                          <br />
-                          每次展示最多 100 条回收记录；处理后刷新继续。
-                        </p>
-
                         {!data.recovery.length ? (
                           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='暂无跨端回收记录' />
                         ) : (
@@ -606,18 +596,15 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     ),
                     children: (
                       <div className='sync-mgmt-tab-pane'>
-                        <Alert
-                          type={data.protocol < 3 ? 'warning' : 'info'}
-                          showIcon
-                          message={data.protocol < 3
-                            ? '退役和删除保护需要协议 3。请先更新所有客户端，再升级同步库。'
-                            : '设备下次同步时会被阻止；只能由其他活动设备重新启用。'}
-                          description={data.protocol < 3
-                            ? '协议升级后，旧版本客户端将无法连接。'
-                            : '已退役或超过 30 天未同步的设备可删除。删除后，其他旧版客户端需先更新才能同步；记录会保留阻止旧设备回连的标记。'}
-                          className='sync-mgmt-alert'
-                          style={{ marginBottom: 8 }}
-                        />
+                        {data.protocol < 3 && (
+                          <Alert
+                            type='warning'
+                            showIcon
+                            message='退役与删除保护需要协议 3，请先更新所有客户端并升级同步库。'
+                            className='sync-mgmt-alert'
+                            style={{ marginBottom: 8 }}
+                          />
+                        )}
 
                         {!data.devices.length ? (
                           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='暂无设备记录' />
@@ -671,10 +658,8 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                       onClick={() =>
                                         change(
                                           { action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id },
-                                          row.retired ? '重新启用此设备？' : '退役此设备？',
-                                          row.retired
-                                            ? '允许此设备下次连接时恢复同步。操作须由另一台活动设备发起。'
-                                            : '设备下次同步时会被阻止；只能由其他活动设备重新启用。不会擦除本地数据或撤销 WebDAV 凭据。',
+                                          row.retired ? SYNC_CONFIRM_COPY.reactivateDeviceTitle : SYNC_CONFIRM_COPY.retireDeviceTitle,
+                                          row.retired ? SYNC_CONFIRM_COPY.reactivateDeviceDesc : SYNC_CONFIRM_COPY.retireDeviceDesc,
                                           row.retired ? '重新启用' : '退役设备'
                                         )
                                       }
@@ -691,8 +676,8 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                       onClick={() =>
                                         change(
                                           { action: 'device.delete', id: row._id },
-                                          '删除此设备记录？',
-                                          '设备将从列表移除并被阻止回连。同步库会要求其他客户端更新到支持删除的版本；操作不可撤销，也不会擦除本地数据或撤销 WebDAV 凭据。',
+                                          SYNC_CONFIRM_COPY.deleteDeviceTitle,
+                                          SYNC_CONFIRM_COPY.deleteDeviceDesc,
                                           '删除记录'
                                         )
                                       }

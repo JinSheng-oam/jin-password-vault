@@ -2,7 +2,7 @@ import { peerPullStatus, syncOutcome } from '../public/save-status'
 import React from 'react'
 import { ChangeWebdavDialog } from './ChangeWebdavDialog'
 import SyncManagement from './SyncManagement'
-import { Alert, Button, Input, Modal, QRCode, Switch } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, QRCode, Switch } from 'antd'
 import {
   ClockCircleOutlined,
   MobileOutlined,
@@ -24,6 +24,10 @@ export default function MobileSyncPanel ({ keyIV }) {
   const [masterPassword, setMasterPassword] = React.useState('')
   const [unlockError, setUnlockError] = React.useState('')
   const [pairing, setPairing] = React.useState(null)
+  const [connectExistingOpen, setConnectExistingOpen] = React.useState(false)
+  const [connectPassword, setConnectPassword] = React.useState('')
+  const [connectConfirmed, setConnectConfirmed] = React.useState(false)
+  const [connectError, setConnectError] = React.useState('')
   React.useEffect(() => {
     if (!pairing) return
     const timer = setTimeout(() => setPairing(null), Math.max(0, pairing.expiresAt - Date.now()))
@@ -83,6 +87,43 @@ export default function MobileSyncPanel ({ keyIV }) {
     if (window.services.getVaultSessionStatus().unlocked) return setChangeServerOpen(true)
     requestUnlock({ changeServer: true })
   }
+  const openConnectExisting = () => {
+    const trimmed = url.trim()
+    if (!trimmed) {
+      setError('请先填写 WebDAV 目录')
+      return
+    }
+    setError('')
+    setConnectPassword('')
+    setConnectConfirmed(false)
+    setConnectError('')
+    setConnectExistingOpen(true)
+  }
+  const submitConnectExisting = async () => {
+    if (busy || !connectConfirmed || !connectPassword) return
+    setBusy(true)
+    setConnectError('')
+    try {
+      const result = await window.services.mobileSync.connectExisting({
+        url: url.trim(),
+        username,
+        password,
+        allowHttp,
+        masterPassword: connectPassword,
+        confirmed: true
+      })
+      window.localStorage.setItem('mobile-sync-url', url.trim())
+      setPassword('')
+      setConnectPassword('')
+      setConnectExistingOpen(false)
+      setStatus(window.services.mobileSync.getStatus())
+      if (!result?.credentialsChanged) setNotice('已接入已有同步库')
+    } catch (e) {
+      setConnectError(e.message || '接入已有同步库失败')
+    } finally {
+      setBusy(false)
+    }
+  }
   const showConflicts = () => {
     if (!window.services.getVaultSessionStatus().unlocked) return requestUnlock({ conflicts: true })
     try {
@@ -127,9 +168,6 @@ export default function MobileSyncPanel ({ keyIV }) {
             {status.enabled ? '已启用' : '未启用'}
           </div>
         </div>
-      </div>
-      <div className='setting-edge-description'>
-        uTools、Windows、Edge 独立库和 Android 需使用同一 WebDAV 目录与主密码。
       </div>
 
       {changeServerOpen && (
@@ -187,13 +225,15 @@ export default function MobileSyncPanel ({ keyIV }) {
           <div className='setting-sync-card setting-mobile-http-card'>
             <div>
               <div className='setting-sync-title'>允许局域网 HTTP</div>
-              <div className='setting-sync-desc'>凭据会以未加密连接传输，仅建议在受信任的家庭内网开启。</div>
             </div>
             <Switch checked={allowHttp} onChange={setAllowHttp} />
           </div>
           <div className='setting-cloud-actions'>
             <Button type='primary' loading={busy} onClick={() => enable(false)}>
               初始化手机同步
+            </Button>
+            <Button disabled={busy || status.busy} onClick={openConnectExisting}>
+              接入已有同步库
             </Button>
             {status.hasHistory && !status.maintenanceRequired && (
               <Button disabled={busy || status.busy} onClick={openChangeServer}>
@@ -346,6 +386,58 @@ export default function MobileSyncPanel ({ keyIV }) {
       </Modal>
 
       <Modal
+        title='接入已有同步库'
+        open={connectExistingOpen}
+        okText='验证并接入'
+        cancelText='取消'
+        confirmLoading={busy}
+        closable={!busy}
+        maskClosable={!busy}
+        okButtonProps={{ danger: true, disabled: !connectConfirmed || !connectPassword }}
+        onOk={submitConnectExisting}
+        onCancel={() => {
+          if (busy) return
+          setConnectExistingOpen(false)
+          setConnectPassword('')
+          setConnectError('')
+        }}
+        destroyOnHidden
+      >
+        <Alert
+          type='warning'
+          showIcon
+          style={{ marginBottom: 12 }}
+          message='将从当前 WebDAV 目录拉取已有密码库并覆盖本机当前密码库与主密码配置。请确认本机未同步数据已备份或为空。'
+        />
+        <div className='setting-field'>
+          <label className='setting-field-label-block'>
+            <span className='setting-field-label'>云端密码库主密码</span>
+            <Input.Password
+              aria-label='云端密码库主密码'
+              autoComplete='current-password'
+              value={connectPassword}
+              onChange={e => {
+                setConnectPassword(e.target.value)
+                if (connectError) setConnectError('')
+              }}
+              onPressEnter={submitConnectExisting}
+              placeholder='输入云端密码库的主密码'
+            />
+          </label>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <Checkbox
+            checked={connectConfirmed}
+            disabled={busy}
+            onChange={e => setConnectConfirmed(e.target.checked)}
+          >
+            我已确认使用云端密码库替换本机数据
+          </Checkbox>
+        </div>
+        {connectError && <Alert style={{ marginTop: 12 }} type='error' showIcon message={connectError} />}
+      </Modal>
+
+      <Modal
         title={
           <span className='sync-pairing-modal-title'>
             <MobileOutlined className='sync-pairing-title-icon' />
@@ -361,7 +453,6 @@ export default function MobileSyncPanel ({ keyIV }) {
         destroyOnHidden
       >
         <div className='sync-pairing-body'>
-          <p className='sync-pairing-hint'>用手机扫描并核对连接地址，请勿转发配对码。</p>
           <div className='sync-pairing-qr-box'>
             {pairing && <QRCode value={pairing.code} size={240} errorLevel='L' />}
           </div>
