@@ -1,6 +1,6 @@
 {
   "name": "utools-password-manager",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "main": "windows-build/main.cjs",
   "private": true,
   "description": "本地优先的 uTools 密码管理器，支持 AI 智能导入、自动填充与 WebDAV 云备份",
