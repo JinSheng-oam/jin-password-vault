@@ -20,12 +20,11 @@ const {
   AI_IMPORT_SCHEMA,
   buildAiImportInstructions,
   extractResponseText,
-  buildAiImportUserText,
   buildExternalAiImportPrompt,
   normalizeApiBaseUrl,
   extractChatCompletionText,
-  normalizeAiImportResult,
-  parseAiImportResultText
+  parseAiImportResultText,
+  runAiImportPipeline
 } = require('./preload/ai-import')
 const { requestJson, requestText } = require('./preload/network')
 const {
@@ -666,8 +665,6 @@ window.services = {
   }) => {
     const isCli = apiMode === 'cli_agy' || apiMode === 'cli_codex'
     if (!apiKey && !isCli) throw new Error('请先输入 OpenAI API Key')
-    const { clipped, userText } = buildAiImportUserText({ sourceType, fileName, content })
-    if (!clipped.text) throw new Error(sourceType === 'file' ? '请选择要分析的文件' : '请输入要分析的文字')
     const apiBaseUrl = normalizeApiBaseUrl(baseUrl)
     const requestAnalysis = async (requestText) => {
       let response = null
@@ -738,124 +735,24 @@ window.services = {
       return text
     }
 
-    const analyzeBrowserBatches = async () => {
-      if (sourceType !== 'browser_password') return null
-      // The renderer may pass the already-normalized, password-free text. Only
-      // parse raw CSV here; normalized input must keep the existing single-call path.
-      if (/^记录ID:\s*/m.test(content)) return null
-      const prepared = prepareBrowserPasswordImport({ fileName, content })
-      const batchSize = 60
-      if (prepared.accounts.length <= batchSize) return null
-      const batches = []
-      for (let start = 0; start < prepared.accounts.length; start += batchSize) {
-        const accounts = prepared.accounts.slice(start, start + batchSize)
-        const batchContent = [
-          '以下是 Edge/Chrome 浏览器导出的密码记录，请根据网址域名、系统名称和用途智能分组。',
-          '这一批数据必须完整返回，不得遗漏、复制、合并或改写记录ID。',
-          '',
-          ...accounts.map((account, index) => [
-            '记录 ' + (start + index + 1),
-            '记录ID: ' + account.source_id,
-            '标题: ' + (account.title || ''),
-            '网址: ' + (account.link || ''),
-            '用户名: ' + (account.username || ''),
-            account.note ? '备注: ' + account.note : ''
-          ].filter(Boolean).join('\n'))
-        ].join('\n\n')
-        const batchUserText = buildAiImportUserText({ sourceType, fileName, content: batchContent }).userText
-        const batchText = await requestAnalysis(batchUserText)
-        let batchResult
-        try { batchResult = JSON.parse(batchText) } catch (_) { throw new Error(`AI 第 ${batches.length + 1} 批返回结果不是合法 JSON`) }
-        const normalized = normalizeAiImportResult(batchResult, { sourceType, fileName, truncated: false, apiMode })
-        const expectedIds = new Set(accounts.map(account => account.source_id))
-        const returnedIds = normalized.accounts.map(account => account.source_id)
-        if (normalized.accounts.length !== accounts.length || returnedIds.some(id => !expectedIds.has(id)) || new Set(returnedIds).size !== returnedIds.length) {
-          throw new Error(`AI 第 ${batches.length + 1} 批未完整返回 ${accounts.length} 条记录，请重试`)
-        }
-        batches.push(normalized)
-      }
-      const groups = new Map()
-      batches.flatMap(batch => batch.groups).forEach(group => {
-        const path = Array.isArray(group.path) ? group.path : []
-        const key = path.join('\u0000')
-        if (!groups.has(key)) groups.set(key, group)
-      })
-      const confidence = batches.some(batch => batch.confidence === 'low') ? 'low' : batches.some(batch => batch.confidence === 'medium') ? 'medium' : 'high'
-      return {
-        summary: `AI 已完成 ${prepared.accounts.length} 条账号的分批分析，共 ${batches.length} 批`,
-        confidence,
-        groups: [...groups.values()],
-        accounts: batches.flatMap(batch => batch.accounts),
-        warnings: batches.flatMap(batch => batch.warnings || []),
-        meta: { sourceType, fileName, truncated: false, apiMode, batchCount: batches.length }
-      }
-    }
-
-    try {
-      const batchedResult = await analyzeBrowserBatches()
-      if (batchedResult) return batchedResult
-      const text = await requestAnalysis(userText)
-      if (!text) throw new Error('AI 未返回可解析内容')
-      let result = null
-      try {
-        result = JSON.parse(text)
-      } catch (error) {
-        throw new Error('AI 返回结果解析失败')
-      }
-      const normalizedResult = normalizeAiImportResult(result, {
-        sourceType,
-        fileName,
-        truncated: clipped.truncated,
-        apiMode
-      })
-      if (normalizedResult.accounts.length === 0 && normalizedResult.groups.length === 0) {
-        const heuristicResult = parseHeuristicAccounts(clipped.text, normalizedResult.meta)
-        if (heuristicResult) return heuristicResult
-        if (!normalizedResult.summary) {
-          normalizedResult.summary = 'AI 未识别到可导入的账号信息'
-        }
-        if (normalizedResult.warnings.length === 0) {
-          normalizedResult.warnings = ['未从输入内容中识别到明确的账号、密码或链接字段']
-        }
-      }
-      return normalizedResult
-    } catch (error) {
-      if (sourceType === 'browser_password') {
-        try {
-          const fallback = parseBrowserCsvHeuristically({ fileName, content })
-          if (fallback && fallback.accounts && fallback.accounts.length > 0) {
-            fallback.warnings = [
-              `AI 分析未完成（${error.message || '执行超时'}），已自动启用本地智能规则解析全部 ${fallback.accounts.length} 条账号`
-            ]
-            fallback.summary = `已使用本地智能规则成功解析 ${fallback.accounts.length} 条账号（AI 异常或超时已自动降级）`
-            return fallback
-          }
-        } catch (_) {}
-      } else {
-        try {
-          const heuristicResult = parseHeuristicAccounts(clipped.text, {
-            sourceType,
-            fileName,
-            truncated: clipped.truncated,
-            apiMode,
-            fallback: 'heuristic'
-          })
-          if (heuristicResult && heuristicResult.accounts && heuristicResult.accounts.length > 0) {
-            heuristicResult.warnings = [
-              `AI 分析未完成（${error.message || '执行异常'}），已使用本地规则识别出 ${heuristicResult.accounts.length} 条记录`
-            ]
-            return heuristicResult
-          }
-        } catch (_) {}
-      }
-      throw error
-    }
+    return runAiImportPipeline({
+      sourceType,
+      fileName,
+      content,
+      apiMode,
+      requestAnalysis,
+      prepareBrowserPasswordImport,
+      parseBrowserCsvHeuristically,
+      parseHeuristicAccounts
+    })
   },
   buildAiImportPrompt: ({ sourceType = 'text', fileName = '', content = '' }) => {
     return buildExternalAiImportPrompt({ sourceType, fileName, content })
   },
   prepareBrowserPasswordImport,
   parseBrowserCsvHeuristically,
+  parseHeuristicAccounts: ({ sourceType = 'text', fileName = '', content = '' }) =>
+    parseHeuristicAccounts(content, { sourceType, fileName, localRule: true }),
   parseExternalAiImportResult: ({ text = '', sourceType = 'text', fileName = '' }) => {
     const result = parseAiImportResultText(text, {
       sourceType,

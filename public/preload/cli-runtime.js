@@ -18,9 +18,59 @@ function createCliResolver ({ env = process.env, platform = process.platform, ar
   const paths = platform === 'win32' ? path.win32 : path.posix
   const value = key => String(env[Object.keys(env).find(name => name.toLowerCase() === key.toLowerCase())] || '')
   const expand = text => String(text || '').replace(/%([^%]+)%/g, (match, key) => value(key) || match).replace(/^"|"$/g, '')
-  const isFile = file => { try { return files.statSync(file).isFile() } catch (_) { return false } }
+  const isFile = file => {
+    try {
+      const stat = files.statSync(file)
+      return stat.isFile() && (stat.size === undefined || stat.size > 0)
+    } catch (_) { return false }
+  }
   const uniqueDirs = items => [...new Map(items.map(expand).map(item => item.trim()).filter(item => paths.isAbsolute(item))
     .map(item => [platform === 'win32' ? item.toLowerCase() : item, item])).values()]
+  const compareVersionsDesc = (a, b) => {
+    const parts = name => (String(name).match(/\d+/g) || []).map(Number)
+    const pa = parts(a); const pb = parts(b)
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pb[i] || 0) - (pa[i] || 0)
+      if (diff !== 0) return diff
+    }
+    return b.localeCompare(a)
+  }
+  const unwrapCodexPackage = dir => {
+    const root = paths.join(dir, 'node_modules/@openai/codex')
+    const triple = arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'
+    for (const vendor of [paths.join(root, 'vendor'), paths.join(root, `node_modules/@openai/codex-win32-${arch}/vendor`), paths.join(dir, `node_modules/@openai/codex-win32-${arch}/vendor`)]) {
+      const native = paths.join(vendor, triple, 'bin/codex.exe')
+      if (isFile(native)) return { command: native, kind: 'native' }
+    }
+    const script = paths.join(root, 'bin/codex.js')
+    const node = paths.join(dir, 'node.exe')
+    if (isFile(script) && isFile(node)) return { command: node, prefix: [script], kind: 'node' }
+    return null
+  }
+  const nvmDirs = () => {
+    if (platform !== 'win32' || typeof files.readdirSync !== 'function') return []
+    const nvmHome = expand(value('NVM_HOME'))
+    if (!paths.isAbsolute(nvmHome)) return []
+    try {
+      return files.readdirSync(nvmHome)
+        .filter(name => /^v?\d+\.\d+/i.test(name))
+        .sort(compareVersionsDesc)
+        .map(name => paths.join(nvmHome, name))
+    } catch (_) { return [] }
+  }
+  const storeCodexDirs = () => {
+    if (platform !== 'win32' || typeof files.readdirSync !== 'function') return []
+    const found = []
+    for (const root of uniqueDirs([value('ProgramW6432'), value('ProgramFiles'), 'C:\\Program Files'])) {
+      const apps = paths.join(root, 'WindowsApps')
+      try {
+        for (const entry of files.readdirSync(apps).filter(name => /^OpenAI\.Codex_/i.test(name)).sort(compareVersionsDesc)) {
+          found.push(paths.join(apps, entry, 'app/resources'))
+        }
+      } catch (_) {}
+    }
+    return found
+  }
   const commonDirs = () => {
     const home = value('USERPROFILE') || value('HOME')
     if (platform !== 'win32') return [paths.join(home, '.local/bin'), paths.join(home, '.npm-global/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
@@ -64,16 +114,8 @@ function createCliResolver ({ env = process.env, platform = process.platform, ar
         !/opencodex|OCX_|OPENCODEX_/i.test(content) && /(?:GOTO start|\$basedir\s*=)/i.test(content)
     } catch (_) {}
     if (type === 'codex' && standardNpm) {
-      const dir = paths.dirname(file)
-      const root = paths.join(dir, 'node_modules/@openai/codex')
-      const triple = arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'
-      for (const vendor of [paths.join(root, 'vendor'), paths.join(root, `node_modules/@openai/codex-win32-${arch}/vendor`), paths.join(dir, `node_modules/@openai/codex-win32-${arch}/vendor`)]) {
-        const native = paths.join(vendor, triple, 'bin/codex.exe')
-        if (isFile(native)) return { command: native, kind: 'native' }
-      }
-      const script = paths.join(root, 'bin/codex.js')
-      const node = paths.join(dir, 'node.exe')
-      if (isFile(script) && isFile(node)) return { command: node, prefix: [script], kind: 'node' }
+      const unwrapped = unwrapCodexPackage(paths.dirname(file))
+      if (unwrapped) return unwrapped
     }
     return { command: file, kind: 'powershell' }
   }
@@ -97,8 +139,17 @@ function createCliResolver ({ env = process.env, platform = process.platform, ar
     } else {
       found = search(dirs)
       if (!found && platform === 'win32') {
-        dirs = uniqueDirs([...dirs, ...registeredDirs()])
+        dirs = uniqueDirs([...dirs, ...registeredDirs(), ...nvmDirs()])
         found = search(dirs)
+      }
+      if (!found && type === 'codex') {
+        found = search(storeCodexDirs())
+      }
+      if (!found && type === 'codex') {
+        for (const dir of dirs) {
+          const unwrapped = unwrapCodexPackage(dir)
+          if (unwrapped) { found = unwrapped; break }
+        }
       }
     }
     if (!found) throw launchError(type, { code: 'ENOENT' })

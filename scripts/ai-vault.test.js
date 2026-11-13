@@ -273,3 +273,28 @@ test('delayed AI replies remain valid only for their original live session and s
   }
 })
 
+test('context exposes tags/favorite and update_account applies & undoes tags and favorite changes', () => {
+  const s = setup()
+  const existing = s.db.get('account/a')
+  s.db.put({ ...existing, tags: ['旧标签'], favorite: false })
+  const ctx = s.context()
+  const accountCtx = ctx.accounts.find(a => a.id === 'account/a')
+  assert.deepEqual(accountCtx.tags, ['旧标签'])
+  assert.equal(accountCtx.favorite, false)
+  const ops = [
+    op('update_account', 'account/a', { field: 'tags', value: '工作, #常用 / 邮箱' }),
+    op('update_account', 'account/a', { field: 'favorite', value: '是' })
+  ]
+  const preview = s.api.validate({ contextToken: ctx.contextToken, operations: ops })
+  assert.equal(preview.rows.length, 2)
+  s.api.apply({ previewToken: preview.previewToken })
+  const afterApply = s.db.get('account/a')
+  assert.deepEqual(afterApply.tags, ['工作', '常用', '邮箱'])
+  assert.equal(afterApply.tagsVersion, 1)
+  assert.equal(afterApply.favorite, true)
+  s.api.undoLast()
+  const afterUndo = s.db.get('account/a')
+  assert.deepEqual(afterUndo.tags, ['旧标签'])
+  assert.equal(afterUndo.favorite, false)
+})
+

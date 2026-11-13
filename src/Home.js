@@ -10,7 +10,7 @@ import AccountArea from './AccountArea'
 import Search from './Search'
 import SnackbarMessage from './SnackbarMessage'
 const ExportDialog = lazy(() => import('./ExportDialog'))
-const AIImportDialog = lazy(() => import('./AIImportDialog'))
+const AIVaultDialog = lazy(() => import('./AIVaultDialog'))
 const Reset = lazy(() => import('./Reset'))
 const HealthCheckDialog = lazy(() => import('./HealthCheckDialog'))
 
@@ -876,7 +876,7 @@ class Home extends React.Component {
       group2Accounts,
       decryptAccountDic,
       selectedGroupId: importedGroupIds[0] || this.state.selectedGroupId,
-      aiImportOpen: false
+      vaultRevision: this.state.vaultRevision + 1
     })
 
     const groupMessage = createdGroups > 0 ? ('，新增分组 ' + createdGroups + ' 个') : ''
@@ -999,7 +999,7 @@ class Home extends React.Component {
         )}
         {this.state.aiImportLoaded && (
           <Suspense fallback={null}>
-            <AIImportDialog
+            <AIVaultDialog
               open={aiImportOpen}
               groupId={selectedGroupId}
               accountIds={this.state.aiVaultAccountIds}

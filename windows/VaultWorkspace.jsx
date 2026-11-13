@@ -1,5 +1,7 @@
 import { VaultTools } from './ui/VaultTools'
-import { ImportWorkspace } from './ui/ImportWorkspace'
+import { prepareBrowserPasswordImport, parseBrowserCsvHeuristically } from '../public/preload/browser-import'
+import { buildExternalAiImportPrompt, parseAiImportResultText } from '../public/preload/ai-import'
+import { parseHeuristicAccounts } from '../public/preload/heuristic-import'
 import { GroupTabs } from './ui/GroupTabs'
 import { AccountList } from './ui/AccountList'
 import { AccountInspector } from './ui/AccountInspector'
@@ -45,6 +47,20 @@ import { GroupModal } from './ui/GroupModal'
 import { GroupDeleteModal } from './ui/GroupDeleteModal'
 
 const ACCOUNT_TEXT_COLLATOR = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+const desktopImportServices = {
+  getSecureSetting: () => '',
+  prepareBrowserPasswordImport,
+  parseBrowserCsvHeuristically,
+  parseHeuristicAccounts: ({ sourceType = 'text', fileName = '', content = '' }) =>
+    parseHeuristicAccounts(content, { sourceType, fileName, localRule: true }),
+  buildAiImportPrompt: buildExternalAiImportPrompt,
+  parseExternalAiImportResult: ({ text, ...meta }) => parseAiImportResultText(text, meta),
+  analyzeImportWithAI: input => desk.ai.analyzeImport(input),
+  checkLocalCli: ({ cliType }) => desk.ai.listModels({ apiMode: cliType === 'agy' ? 'cli_agy' : 'cli_codex', refresh: true }),
+  listOpenAIModels: async () => (await desk.ai.listModels()).models,
+  copyText: desk.copyText
+}
 
 export function App() {
   const [snapshot, setSnapshot] = useState({
@@ -96,7 +112,6 @@ export function App() {
   const [editor, setEditor] = useState(null)
   const [settings, setSettings] = useState(false)
   const [tools, setTools] = useState(null)
-  const [importKind, setImportKind] = useState('')
   const [aiDialogOpen, setAiDialogOpen] = useState(false)
   const [aiDialogSettings, setAiDialogSettings] = useState(null)
   const [quick, setQuick] = useState(false)
@@ -248,7 +263,7 @@ export function App() {
       if (event === 'locked') {
         setQuick(false)
         setAiDialogOpen(false)
-        setEditor(null); setImportKind(''); setTools(null); setSettings(false)
+        setEditor(null); setTools(null); setSettings(false)
         setTrashList([]); setRevealedPassword(''); setDetailOpen(false)
         refresh()
       }
@@ -1015,23 +1030,6 @@ export function App() {
                 添加账户
               </Button>
 
-              <Dropdown
-                menu={{
-                  items: [
-                    { key: 'migration', icon: <ImportOutlined />, label: '从 uTools 迁移' },
-                    { key: 'csv', label: '浏览器 CSV' },
-                    { key: 'aiImport', label: 'AI 智能导入' },
-                    { key: 'restore', icon: <DownloadOutlined />, label: '恢复加密备份' }
-                  ],
-                  onClick: ({ key }) => key === 'csv' || key === 'aiImport' ? setImportKind(key === 'csv' ? 'csv' : 'ai') : (key === 'migration' ? setMigration(true) : restoreEncrypted())
-                }}
-                trigger={['click']}
-              >
-                <Button className="btn-import" icon={<DownloadOutlined />}>
-                  导入
-                </Button>
-              </Dropdown>
-
               <Button className="btn-export" icon={<ExportOutlined />} onClick={exportEncrypted}>
                 导出
               </Button>
@@ -1042,6 +1040,8 @@ export function App() {
                     { key: 'generate', icon: <KeyOutlined />, label: '生成密码' },
                     { key: 'health', icon: <SafetyCertificateOutlined />, label: '密码健康检查' },
                     { key: 'tags', icon: <TagOutlined />, label: '标签管理' },
+                    { key: 'migration', icon: <ImportOutlined />, label: '从 uTools 迁移' },
+                    { key: 'restore', icon: <DownloadOutlined />, label: '恢复加密备份' },
                     { key: 'sync', icon: <CloudSyncOutlined />, label: '同步设置' },
                     { key: 'settings', icon: <SettingOutlined />, label: '偏好设置' },
                     { type: 'divider' },
@@ -1051,6 +1051,8 @@ export function App() {
                     if (key === 'lock') desk.lock().then(refresh)
                     else if (key === 'generate' || key === 'health') setTools({ mode: key })
                     else if (key === 'tags') setTagModal(true)
+                    else if (key === 'migration') setMigration(true)
+                    else if (key === 'restore') restoreEncrypted()
                     else if (key === 'sync') setSettings({ tab: 'sync' })
                     else setSettings({ tab: 'general' })
                   }
@@ -1291,7 +1293,6 @@ export function App() {
           }}
         />
       )}
-      {importKind && <ImportWorkspace kind={importKind} snapshot={snapshot} refresh={refresh} onClose={() => setImportKind('')} onSettings={() => { setImportKind(''); setSettings({ tab: 'sync' }) }} />}
       {editor && (
         <AccountEditor
           value={editor}
@@ -1312,16 +1313,32 @@ export function App() {
       )}
       {aiDialogOpen && aiDialogSettings && (
         <AIVaultDialog
+          open={aiDialogOpen}
           desktopAi
           aiSettings={aiDialogSettings}
           aiService={desk.ai}
+          importServices={desktopImportServices}
           groups={snapshot.groups}
           groupId={groupId}
           accountIds={[...selectedIds]}
+          existingAccounts={snapshot.accounts}
+          groupPaths={flatGroupOptions.map((g) => (g.path || [g.name]).join(' / '))}
+          classifyBrowserImport={async (accounts) => {
+            const { token } = await desk.call('imports.begin')
+            return desk.call('imports.classifyBrowserDraft', {
+              token,
+              accounts: accounts.map(({ link, username, password }) => ({ link, username, password }))
+            })
+          }}
+          onImport={async (draft) => {
+            const { token } = await desk.call('imports.begin')
+            await desk.call('imports.commitDraft', { token, draft })
+            await refresh()
+          }}
           onClose={() => setAiDialogOpen(false)}
           onApplied={refresh}
           onRecoveryRequired={recoverAiVault}
-          onOpenSettings={() => setSettings(true)}
+          onOpenSettings={() => setSettings({ tab: 'ai' })}
         />
       )}
       {quick && <QuickPicker accounts={snapshot.accounts} onClose={() => setQuick(false)} />}

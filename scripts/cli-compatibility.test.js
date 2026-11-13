@@ -118,3 +118,56 @@ test('CLI spawn failures, stalled processes, and oversized output settle without
   }
   assert.equal(cliExitError('agy', { code: 2, stderr: 'flags provided but not defined: -disable-slash-commands\nprivate-input' }).message.includes('private-input'), false)
 })
+
+test('Codex resolver falls back to WindowsApps Store app, NVM versions, and shimless npm installs while skipping 0-byte stubs', async () => {
+  const { diagnoseCli } = require('../public/preload/cli-diagnostics')
+  const zeroStub = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1106.1_x64__tag\\app\\resources\\codex.exe'
+  const workingApp = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1103.1_x64__tag\\app\\resources\\codex.exe'
+  const storeResolver = createCliResolver({
+    platform: 'win32',
+    arch: 'x64',
+    env: { ProgramW6432: 'C:\\Program Files' },
+    registryPaths: () => [],
+    files: {
+      readdirSync: dir => dir === 'C:\\Program Files\\WindowsApps'
+        ? ['OpenAI.Codex_26.1103.1_x64__tag', 'OpenAI.Codex_26.1106.1_x64__tag']
+        : [],
+      statSync: file => {
+        if (file === zeroStub) return { isFile: () => true, size: 0 }
+        if (file === workingApp) return { isFile: () => true, size: 1234 }
+        throw new Error('missing')
+      },
+      readFileSync: () => ''
+    }
+  })
+  assert.deepEqual(storeResolver('codex'), { command: workingApp, kind: 'native' })
+
+  const shimlessBinary = 'C:\\nvm\\v22.23.0\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe'
+  const nvmResolver = createCliResolver({
+    platform: 'win32',
+    arch: 'x64',
+    env: { NVM_HOME: 'C:\\nvm' },
+    registryPaths: () => [],
+    files: {
+      readdirSync: dir => dir === 'C:\\nvm' ? ['v22.23.0'] : [],
+      statSync: file => {
+        if (file === shimlessBinary) return { isFile: () => true, size: 1234 }
+        throw new Error('missing')
+      },
+      readFileSync: () => ''
+    }
+  })
+  assert.deepEqual(nvmResolver('codex'), { command: shimlessBinary, kind: 'native' })
+
+  const broken = await diagnoseCli(
+    { cliType: 'codex' },
+    {
+      resolve: () => ({ command: workingApp, kind: 'native' }),
+      help: async () => { throw new Error('Codex CLI 启动失败，请检查安装是否完整') }
+    }
+  )
+  assert.equal(broken.ok, false)
+  assert.equal(broken.location, workingApp)
+  assert.equal(broken.launcher, 'native')
+  assert.match(broken.error, /启动失败/)
+})

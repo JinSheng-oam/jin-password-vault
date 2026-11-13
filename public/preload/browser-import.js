@@ -126,6 +126,21 @@ const DOMAIN_CATEGORY_RULES = [
   }
 ]
 
+const parseFolderPath = (value) => {
+  return String(value || '')
+    .split(/[\\/>]+/)
+    .map((item) => cleanAiImportText(item))
+    .filter(Boolean)
+    .slice(0, 3)
+}
+
+const PASSWORD_HEADERS = ['password', '密码', 'pass', 'login_password', 'pwd']
+const TITLE_HEADERS = ['name', '名称', '标题', 'title', 'account', 'service', 'servicename']
+const LINK_HEADERS = ['url', '网址', '链接', 'originurl', 'actionurl', 'login_uri', 'uri', 'website', 'host', 'webpage']
+const USERNAME_HEADERS = ['username', '用户名', '账号', '帐号', 'user', 'login', 'login_username', 'loginname', 'email']
+const NOTE_HEADERS = ['note', 'notes', '备注', '说明', 'comments', 'comment', 'description', 'extra']
+const FOLDER_HEADERS = ['folder', 'group', 'groupname', 'category', '目录', '分组']
+
 const inferCategoryAndTitle = (link, currentTitle = '') => {
   const hostname = extractHostname(link)
   if (!hostname) return { groupPath: ['浏览器导入'], title: currentTitle || '未命名网站' }
@@ -148,7 +163,9 @@ const inferCategoryAndTitle = (link, currentTitle = '') => {
 const parseNormalizedBrowserText = (content) => {
   const text = String(content || '').trim()
   if (!text) return []
-  const blocks = text.split(/\n\s*(?:记录\s*\d+|记录ID:)/)
+  const blocks = /^记录\s+\d+\s*$/m.test(text)
+    ? text.split(/\n(?=\s*记录\s+\d+\s*(?:\n|$))/)
+    : text.split(/\n(?=\s*记录ID:\s*)/)
   const accounts = []
   let index = 1
   for (const block of blocks) {
@@ -158,6 +175,7 @@ const parseNormalizedBrowserText = (content) => {
     let link = ''
     let username = ''
     let note = ''
+    let folder = ''
     block.split('\n').forEach(line => {
       const idMatch = line.match(/^记录ID:\s*(.+)$/i)
       if (idMatch) sourceId = idMatch[1].trim()
@@ -167,6 +185,8 @@ const parseNormalizedBrowserText = (content) => {
       if (urlMatch) link = urlMatch[1].trim()
       const userMatch = line.match(/^用户名:\s*(.*)$/i)
       if (userMatch) username = userMatch[1].trim()
+      const folderMatch = line.match(/^原分组:\s*(.*)$/i)
+      if (folderMatch) folder = folderMatch[1].trim()
       const noteMatch = line.match(/^备注:\s*(.*)$/i)
       if (noteMatch) note = noteMatch[1].trim()
     })
@@ -177,6 +197,8 @@ const parseNormalizedBrowserText = (content) => {
       link,
       username,
       password: '',
+      folder,
+      group_path: parseFolderPath(folder),
       note
     })
     index++
@@ -198,12 +220,17 @@ const parseBrowserCsvHeuristically = ({ fileName = '', content = '', accounts = 
 
   const groupsMap = new Map()
   const resultAccounts = targetAccounts.map((account, idx) => {
-    const { groupPath, title } = inferCategoryAndTitle(account.link, account.title)
+    const inferred = inferCategoryAndTitle(account.link, account.title)
+    const preservedPath = Array.isArray(account.group_path) && account.group_path.length > 0
+      ? account.group_path
+      : parseFolderPath(account.folder)
+    const groupPath = preservedPath.length > 0 ? preservedPath : inferred.groupPath
+    const title = inferred.title
     const groupKey = groupPath.join(' / ')
     if (!groupsMap.has(groupKey)) {
       groupsMap.set(groupKey, {
         path: groupPath,
-        reason: '根据网址域名及系统名称本地规则自动归纳'
+        reason: preservedPath.length > 0 ? '保留原导出文件分组目录' : '根据网址域名及系统名称本地规则自动归纳'
       })
     }
     return {
@@ -235,9 +262,9 @@ const parseBrowserCsvHeuristically = ({ fileName = '', content = '', accounts = 
 
 const readBrowserPasswordCsv = (content = '') => {
   const rows = parseCsvRows(content)
-  if (rows.length < 2) throw new Error('浏览器密码 CSV 至少需要包含表头和一条记录')
+  if (rows.length < 2) throw new Error('密码 CSV 至少需要包含表头和一条记录')
   const headers = rows[0].map(normalizeCsvHeader)
-  if (!headers.some(value => ['password', '密码', 'pass'].includes(value))) throw new Error('CSV 缺少密码列')
+  if (!headers.some(value => PASSWORD_HEADERS.includes(value))) throw new Error('CSV 缺少密码列')
   const records = rows.slice(1).map((row) => {
     const record = Object.create(null)
     headers.forEach((header, index) => {
@@ -247,11 +274,12 @@ const readBrowserPasswordCsv = (content = '') => {
   })
   const accounts = records
     .map((record, recordIndex) => {
-      const title = pickCsvValue(record, ['name', '名称', '标题', 'title'])
-      const link = pickCsvValue(record, ['url', '网址', '链接', 'originurl', 'actionurl'])
-      const username = pickCsvValue(record, ['username', '用户名', '账号', '帐号', 'user', 'login'], true)
-      const password = pickCsvValue(record, ['password', '密码', 'pass'], true)
-      const note = pickCsvValue(record, ['note', 'notes', '备注', '说明'])
+      const title = pickCsvValue(record, TITLE_HEADERS)
+      const link = pickCsvValue(record, LINK_HEADERS)
+      const username = pickCsvValue(record, USERNAME_HEADERS, true)
+      const password = pickCsvValue(record, PASSWORD_HEADERS, true)
+      const note = pickCsvValue(record, NOTE_HEADERS)
+      const folder = pickCsvValue(record, FOLDER_HEADERS)
       const finalTitle = title || inferBrowserNameFromUrl(link) || username
       return {
         source_id: 'browser-' + (recordIndex + 1),
@@ -259,20 +287,22 @@ const readBrowserPasswordCsv = (content = '') => {
         link,
         username,
         password,
+        folder,
+        group_path: parseFolderPath(folder),
         note
       }
     })
     .filter((item) => item.title || item.link || item.username || item.password || item.note)
   if (accounts.length === 0)
-    throw new Error('未在 CSV 中识别到浏览器密码记录，请确认表头包含 name/url/username/password')
+    throw new Error('未在 CSV 中识别到密码记录，请确认表头包含站点/网址/用户名/密码等列')
   return accounts
 }
 
 const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
   const accounts = readBrowserPasswordCsv(content)
   const normalizedText = [
-    '以下是 Edge/Chrome 浏览器导出的密码记录，请根据网址域名、系统名称和用途智能分组。',
-    '如果无法判断分组，请使用 ["浏览器导入"]。',
+    '以下是浏览器或其他密码管理器导出的密码记录（支持 Edge/Chrome/Firefox/Safari/Bitwarden/1Password/KeePass）。',
+    '如果记录包含“原分组”，请优先保留或规范化目录层级；否则请根据网址域名、系统名称和用途智能分组，无法判断时使用 ["浏览器导入"]。',
     '',
     ...accounts.map((account, index) =>
       [
@@ -281,6 +311,7 @@ const prepareBrowserPasswordImport = ({ fileName = '', content = '' }) => {
         '标题: ' + (account.title || ''),
         '网址: ' + (account.link || ''),
         '用户名: ' + (account.username || ''),
+        account.folder ? '原分组: ' + account.folder : '',
         account.note ? '备注: ' + account.note : ''
       ]
         .filter(Boolean)
@@ -309,5 +340,6 @@ module.exports = {
   inferCategoryAndTitle,
   readBrowserPasswordCsv,
   prepareBrowserPasswordImport,
+  parseNormalizedBrowserText,
   parseBrowserCsvHeuristically
 }

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Alert, Button, Input } from 'antd'
 import { CheckOutlined, CopyOutlined, ToolOutlined } from '@ant-design/icons'
 
-export function CliDiagnostics ({ type, load, copy }) {
+export function CliDiagnostics ({ type, load, copy, headerLeft }) {
   const [report, setReport] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,24 +31,29 @@ export function CliDiagnostics ({ type, load, copy }) {
 
   return (
     <div className="cli-diag-container">
-      <div className="cli-diag-trigger-row">
-        <Button
-          loading={busy}
-          icon={<ToolOutlined />}
-          onClick={handleRun}
-        >
-          诊断 {type} CLI 环境
-        </Button>
-        {report && (
+      <div className="cli-diag-header-row">
+        {headerLeft}
+        <div className="cli-diag-trigger-row">
           <Button
-            type="primary"
-            ghost
-            icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-            onClick={handleCopy}
+            size="small"
+            loading={busy}
+            icon={<ToolOutlined />}
+            onClick={handleRun}
           >
-            {copied ? '已复制' : '复制脱敏诊断'}
+            诊断 {type} CLI 环境
           </Button>
-        )}
+          {report && (
+            <Button
+              size="small"
+              type="primary"
+              ghost
+              icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+              onClick={handleCopy}
+            >
+              {copied ? '已复制' : '复制脱敏诊断'}
+            </Button>
+          )}
+        </div>
       </div>
       {report && (
         <div className="cli-diag-report-area">

@@ -6,13 +6,24 @@ const Home = require('../../src/Home').default
 window.AccountForm = require('../../src/AccountForm').default
 const VaultSettings = require('../../src/Reset').default
 window.AiSettings = require('../../src/settings/AiSettings').default
-window.AiImport = require('../../src/AIImportDialog').default
+window.AIVaultDialog = AIVaultDialog
+window.aiImportDraft = require('../../src/aiImportDraft')
+require('../../src/index.less')
 require('../../src/home.less')
 
 window.mountAiWorkspace = () => {
-  const props = { groupId: 'group/work', accountIds: ['account/work'], groups: [{ _id: 'group/work', name: '工作' }], onApplied: () => { window.appliedCount++ }, onImport: () => {}, onClose: () => ReactDOM.unmountComponentAtNode(document.getElementById('root')) }
-  ReactDOM.render(React.createElement(window.AiImport, { ...props, open: false }), document.getElementById('root'))
-  ReactDOM.render(React.createElement(window.AiImport, { ...props, open: true }), document.getElementById('root'))
+  const props = {
+    groupId: 'group/work',
+    accountIds: ['account/work'],
+    groups: [{ _id: 'group/work', name: '工作' }],
+    existingAccounts: [{ id: 'account/work', title: '工作邮箱', username: 'test@example.com', link: 'https://mail.example.com' }],
+    groupPaths: ['工作'],
+    onApplied: () => { window.appliedCount++ },
+    onImport: () => {},
+    onClose: () => ReactDOM.unmountComponentAtNode(document.getElementById('root'))
+  }
+  ReactDOM.render(React.createElement(AIVaultDialog, { ...props, open: false }), document.getElementById('root'))
+  ReactDOM.render(React.createElement(AIVaultDialog, { ...props, open: true }), document.getElementById('root'))
 }
 
 window.mountAiVault = () => {

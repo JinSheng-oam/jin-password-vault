@@ -2,10 +2,10 @@ import React from 'react'
 import { Alert, AutoComplete, Button, Input, Select, Tag } from 'antd'
 import {
   CodeOutlined,
+  ReloadOutlined,
   RobotOutlined,
   SaveOutlined,
-  ThunderboltOutlined,
-  UploadOutlined
+  ThunderboltOutlined
 } from '@ant-design/icons'
 import { AI_PRESETS } from './settingsDefaults'
 import { CliDiagnostics } from '../CliDiagnostics'
@@ -263,7 +263,7 @@ export default class AiSettings extends React.Component {
                   size="small"
                   type="primary"
                   ghost
-                  icon={<UploadOutlined />}
+                  icon={<RobotOutlined />}
                   onClick={() => {
                     if (this.props.onCancel) this.props.onCancel()
                     if (this.props.onOpenAiImport) this.props.onOpenAiImport()
@@ -322,6 +322,7 @@ export default class AiSettings extends React.Component {
                     placeholder="输入或选择模型"
                   />
                   <Button
+                    icon={<ReloadOutlined />}
                     loading={aiModelLoading}
                     onClick={this.handleFetchModelsOnly}
                     title={isCli ? '检测本地 CLI 模型' : '从服务器拉取模型列表'}
@@ -353,16 +354,16 @@ export default class AiSettings extends React.Component {
               </div>
             ) : (
               <div className="setting-ai-cli-card">
-                <div className="setting-ai-cli-header">
-                  <div className="setting-ai-cli-badge">
-                    <CodeOutlined />
-                    <span>{aiApiMode === 'cli_agy' ? 'Antigravity CLI (本地 agy)' : 'Codex CLI (本地 codex)'}</span>
-                  </div>
-                  <Tag color="cyan">本地免密通道</Tag>
-                </div>
                 <CliDiagnostics
                   key={aiApiMode}
                   type={aiApiMode === 'cli_agy' ? 'agy' : 'codex'}
+                  headerLeft={
+                    <div className="setting-ai-cli-badge">
+                      <CodeOutlined />
+                      <span>{aiApiMode === 'cli_agy' ? 'Antigravity CLI (本地 agy)' : 'Codex CLI (本地 codex)'}</span>
+                      <Tag color="cyan" className="setting-ai-cli-tag">本地免密通道</Tag>
+                    </div>
+                  }
                   load={window.services.getLocalCliDiagnostics}
                   copy={(text) => {
                     window.utools.copyText(text)
@@ -382,17 +383,17 @@ export default class AiSettings extends React.Component {
             )}
 
             <div className="setting-ai-actions">
-              <Button type="primary" icon={<SaveOutlined />} onClick={this.handleSaveAiSettings}>
-                保存配置
-              </Button>
-              <Button loading={aiTesting} icon={<ThunderboltOutlined />} onClick={this.handleTestAiConnection}>
-                {isCli ? '测试 CLI 并同步模型' : '测试连通性并拉取模型'}
-              </Button>
               {!isCli && (
-                <Button disabled={!aiApiKey} onClick={this.handleClearAiApiKey}>
+                <Button className="setting-ai-clear-btn" disabled={!aiApiKey} onClick={this.handleClearAiApiKey}>
                   清除 Key
                 </Button>
               )}
+              <Button loading={aiTesting} icon={<ThunderboltOutlined />} onClick={this.handleTestAiConnection}>
+                {isCli ? '测试 CLI 并同步模型' : '测试连通性并拉取模型'}
+              </Button>
+              <Button type="primary" icon={<SaveOutlined />} onClick={this.handleSaveAiSettings}>
+                保存配置
+              </Button>
             </div>
           </div>
         )}

@@ -12,7 +12,19 @@ async function main () {
     const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/ai-vault-ui.js'), output: { path: out, filename: 'ui.js', publicPath: 'http://ai-vault.test/' }, plugins: [], optimization: { minimize: false } })
     compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
   })
-  const browser = await chromium.launch({ headless: true })
+  let browser
+  try {
+    browser = await chromium.launch({ headless: true })
+  } catch (err) {
+    if (process.platform !== 'win32') throw err
+    for (const channel of ['msedge', 'chrome']) {
+      try {
+        browser = await chromium.launch({ headless: true, channel })
+        break
+      } catch (_) {}
+    }
+    if (!browser) throw err
+  }
   try {
     for (const viewport of [{ width: 800, height: 600 }, { width: 683, height: 358 }, { width: 360, height: 600 }]) {
       const page = await browser.newPage({ viewport })
@@ -71,45 +83,53 @@ async function main () {
       await page.addScriptTag({ path: path.join(out, 'ui.js') })
       if (viewport.width === 800) {
         const importPolicy = await page.evaluate(() => {
-          const importer = new window.AiImport({ existingAccounts: [{ id: 'account/card', title: 'Card', username: 'fictional-number', templateType: 'card' }] })
-          const decision = importer.buildDraft({ accounts: [{ title: 'Card', username: 'fictional-number' }] }).accountDecisions[0].action
+          const { buildImportDraftSync, mergeBrowserCredentials } = window.aiImportDraft
+          const decision = buildImportDraftSync({ accounts: [{ title: 'Card', username: 'fictional-number' }] }, { existingAccounts: [{ id: 'account/card', title: 'Card', username: 'fictional-number', templateType: 'card' }] }).accountDecisions[0].action
           let passwordReads = 0
           const existingLogin = { id: 'account/login', title: 'Old title', username: ' user@example.invalid ', link: 'https://old.invalid/login', getPassword: () => { passwordReads++; return ' exact secret ' } }
-          const credentialImporter = new window.AiImport({ existingAccounts: [existingLogin] })
-          const credentialMatch = credentialImporter.buildDraft({ accounts: [{ title: 'New title', username: 'USER@example.invalid', password: ' exact secret ', link: 'https://new.invalid/' }] }).accountDecisions[0]
-          const mismatchedPassword = credentialImporter.buildDraft({ accounts: [{ title: 'Different', username: 'USER@example.invalid', password: 'other secret', link: 'https://different.invalid/' }] }).accountDecisions[0]
-          const repeatedRows = new window.AiImport({ existingAccounts: [] }).buildDraft({ accounts: [
+          const credentialMatch = buildImportDraftSync({ accounts: [{ title: 'New title', username: 'USER@example.invalid', password: ' exact secret ', link: 'https://new.invalid/' }] }, { existingAccounts: [existingLogin] }).accountDecisions[0]
+          const mismatchedPassword = buildImportDraftSync({ accounts: [{ title: 'Different', username: 'USER@example.invalid', password: 'other secret', link: 'https://different.invalid/' }] }, { existingAccounts: [existingLogin] }).accountDecisions[0]
+          const repeatedDraft = buildImportDraftSync({ accounts: [
             { title: 'First', username: ' user@example.invalid ', password: 'same secret' },
             { title: 'Second', username: 'USER@example.invalid', password: 'same secret' }
-          ] }).accountDecisions
-          const skippedRowsAfterSelectAll = new window.AiImport({ existingAccounts: [] })
-          skippedRowsAfterSelectAll.state.accountDecisions = repeatedRows.map(item => ({ ...item, selected: false }))
+          ] }, { existingAccounts: [] })
+          const repeatedRows = repeatedDraft.accountDecisions
+          const skippedRowsAfterSelectAll = new window.AIVaultDialog({ existingAccounts: [] })
+          skippedRowsAfterSelectAll.state.importDraft = { ...repeatedDraft, accountDecisions: repeatedRows.map(item => ({ ...item, selected: false })) }
           skippedRowsAfterSelectAll.setState = update => {
             const next = typeof update === 'function' ? update(skippedRowsAfterSelectAll.state, skippedRowsAfterSelectAll.props) : update
             skippedRowsAfterSelectAll.state = { ...skippedRowsAfterSelectAll.state, ...next }
           }
           skippedRowsAfterSelectAll.handleSelectAllDraft()
-          const manuallySelectedDuplicate = new window.AiImport({ existingAccounts: [] })
-          manuallySelectedDuplicate.state.accountDecisions = repeatedRows
+          const manuallySelectedDuplicate = new window.AIVaultDialog({ existingAccounts: [] })
+          manuallySelectedDuplicate.state.importDraft = { ...repeatedDraft, accountDecisions: repeatedRows }
           manuallySelectedDuplicate.setState = update => {
             const next = typeof update === 'function' ? update(manuallySelectedDuplicate.state, manuallySelectedDuplicate.props) : update
             manuallySelectedDuplicate.state = { ...manuallySelectedDuplicate.state, ...next }
           }
           manuallySelectedDuplicate.handleDecisionSelect(1, true)
-          importer.state.sourceType = 'browser_password'
-          importer.state.browserCredentials = [{ source_id: 'browser-1', username: ' user ', password: ' secret ', link: 'https://fixture.invalid/' }]
-          const merged = importer.mergeBrowserCredentials({ accounts: [{ source_id: 'browser-1', username: 'AI-modified', password: 'AI-value', link: 'https://wrong.invalid/' }] }).accounts[0]
+          const merged = mergeBrowserCredentials(
+            { accounts: [{ source_id: 'browser-1', username: 'AI-modified', password: 'AI-value', link: 'https://wrong.invalid/' }] },
+            'browser_password',
+            [{ source_id: 'browser-1', username: ' user ', password: ' secret ', link: 'https://fixture.invalid/' }]
+          ).accounts[0]
           let rejectsUnknown = false
-          try { importer.mergeBrowserCredentials({ accounts: [{ source_id: 'unknown' }] }) } catch (_) { rejectsUnknown = true }
+          try {
+            mergeBrowserCredentials(
+              { accounts: [{ source_id: 'unknown' }] },
+              'browser_password',
+              [{ source_id: 'browser-1', username: ' user ', password: ' secret ', link: 'https://fixture.invalid/' }]
+            )
+          } catch (_) { rejectsUnknown = true }
           return {
             decision,
             credentialMatch: { action: credentialMatch.action, targetId: credentialMatch.targetId, reason: credentialMatch.duplicateReason },
             mismatchedPassword: mismatchedPassword.action,
             repeatedRows: repeatedRows.map(item => ({ action: item.action, selected: item.selected })),
-            selectAllRows: skippedRowsAfterSelectAll.state.accountDecisions.map(item => ({ action: item.action, selected: item.selected })),
+            selectAllRows: skippedRowsAfterSelectAll.state.importDraft.accountDecisions.map(item => ({ action: item.action, selected: item.selected })),
             manualSelectDuplicate: {
-              action: manuallySelectedDuplicate.state.accountDecisions[1].action,
-              selected: manuallySelectedDuplicate.state.accountDecisions[1].selected
+              action: manuallySelectedDuplicate.state.importDraft.accountDecisions[1].action,
+              selected: manuallySelectedDuplicate.state.importDraft.accountDecisions[1].selected
             },
             passwordReads,
             merged,
@@ -145,12 +165,20 @@ async function main () {
               return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }
             }
             const wrap = document.querySelector('.ant-modal-wrap')
-            return { modal: rect('.ant-modal-content'), footer: rect('.ant-modal-footer'), compose: rect('.ai-vault-compose-box'), wrapOverflow: wrap.scrollHeight - wrap.clientHeight }
+            const composeEl = document.querySelector('.ai-vault-compose-box')
+            return {
+              modal: rect('.ant-modal-content'),
+              compose: rect('.ai-vault-compose-box'),
+              hasModalFooter: Boolean(document.querySelector('.ai-vault-modal .ant-modal-footer')),
+              actionsInsideCompose: Boolean(composeEl && composeEl.querySelector('.ai-vault-compose-vault-actions')),
+              wrapOverflow: wrap.scrollHeight - wrap.clientHeight
+            }
           })
+          assert.equal(layout.hasModalFooter, false, JSON.stringify(layout))
+          assert.equal(layout.actionsInsideCompose, true, JSON.stringify(layout))
           assert.ok(layout.modal.top >= 0 && layout.modal.bottom <= size.height + 1, JSON.stringify(layout))
           assert.ok(layout.modal.left >= 0 && layout.modal.right <= size.width + 1, JSON.stringify(layout))
-          assert.ok(layout.compose.bottom <= layout.footer.top + 1, JSON.stringify(layout))
-          assert.ok(layout.footer.bottom <= size.height + 1 && layout.wrapOverflow <= 1, JSON.stringify(layout))
+          assert.ok(layout.compose.bottom <= layout.modal.bottom + 1 && layout.wrapOverflow <= 1, JSON.stringify(layout))
           assert.equal(await page.getByRole('textbox', { name: '管理指令' }).inputValue(), '补充工作账号说明，并更换密码')
           await page.screenshot({ path: path.join(out, 'resize-' + size.width + 'x' + size.height + '.png') })
         }
@@ -196,10 +224,18 @@ async function main () {
       await page.screenshot({ path: path.join(out, 'preview-' + viewport.width + 'x' + viewport.height + '.png') })
       const boxes = await page.evaluate(() => {
         const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right, left: r.left } }
-        return { modal: rect('.ant-modal-content'), footer: rect('.ant-modal-footer'), pageWidth: document.documentElement.scrollWidth, width: innerWidth, height: innerHeight }
+        return {
+          modal: rect('.ant-modal-content'),
+          actions: rect('.ai-vault-preview-actions'),
+          hasModalFooter: Boolean(document.querySelector('.ai-vault-modal .ant-modal-footer')),
+          pageWidth: document.documentElement.scrollWidth,
+          width: innerWidth,
+          height: innerHeight
+        }
       })
+      assert.equal(boxes.hasModalFooter, false, JSON.stringify(boxes))
       assert.ok(boxes.modal.top >= 0 && boxes.modal.bottom <= boxes.height + 1, JSON.stringify(boxes))
-      assert.ok(boxes.footer.bottom <= boxes.height + 1, JSON.stringify(boxes))
+      assert.ok(boxes.actions.bottom <= boxes.modal.bottom + 1 && boxes.actions.bottom <= boxes.height + 1, JSON.stringify(boxes))
       assert.ok(boxes.pageWidth <= boxes.width, JSON.stringify(boxes))
       await page.getByRole('button', { name: /应用所选调整/ }).click()
       assert.equal(await page.evaluate(() => window.appliedCount), 1)
@@ -207,43 +243,84 @@ async function main () {
       assert.ok(!(await page.evaluate(() => JSON.stringify(window.sentArgs))).includes('local-generated-password'))
       await page.getByRole('button', { name: '撤销最近一批' }).click()
       assert.equal(await page.evaluate(() => window.undoCount), 1)
-      await page.getByRole('button', { name: 'Close' }).click()
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
       await page.evaluate(() => {
         localStorage.setItem('aiImport.apiMode', 'responses')
+        localStorage.setItem('aiImport.model', 'shared-test-model')
         localStorage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['test-model'] }))
         window.workspaceCloseCount = 0
         const analyze = window.services.aiVault.analyze
         window.services.aiVault.analyze = args => new Promise(resolve => { window.releaseWorkspaceAi = async () => resolve(await analyze(args)) })
         window.services.aiVault.close = () => { window.workspaceCloseCount++ }
+        window.services.buildAiImportPrompt = () => 'prompt'
+        window.services.prepareBrowserPasswordImport = ({ fileName }) => ({
+          sourceType: 'browser_password',
+          fileName: fileName || 'passwords.csv',
+          count: 1,
+          content: '[{"title":"GitHub","link":"https://github.com","username":"octo","folder":["开发"]}]',
+          credentials: [{ title: 'GitHub', link: 'https://github.com', username: 'octo', password: 'local-csv-password', group_path: ['开发'] }]
+        })
+        window.services.parseBrowserCsvHeuristically = () => ({
+          summary: '本地识别到 1 条浏览器密码记录',
+          confidence: 'medium',
+          groups: [{ path: ['开发'], reason: '来源分组' }],
+          accounts: [{ title: 'GitHub', link: 'https://github.com', username: 'octo', group_path: ['开发'], remark: '' }],
+          warnings: [],
+          meta: { sourceType: 'browser_password', fileName: 'passwords.csv', mode: 'local' }
+        })
+        window.services.analyzeImportWithAI = async ({ sourceType, fileName, content }) => ({
+          summary: 'AI 提取到 1 条账号草稿',
+          confidence: 'high',
+          groups: [{ path: ['开发'], reason: '用途归类' }],
+          accounts: [{ source_id: 'text-1', title: 'GitHub', link: 'https://github.com', username: 'octo', password: 'ai-text-password', group_path: ['开发'], remark: content }],
+          warnings: [],
+          meta: { sourceType, fileName: fileName || '粘贴文本' }
+        })
+        window.services.parseHeuristicAccounts = ({ content }) => ({
+          summary: '本地识别到 1 条账号草稿',
+          confidence: 'medium',
+          groups: [{ path: ['AI 导入'], reason: '默认分组' }],
+          accounts: [{ title: 'GitHub', link: 'https://github.com', username: 'octo', password: 'local-text-password', group_path: ['AI 导入'], remark: content }],
+          warnings: [],
+          meta: { sourceType: 'text', fileName: '粘贴文本', mode: 'local' }
+        })
         window.mountAiWorkspace()
       })
-      const source = page.getByPlaceholder('粘贴登录信息、服务器配置、账号资料、邮件内容、备忘等文本')
-      await source.fill('虚构账号导入草稿')
-      await page.screenshot({ path: path.join(out, 'workspace-import-' + viewport.width + 'x' + viewport.height + '.png'), animations: 'disabled' })
-      await page.getByText('管理密码库', { exact: true }).click()
-      assert.equal(await page.getByRole('dialog').count(), 1)
-      await page.getByRole('textbox', { name: '管理指令' }).fill('整理虚构账号说明')
+      const composeBoxInput = page.getByRole('textbox', { name: '管理指令' })
+      await composeBoxInput.waitFor()
+      const emptyBarHeight = await page.locator('.ai-vault-compose-bar').evaluate(el => el.offsetHeight)
+      await composeBoxInput.fill('整理虚构账号说明')
+      const typedBarHeight = await page.locator('.ai-vault-compose-bar').evaluate(el => el.offsetHeight)
+      if (viewport.width === 800) {
+        assert.ok(typedBarHeight <= 40 && typedBarHeight === emptyBarHeight, JSON.stringify({ emptyBarHeight, typedBarHeight }))
+      }
+      assert.equal(await page.locator('.ai-vault-model-tag').innerText(), 'shared-test-model')
       await page.getByRole('button', { name: /发\s*送/ }).click()
-      await page.getByRole('status').filter({ hasText: '正在生成调整草案' }).waitFor()
-      assert.equal(await page.getByRole('radio', { name: '导入账号', exact: true }).isDisabled(), true)
+      await page.getByRole('status').filter({ hasText: '正在处理请求…' }).waitFor()
+      assert.equal(await page.getByRole('button', { name: /提取导入/ }).isDisabled(), true)
       await page.evaluate(() => window.releaseWorkspaceAi())
       await page.getByText('已生成草案，请预览后确认。', { exact: true }).waitFor()
-      await page.getByRole('textbox', { name: '管理指令' }).fill('待发送的追问')
-      await page.getByText('导入账号', { exact: true }).click()
-      assert.equal(await source.inputValue(), '虚构账号导入草稿')
-      assert.equal(await page.getByRole('button', { name: '开始分析' }).isVisible(), true)
-      await page.getByRole('combobox', { name: 'AI 模型', exact: true }).fill('shared-test-model')
-      await page.getByText('管理密码库', { exact: true }).click()
-      assert.equal(await page.getByRole('textbox', { name: '管理指令' }).inputValue(), '待发送的追问')
-      assert.equal(await page.getByText('调整预览（2）', { exact: true }).isVisible(), true)
-      assert.equal(await page.locator('.ai-vault-model-tag').innerText(), 'shared-test-model')
-      assert.equal(await page.evaluate(() => window.workspaceCloseCount), 0)
-      const managerBox = await page.locator('.ai-workspace-manager').boundingBox()
-      assert.ok(managerBox.y >= 0 && managerBox.y + managerBox.height <= viewport.height + 1)
-      const footerBox = await page.getByRole('button', { name: /应用所选调整/ }).boundingBox()
-      const composeBox = await page.locator('.ai-vault-compose-box').boundingBox()
-      assert.ok(composeBox.y + composeBox.height <= footerBox.y + 1)
+      await composeBoxInput.fill('GitHub octo https://github.com')
+      await page.getByRole('button', { name: /提取导入/ }).click()
+      await page.getByRole('button', { name: '批量设分组 (1)' }).waitFor()
+      assert.equal(await page.getByRole('button', { name: '导入 1 条到密码库' }).isVisible(), true)
+      if (viewport.width < 960) {
+        await page.getByText('对话与导入', { exact: true }).click()
+      }
       await page.screenshot({ path: path.join(out, 'workspace-' + viewport.width + 'x' + viewport.height + '.png'), animations: 'disabled' })
+      const workspaceLayout = await page.evaluate(() => {
+        const modal = document.querySelector('.ai-vault-modal .ant-modal-content').getBoundingClientRect()
+        const compose = document.querySelector('.ai-vault-compose-box').getBoundingClientRect()
+        return {
+          hasModalFooter: Boolean(document.querySelector('.ai-vault-modal .ant-modal-footer')),
+          actionsInsideCompose: Boolean(document.querySelector('.ai-vault-compose-box .ai-vault-compose-vault-actions')),
+          composeBottom: compose.bottom,
+          modalBottom: modal.bottom
+        }
+      })
+      assert.equal(workspaceLayout.hasModalFooter, false, JSON.stringify(workspaceLayout))
+      assert.equal(workspaceLayout.actionsInsideCompose, true, JSON.stringify(workspaceLayout))
+      assert.ok(workspaceLayout.composeBottom <= workspaceLayout.modalBottom + 1, JSON.stringify(workspaceLayout))
       await page.getByRole('button', { name: 'Close', exact: true }).click()
       assert.equal(await page.evaluate(() => window.workspaceCloseCount), 1)
       console.log('PASS unified AI import/management preserves drafts and gates pending work ' + viewport.width + 'x' + viewport.height)
@@ -355,45 +432,17 @@ async function main () {
           window.services.checkLocalCli = async () => ({ ok: false, error: 'fixture CLI unavailable' })
           await settings.handleFetchModelsOnly()
           const failure = settings.state.aiTestResult
-          storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['wrong-api-model'] }))
-          const importer = sync(new window.AiImport({ open: true }))
-          const importIgnoredLegacyCache = importer.readCachedModels().models.length === 0
-          window.services.checkLocalCli = async () => ({ ok: true, models: ['fixture-b'], defaultModel: 'fixture-b' })
-          await importer.handleFetchModels()
-          const importModel = importer.state.model
-          const importOptions = importer.state.modelOptions
-          const nativeTimeout = window.setTimeout
-          let timeoutState
-          try {
-            window.setTimeout = (callback, ms, ...args) => nativeTimeout(callback, ms === 25000 ? 5 : ms, ...args)
-            window.services.checkLocalCli = () => new Promise(() => {})
-            await importer.handleFetchModels(true)
-            timeoutState = { loading: importer.state.modelListLoading, error: importer.state.errorMessage }
-          } finally { window.setTimeout = nativeTimeout }
-          window.services.checkLocalCli = async () => ({ ok: true, models: ['fixture-retry'] })
-          await importer.handleFetchModels()
-          const retryModel = importer.state.model
-          let release
-          window.services.checkLocalCli = () => new Promise(resolve => { release = resolve })
-          const pending = importer.handleFetchModels()
-          importer.handleBaseUrlChange({ target: { value: 'https://fixture.example/v1' } })
-          await pending
-          release({ ok: true, models: ['stale-model'] })
-          await Promise.resolve()
-          return { ignoredLegacyCache, importIgnoredLegacyCache, refreshed, failure, apiCalls, importModel, importOptions, timeoutState, retryModel, staleIgnored: !importer.state.modelOptions.includes('stale-model'), loading: importer.state.modelListLoading }
+          const draft = await window.aiImportDraft.buildImportDraft(
+            { summary: 'test', groups: [{ path: ['开发'], reason: '源文件夹' }], accounts: [{ title: '工作邮箱', username: 'test@example.com', link: 'https://mail.example.com', password: 'p1', group_path: ['工作'] }], warnings: [], meta: { sourceType: 'browser_password' } },
+            { sourceType: 'browser_password', existingAccounts: [{ id: 'account/work', title: '工作邮箱', username: 'test@example.com', link: 'https://mail.example.com', getPassword: () => 'p1' }] }
+          )
+          return { ignoredLegacyCache, refreshed, failure, apiCalls, duplicateAction: draft.accountDecisions[0].browserAction }
         })
         assert.equal(cliModels.ignoredLegacyCache, true)
-        assert.equal(cliModels.importIgnoredLegacyCache, true)
         assert.deepEqual(cliModels.refreshed, { models: ['fixture-a', 'fixture-b'], model: 'fixture-b', source: 'cli_codex' })
         assert.deepEqual(cliModels.failure, { success: false, message: 'fixture CLI unavailable' })
         assert.equal(cliModels.apiCalls, 0)
-        assert.equal(cliModels.importModel, 'fixture-b')
-        assert.deepEqual(cliModels.importOptions, ['fixture-b'])
-        assert.equal(cliModels.timeoutState.loading, false)
-        assert.match(cliModels.timeoutState.error, /超时/)
-        assert.equal(cliModels.retryModel, 'fixture-retry')
-        assert.equal(cliModels.staleIgnored, true)
-        assert.equal(cliModels.loading, false)
+        assert.equal(cliModels.duplicateAction, 'duplicate')
         const agyCompatibility = await page.evaluate(async () => {
           const storage = window.localStorage
           storage.setItem('aiImport.apiMode', 'cli_agy'); storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['API-only-model'], source: 'responses' }))
@@ -413,19 +462,16 @@ async function main () {
           const old = settings.handleFetchModelsOnly()
           settings.handleAiDraftChange('aiBaseUrl', 'cli://changed')
           release({ ok: true, models: ['late-agy-model'] }); await old
-          const importer = sync(new window.AiImport({ open: true }))
-          storage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['codex-only'], source: 'cli_codex' }))
           const remove = window.services.removeSecureSetting
           window.services.removeSecureSetting = () => { throw new Error('fictional storage unavailable') }
           settings.state.aiTesting = true; settings.handleClearAiApiKey()
           window.services.removeSecureSetting = remove
-          return { isolated, savedWithoutKeyStorage, manual: settings.state.aiModel, models: settings.state.aiModels, importerIsolated: importer.readCachedModels('cli_agy').models.length === 0, busy: settings.state.aiModelLoading || settings.state.aiTesting }
+          return { isolated, savedWithoutKeyStorage, manual: settings.state.aiModel, models: settings.state.aiModels, busy: settings.state.aiModelLoading || settings.state.aiTesting }
         })
         assert.equal(agyCompatibility.isolated, true)
         assert.equal(agyCompatibility.savedWithoutKeyStorage, true)
         assert.equal(agyCompatibility.manual, 'manual-agy-model')
         assert.deepEqual(agyCompatibility.models, [])
-        assert.equal(agyCompatibility.importerIsolated, true)
         assert.equal(agyCompatibility.busy, false)
         console.log('PASS CLI settings/import use discovered models, replace legacy cache and never fall back to API')
         await page.evaluate(() => {
@@ -439,6 +485,19 @@ async function main () {
         const oldPassword = page.getByPlaceholder('输入旧的开门密码')
         await oldPassword.fill('fictional-settings-draft')
         await page.getByText('AI 设置', { exact: true }).click()
+        await page.getByRole('button', { name: 'Codex CLI', exact: true }).click()
+        const aiSettingsLayout = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+          singleLineCliHeader: (() => {
+            const badge = document.querySelector('.setting-ai-cli-badge')?.getBoundingClientRect()
+            const trigger = document.querySelector('.cli-diag-trigger-row')?.getBoundingClientRect()
+            return Boolean(badge && trigger && Math.abs(badge.top - trigger.top) <= 8)
+          })()
+        }))
+        assert.ok(aiSettingsLayout.scrollWidth <= aiSettingsLayout.innerWidth, JSON.stringify(aiSettingsLayout))
+        assert.equal(aiSettingsLayout.singleLineCliHeader, true, JSON.stringify(aiSettingsLayout))
+        await page.screenshot({ path: path.join(out, 'settings-ai-800x600.png'), animations: 'disabled' })
         await page.getByText('安全与密码', { exact: true }).click()
         assert.equal(await oldPassword.inputValue(), 'fictional-settings-draft')
         await page.getByText('系统与高级', { exact: true }).click()

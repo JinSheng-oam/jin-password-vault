@@ -2,13 +2,33 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { isLoginEntry } = require('./entry-policy')
-const { entryTags } = require('./entry-tags')
+const { entryTags, normalizeTags } = require('./entry-tags')
 
 const TYPES = ['create_group', 'rename_group', 'move_group', 'move_account', 'update_account', 'replace_password', 'delete_account', 'delete_group']
-const FIELDS = ['title', 'username', 'link', 'remark']
+const TEXT_FIELDS = ['title', 'username', 'link', 'remark']
+const FIELDS = [...TEXT_FIELDS, 'tags', 'favorite']
 const clone = value => JSON.parse(JSON.stringify(value))
 const token = () => crypto.randomBytes(16).toString('hex')
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
+const parseTagsInput = value => {
+  if (Array.isArray(value)) return normalizeTags(value)
+  const text = String(value || '').trim()
+  if (!text) return []
+  if (text.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return normalizeTags(parsed)
+    } catch (_) {}
+  }
+  return normalizeTags(text.split(/[,，、;；\s/]+/))
+}
+const parseFavoriteInput = value => {
+  if (typeof value === 'boolean') return value
+  const normalized = String(value || '').trim().toLowerCase()
+  if (['true', '1', 'yes', 'y', 'on', '是', '收藏', '常用'].includes(normalized)) return true
+  if (['false', '0', 'no', 'n', 'off', '', '否', '取消收藏', '不收藏', '普通'].includes(normalized)) return false
+  throw new Error('favorite 字段值必须为 true 或 false')
+}
 const checked = result => assert(result && result.ok && !result.error, '数据库写入失败')
 const fingerprint = docs => crypto.createHash('sha256').update(JSON.stringify(docs.slice().sort((a, b) => a._id.localeCompare(b._id)))).digest('hex')
 const parseAssistantJson = response => {
@@ -60,7 +80,7 @@ const INSTRUCTIONS = `你是密码库整理助手，用中文回答。只生成�
 所有操作完整提供 type,id,targetId,field,value,reason，不适用字段为空字符串。
 现有对象用快照中的准确 id。创建分组的 id 使用 new: 开头且唯一，value 是名称，targetId 是父分组 id 或空字符串。
 rename_group 的 value 是新名称。move_group 的 targetId 是新父分组或空字符串。move_account 的 targetId 必须是目标分组。
-update_account 的 field 仅为 title、username、link、remark，value 是新值。replace_password 仅指定账号 id，value 必须为空，新密码由用户在本机填写。
+update_account 的 field 可为 title、username、link、remark、tags（多个标签用英文逗号分隔，如“工作, 常用”）、favorite（"true" 或 "false"），value 是新值。replace_password 仅指定账号 id，value 必须为空，新密码由用户在本机填写。
 不得输出密码、验证码密钥、历史密码或可执行代码。不得改写分析范围之外的记录。只可使用目标分组目录指定迁移目标。
 delete_group 只能删除最终为空的分组，必须先明确迁移所有账号和子分组。不存在的对象不得臆造。
 后续对话修订时返回完整替换草案，不能假定上一份草案已经执行。`
@@ -139,7 +159,19 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     const publicData = {
       groups: groups.filter(g => groupSet.has(g._id)).map(g => ({ id: g._id, name: g.name, parentId: g.parentId || '' })),
       destinations: groups.map(g => ({ id: g._id, name: g.name, parentId: g.parentId || '' })),
-      accounts: selected.map(a => ({ id: a._id, groupId: a.groupId, ...Object.fromEntries(FIELDS.map(f => [f, readField(a, f, key)])) }))
+      accounts: selected.map(a => {
+        const remark = readField(a, 'remark', key)
+        return {
+          id: a._id,
+          groupId: a.groupId,
+          title: readField(a, 'title', key),
+          username: readField(a, 'username', key),
+          link: readField(a, 'link', key),
+          remark,
+          tags: entryTags({ ...a, remark }),
+          favorite: Boolean(a.favorite)
+        }
+      })
     }
     assert(JSON.stringify(publicData).length <= 120000, '分析范围过大，请选择更小的分组或账号范围')
     contexts.clear(); previews.clear()
@@ -202,9 +234,25 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
       }
       if (op.type === 'update_account') {
         assert(FIELDS.includes(op.field), '不允许修改该账号字段')
-        if (op.field === 'remark' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: readField(doc, 'remark', key) }); doc.tagsVersion = 1 }
-        row.field = op.field; row.before = readField(doc, op.field, key); row.after = op.value
-        doc[op.field] = op.value ? encrypt(key, op.value) : ''
+        if (op.field === 'tags') {
+          const currentTags = entryTags({ ...doc, remark: readField(doc, 'remark', key) })
+          const nextTags = parseTagsInput(op.value)
+          row.field = 'tags'
+          row.before = currentTags.join(', ')
+          row.after = nextTags.join(', ')
+          doc.tags = nextTags
+          doc.tagsVersion = 1
+        } else if (op.field === 'favorite') {
+          const nextFavorite = parseFavoriteInput(op.value)
+          row.field = 'favorite'
+          row.before = doc.favorite ? '已收藏' : '未收藏'
+          row.after = nextFavorite ? '已收藏' : '未收藏'
+          doc.favorite = nextFavorite
+        } else {
+          if (op.field === 'remark' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: readField(doc, 'remark', key) }); doc.tagsVersion = 1 }
+          row.field = op.field; row.before = readField(doc, op.field, key); row.after = op.value
+          doc[op.field] = op.value ? encrypt(key, op.value) : ''
+        }
       }
       if (op.type === 'replace_password') {
         assert(!op.value, '新密码必须在本机预览中填写，不能由 AI 返回')

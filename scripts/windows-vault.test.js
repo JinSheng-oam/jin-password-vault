@@ -417,3 +417,59 @@ test('two independent clients upgrade, sync full recovery and preserve encrypted
   for (const item of info.snapshots) await first.call('sync.manage', {action: 'preview', snapshotId: item.id});
   assert.equal((await first.call('accounts.get', {id: account.id})).password, 'fictional-after');
 });
+
+test('multi-password-manager CSV preserves folders and analyzeDesktopImport batches >60 rows with local fallback', async () => {
+  const { prepareBrowserPasswordImport } = require('../public/preload/browser-import');
+  const { analyzeDesktopImport } = require('../windows/main/import-ai');
+
+  const bitwardenCsv = [
+    'folder,favorite,type,name,notes,fields,login_uri,login_username,login_password',
+    '"工作 / 代码库",1,login,GitHub,"SSH + Token","",https://github.com,octo,bw-secret-1'
+  ].join('\n');
+  const bwPrepared = prepareBrowserPasswordImport({ fileName: 'bitwarden.csv', content: bitwardenCsv });
+  assert.equal(bwPrepared.count, 1);
+  assert.deepEqual(bwPrepared.accounts[0].group_path, ['工作', '代码库']);
+  assert.ok(!bwPrepared.content.includes('bw-secret-1'));
+
+  const keepassCsv = [
+    '"Group","Title","Username","Password","URL","Notes"',
+    '"Root/Finance/Bank","Example Bank","bank-user","kp-secret-2","https://bank.invalid","Primary"'
+  ].join('\n');
+  const kpPrepared = prepareBrowserPasswordImport({ fileName: 'keepass.csv', content: keepassCsv });
+  assert.equal(kpPrepared.count, 1);
+  assert.deepEqual(kpPrepared.accounts[0].group_path, ['Root', 'Finance', 'Bank']);
+  assert.ok(!kpPrepared.content.includes('kp-secret-2'));
+
+  const rows = ['name,url,username,password,folder'];
+  for (let i = 0; i < 65; i++) {
+    rows.push(`Site ${i},https://site${i}.example.invalid,user${i},secret-${i},Work / Batch`);
+  }
+  const bulkPrepared = prepareBrowserPasswordImport({ fileName: 'chrome.csv', content: rows.join('\n') });
+  let batchCalls = 0;
+  const batched = await analyzeDesktopImport(
+    { model: 'fixture-model', apiMode: 'responses' },
+    { sourceType: 'browser_password', fileName: bulkPrepared.fileName, content: bulkPrepared.content },
+    async (requestArg) => {
+      batchCalls++;
+      const payload = requestArg?.messages?.[0]?.content || '';
+      const ids = [...String(payload).matchAll(/记录ID: (browser-\d+)/g)].map(m => m[1]);
+      return JSON.stringify({
+        groups: [{ path: ['Work', 'Batch'] }],
+        accounts: ids.map(source_id => ({ source_id, group_path: ['Work', 'Batch'], title: source_id, username: '', password: '', link: '', remark: '' })),
+        warnings: []
+      });
+    }
+  );
+  assert.equal(batchCalls, 2);
+  assert.equal(batched.accounts.length, 65);
+  assert.deepEqual(batched.accounts[0].group_path, ['Work', 'Batch']);
+
+  const fallbackResult = await analyzeDesktopImport(
+    { model: 'fixture-model', apiMode: 'responses' },
+    { sourceType: 'browser_password', fileName: kpPrepared.fileName, content: kpPrepared.content },
+    async () => { throw new Error('network down'); }
+  );
+  assert.equal(fallbackResult.accounts.length, 1);
+  assert.deepEqual(fallbackResult.accounts[0].group_path, ['Root', 'Finance', 'Bank']);
+  assert.ok(fallbackResult.warnings.some(w => /本地|自动/.test(w)));
+});

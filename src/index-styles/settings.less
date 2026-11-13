@@ -969,6 +969,22 @@
   }
 
   // AI 设置面板专有样式
+  .setting-ai-config-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    .setting-panel-header {
+      margin-bottom: 0;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .setting-field {
+      margin-bottom: 0;
+    }
+    .setting-field-label {
+      margin-bottom: 6px;
+    }
+  }
   .setting-ai-header-extra {
     margin-left: auto;
     display: flex;
@@ -984,10 +1000,12 @@
   .setting-ai-presets {
     display: flex;
     flex-wrap: wrap;
-    gap: @setting-gap-sm;
+    gap: 8px;
     padding-top: 2px;
   }
   .setting-ai-preset-chip {
+    height: 28px;
+    padding: 0 11px;
     border-radius: 6px;
     font-size: 12px;
     font-weight: 500;
@@ -1009,14 +1027,17 @@
   }
   .setting-ai-row-grid {
     display: grid;
-    grid-template-columns: 200px 1fr;
-    gap: 12px;
+    grid-template-columns: 210px 1fr;
+    gap: 14px;
     align-items: flex-start;
+    .ant-select {
+      width: 100%;
+    }
   }
   .setting-ai-credentials-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    gap: 14px;
     align-items: flex-start;
   }
   @media (max-width: 600px) {
@@ -1037,21 +1058,29 @@
     }
   }
   .setting-ai-alert {
-    margin-top: @setting-gap-sm;
+    margin-top: 0;
     border-radius: 8px;
     font-size: 12px;
   }
   .setting-ai-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: @setting-gap-sm;
-    padding-top: @setting-gap-sm;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 14px;
+    margin-top: 2px;
+    border-top: 1px solid #f1f5f9;
     & > button {
-      flex: 1;
       min-height: 34px;
-      border-radius: 6px;
+      padding: 0 16px;
+      border-radius: 7px;
       font-size: 13px;
+      font-weight: 500;
       white-space: nowrap;
+    }
+    .setting-ai-clear-btn {
+      margin-right: auto;
     }
   }
   .setting-ai-cli-card {
@@ -1059,32 +1088,38 @@
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
-    margin-top: 2px;
-    margin-bottom: 4px;
-    .setting-ai-cli-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 8px;
-    }
     .setting-ai-cli-badge {
       display: flex;
       align-items: center;
-      gap: 6px;
+      flex-wrap: wrap;
+      gap: 8px;
       font-size: 13px;
       font-weight: 600;
       color: #0f172a;
     }
+    .setting-ai-cli-tag {
+      margin-inline-end: 0;
+    }
   }
   .cli-diag-container {
+    .cli-diag-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     .cli-diag-trigger-row {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
+      margin-left: auto;
     }
     .cli-diag-report-area {
       margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed #e2e8f0;
     }
     .cli-diag-report-head {
       display: flex;
