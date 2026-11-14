@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { render } from 'react-dom'
 import { Alert, Button } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
@@ -6,7 +6,22 @@ import 'antd/dist/reset.css'
 import './renderer.less'
 import './ai-vault.less'
 import { GateShell } from './ui/GateShell'
+import { QuickFloatingWindow } from './ui/QuickPicker'
+import { desk } from './ui/desktop'
 import { App } from './VaultWorkspace'
+
+function QuickRoot() {
+  const [themeStyle, setThemeStyle] = useState('windows')
+  useEffect(() => {
+    desk.getPreferences().then((prefs) => {
+      if (prefs?.themeStyle) setThemeStyle(prefs.themeStyle)
+    }).catch(() => {})
+    return desk.onEvent((event, payload) => {
+      if (event === 'theme-changed' && payload) setThemeStyle(payload)
+    })
+  }, [])
+  return <QuickFloatingWindow themeStyle={themeStyle} />
+}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -19,7 +34,7 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('[密码助手] 界面渲染未捕获异常:', error, info)
+    console.error('[墨匣] 界面渲染未捕获异常:', error, info)
   }
 
   render() {
@@ -60,9 +75,12 @@ class ErrorBoundary extends React.Component {
   }
 }
 
+const isQuickWindow =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'quick'
+
 render(
   <ErrorBoundary>
-    <App />
+    {isQuickWindow ? <QuickRoot /> : <App />}
   </ErrorBoundary>,
   document.getElementById('root')
 )

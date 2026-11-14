@@ -138,6 +138,31 @@ html.edge-popup-root body.edge-popup-page #root {
   font-weight: 500;
 }
 
+.popup-all-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  .popup-filter-pill {
+    height: 26px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  .popup-sort-select {
+    width: 116px;
+    .ant-select-selector {
+      height: 26px !important;
+      padding: 0 8px !important;
+      border-radius: 6px !important;
+      font-size: 11.5px !important;
+    }
+  }
+}
+
 .popup-footer {
   position: sticky;
   bottom: 0;

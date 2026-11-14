@@ -1,12 +1,32 @@
-export const emptyAccount = (groupId = '') => ({
+import { normalizeTotpConfig } from '../../../public/entry-policy'
+
+export const emptyAccount = (groupId = '', templateType = 'login') => ({
   id: '',
   rev: '',
   groupId,
+  templateType,
   title: '',
   username: '',
   password: '',
   link: '',
-  remark: ''
+  uris: [],
+  totp: '',
+  totpConfig: normalizeTotpConfig(),
+  cardholder: '',
+  number: '',
+  expMonth: '',
+  expYear: '',
+  cvv: '',
+  pin: '',
+  content: '',
+  fullName: '',
+  idNumber: '',
+  phone: '',
+  email: '',
+  address: '',
+  remark: '',
+  tags: [],
+  customFields: []
 })
 
 export const ACCOUNT_SORT_STORAGE_KEY = 'vault.accountSort'
@@ -68,16 +88,28 @@ export const ACCOUNT_SORT_OPTIONS = [
   { value: 'group', label: '按分组' }
 ]
 
-export const compareText = (left, right) =>
-  String(left || '').localeCompare(String(right || ''), 'zh-Hans-CN', { numeric: true, sensitivity: 'accent' })
+const zhCollator = typeof Intl !== 'undefined' && typeof Intl.Collator === 'function'
+  ? new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'accent' })
+  : null
+
+export const compareText = (left, right) => {
+  const a = String(left || '')
+  const b = String(right || '')
+  if (a === b) return 0
+  return zhCollator
+    ? zhCollator.compare(a, b)
+    : a.localeCompare(b, 'zh-Hans-CN', { numeric: true, sensitivity: 'accent' })
+}
 
 export const sortAccountList = (accounts, mode) => {
   const list = Array.isArray(accounts) ? accounts.slice() : []
+  if (list.length <= 1) return list
   if (mode === 'title') return list.sort((left, right) => compareText(left.title, right.title))
   if (mode === 'recent') {
+    const timeKey = (item) => Number(item.lastUsedAt || item.updateAt || item.createAt || 0)
     return list.sort((left, right) => {
-      const leftTime = Number(left.lastUsedAt || left.updateAt || left.createAt || 0)
-      const rightTime = Number(right.lastUsedAt || right.updateAt || right.createAt || 0)
+      const leftTime = timeKey(left)
+      const rightTime = timeKey(right)
       if (leftTime === rightTime) return compareText(left.title, right.title)
       return rightTime - leftTime
     })
@@ -89,8 +121,12 @@ export const sortAccountList = (accounts, mode) => {
     })
   }
   if (mode === 'group') {
+    const groupLabels = new Map()
+    for (const item of list) {
+      groupLabels.set(item, Array.isArray(item.groupPath) && item.groupPath.length ? item.groupPath.join(' / ') : '')
+    }
     return list.sort((left, right) => {
-      const groupCompare = compareText((left.groupPath || []).join(' / '), (right.groupPath || []).join(' / '))
+      const groupCompare = compareText(groupLabels.get(left), groupLabels.get(right))
       if (groupCompare !== 0) return groupCompare
       return compareText(left.title, right.title)
     })

@@ -1,9 +1,18 @@
 import React from 'react'
 import { ShellHeader } from './ShellHeader'
-import { Alert, Button, Dropdown, Input, Radio } from 'antd'
+import { Alert, Button, Dropdown, Input, Radio, Select } from 'antd'
 import { PendingCapture } from './PendingCapture'
-import { AppstoreOutlined, DownOutlined, ExportOutlined, KeyOutlined, SearchOutlined } from '@ant-design/icons'
+import {
+  AppstoreOutlined,
+  DownOutlined,
+  ExportOutlined,
+  KeyOutlined,
+  SearchOutlined,
+  StarFilled,
+  StarOutlined
+} from '@ant-design/icons'
 import { AccountMatchList } from './AccountMatchList'
+import { ACCOUNT_SORT_OPTIONS } from './vaultPresentation'
 
 export function PopupVault({ model, actions }) {
   const {
@@ -16,6 +25,9 @@ export function PopupVault({ model, actions }) {
     site,
     searchInputRef,
     query,
+    favoriteOnly,
+    favoriteCount,
+    accountSort,
     popupScope,
     filteredAccounts,
     sortedMatchedAccounts,
@@ -35,6 +47,8 @@ export function PopupVault({ model, actions }) {
     saveCapture,
     dismissCapture,
     setQuery,
+    setFavoriteOnly,
+    updateAccountSort,
     setPopupScope,
     fill,
     copyCredential,
@@ -42,6 +56,7 @@ export function PopupVault({ model, actions }) {
     openSidePanel,
     openVaultWindow
   } = actions
+  const browsingAll = Boolean(query.trim()) || popupScope === 'all'
   return (
     <div className={'vault-shell vault-shell-popup theme-' + themeStyle} data-theme-style={themeStyle}>
       <ShellHeader
@@ -122,8 +137,30 @@ export function PopupVault({ model, actions }) {
             密码库搜索结果 · {filteredAccounts.length} 个账号
           </div>
         )}
+        {browsingAll && snapshot.accounts.length > 0 && (
+          <div className="popup-all-toolbar">
+            <Button
+              size="small"
+              type={favoriteOnly ? 'primary' : 'default'}
+              className={`popup-filter-pill ${favoriteOnly ? 'is-active' : ''}`}
+              aria-pressed={favoriteOnly}
+              icon={favoriteOnly ? <StarFilled /> : <StarOutlined />}
+              onClick={() => setFavoriteOnly((current) => !current)}
+            >
+              收藏{favoriteCount > 0 ? ` ${favoriteCount}` : ''}
+            </Button>
+            <Select
+              size="small"
+              className="popup-sort-select"
+              aria-label="账号排序方式"
+              value={accountSort}
+              onChange={updateAccountSort}
+              options={ACCOUNT_SORT_OPTIONS}
+            />
+          </div>
+        )}
         <AccountMatchList
-          accounts={query.trim() || popupScope === 'all' ? filteredAccounts : sortedMatchedAccounts}
+          accounts={browsingAll ? filteredAccounts : sortedMatchedAccounts}
           onFill={fill}
           onCopy={copyCredential}
           copying={copying}
@@ -132,6 +169,8 @@ export function PopupVault({ model, actions }) {
           searching={Boolean(query.trim())}
           onSearch={() => searchInputRef.current?.focus()}
           allAccounts={popupScope === 'all'}
+          favoriteOnly={browsingAll && favoriteOnly}
+          onClearFavorite={() => setFavoriteOnly(false)}
         />
       </main>
       <footer className="popup-footer">

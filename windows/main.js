@@ -1,4 +1,4 @@
-const { app, ipcMain, clipboard, dialog, globalShortcut, powerMonitor, shell } = require('electron')
+const { app, ipcMain, clipboard, dialog, globalShortcut, powerMonitor, shell, safeStorage } = require('electron')
 
 const fs = require('fs')
 
@@ -10,6 +10,8 @@ const { listAiModels } = require('./ai-runtime')
 
 const { decodeUtoolsBackup } = require('./utools-migration')
 
+const { getDesktopDeviceName, primeDesktopHardwareModel } = require('../public/preload/device-info')
+
 const VAULT_FILE = 'vault.dat'
 
 const PREFS_FILE = 'preferences.json'
@@ -20,7 +22,7 @@ const AI_SETTINGS_FILE = 'ai-settings.dat'
 
 const ALLOWED_RPC = new Set([
   'sync.manage',
-  'trash.list', 'trash.restore', 'trash.purge', 'trash.importLegacy',
+  'trash.list', 'trash.restore', 'trash.purge',
   'accounts.totp', 'accounts.history', 'tools.health',
   'backup.preview', 'session.clearLocal',
   'imports.begin', 'imports.commitDraft', 'imports.classifyBrowserDraft',
@@ -49,7 +51,9 @@ const ALLOWED_RPC = new Set([
   'sync.resume',
   'sync.setMode',
   'sync.conflicts',
+  'sync.conflictDetails',
   'sync.resolve',
+  'sync.takeoverEpoch',
   'sync.configure',
   'sync.disconnect',
   'sync.enable'
@@ -59,11 +63,11 @@ const DEFAULT_SHORTCUT = 'Ctrl+Shift+Space'
 
 const DEV_MAIN_RESTART_EXIT_CODE = 87
 
-app.setName('密码助手')
+app.setName('墨匣')
 
 if (!app.isPackaged) {
   try {
-    app.setPath('userData', path.join(app.getPath('appData'), '密码助手-dev'))
+    app.setPath('userData', path.join(app.getPath('appData'), '墨匣-dev'))
   } catch (_) {}
 }
 
@@ -77,7 +81,7 @@ if (!gotSingleLock) {
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
 
 const configureSessionData = () => {
-  const baseName = !app.isPackaged ? '密码助手-dev' : app.getName()
+  const baseName = !app.isPackaged ? '墨匣-dev' : app.getName()
   const localAppData = process.env.LOCALAPPDATA
   const candidates = [
     path.join(app.getPath('userData'), 'session-data'),
@@ -117,9 +121,22 @@ const { createStorage } = require('./main/storage')
 const { createClipboard } = require('./main/clipboard')
 const { createDesktopShell } = require('./main/shell')
 const { createAiSession } = require('./main/ai-session')
+const { createQuickUnlockManager } = require('./main/quick-unlock')
 const { credentials, storage, sessionStorage } = createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE })
 const { copyToClipboard, cancelClipboardClear } = createClipboard(clipboard)
-const { showWindow, emit, registerShortcut, createTray, createWindow, getWindow, beginQuit } = createDesktopShell({
+const {
+  showWindow,
+  showQuickPicker,
+  hideQuickPicker,
+  emit,
+  registerShortcut,
+  createTray,
+  createWindow,
+  getWindow,
+  getQuickWindow,
+  setQuickBlurSuppressed,
+  beginQuit
+} = createDesktopShell({
   getVault: () => vault,
   getPreferences: () => preferences,
   DEFAULT_SHORTCUT,
@@ -127,6 +144,12 @@ const { showWindow, emit, registerShortcut, createTray, createWindow, getWindow,
   cancelClipboardClear,
   assetDirectory: __dirname
 })
+const quickUnlock = createQuickUnlockManager({
+  filePath: dataPath('quick-unlock.dat'),
+  safeStorage,
+  isEncryptionAvailable: secureAvailable
+})
+let unlockedWithQuickUnlock = false
 const {
   readAiSettings,
   publicAiSettings,
@@ -141,12 +164,16 @@ const {
 
 const assertTrustedSender = (event) => {
   const senderUrl = (event.senderFrame && event.senderFrame.url) || ''
-  if (
-    !getWindow() ||
-    event.sender !== getWindow().webContents ||
-    !senderUrl.startsWith('file://') ||
-    !senderUrl.endsWith('/index.html')
-  ) {
+  let parsedUrl
+  try {
+    parsedUrl = new URL(senderUrl)
+  } catch (_) {
+    throw new Error('拒绝来自非客户端页面的请求')
+  }
+  const mainSender = getWindow()?.webContents
+  const quickSender = getQuickWindow()?.webContents
+  const isKnownSender = (mainSender && event.sender === mainSender) || (quickSender && event.sender === quickSender)
+  if (!isKnownSender || parsedUrl.protocol !== 'file:' || !parsedUrl.pathname.endsWith('/index.html')) {
     throw new Error('拒绝来自非客户端页面的请求')
   }
 }
@@ -227,36 +254,99 @@ const applyAutoLockPolicy = () => {
 handle('desktop:status', safeSnapshot)
 handle('desktop:heartbeat', () => vault.heartbeat())
 
+const currentVaultId = async () => {
+  try {
+    const stored = await storage.get('standaloneVault')
+    return stored?.standaloneVault?.vaultId || ''
+  } catch (_) {
+    return ''
+  }
+}
+
 handle('desktop:create-local', async (_, password) => {
   const secret = String(password || '')
+  unlockedWithQuickUnlock = false
+  quickUnlock.disable()
   await vault.createLocal(secret)
   await setAiVaultSession(secret)
   applyAutoLockPolicy()
+  emit('state-changed')
   return safeSnapshot()
 })
 
 handle('desktop:connect', async (_, params) => {
   const options = params || {}
+  unlockedWithQuickUnlock = false
+  quickUnlock.disable()
   await vault.connect(options)
   await setAiVaultSession(String(options.masterPassword || ''))
   applyAutoLockPolicy()
+  emit('state-changed')
   return safeSnapshot()
 })
 
 handle('desktop:unlock', async (_, password) => {
   const secret = String(password || '')
+  unlockedWithQuickUnlock = false
   applyAutoLockPolicy()
   await vault.call('session.unlock', { password: secret })
   await setAiVaultSession(secret)
+  emit('state-changed')
   return safeSnapshot()
 })
 
+handle('desktop:quick-unlock-status', async () => quickUnlock.status({ vaultId: await currentVaultId() }))
+
+handle('desktop:quick-unlock-enable', async (_, options = {}) => {
+  const masterPassword = String(options.masterPassword || '')
+  if (!masterPassword) throw new Error('请输入当前主密码以验证身份')
+  await vault.call('session.unlock', { password: masterPassword })
+  setQuickBlurSuppressed(true)
+  try {
+    return await quickUnlock.enable({
+      mode: options.mode,
+      pin: options.pin,
+      masterPassword,
+      vaultId: await currentVaultId()
+    })
+  } finally {
+    setQuickBlurSuppressed(false)
+  }
+})
+
+handle('desktop:quick-unlock-disable', async () => {
+  quickUnlock.disable()
+  return quickUnlock.status({ vaultId: await currentVaultId() })
+})
+
+handle('desktop:quick-unlock-unlock', async (_, options = {}) => {
+  const vaultId = await currentVaultId()
+  setQuickBlurSuppressed(true)
+  let secret = ''
+  try {
+    secret = await quickUnlock.unlock({ pin: options.pin, vaultId })
+    applyAutoLockPolicy()
+    await vault.call('session.unlock', { password: secret })
+    unlockedWithQuickUnlock = true
+    await setAiVaultSession(secret)
+    emit('state-changed')
+    return safeSnapshot()
+  } finally {
+    secret = ''
+    setQuickBlurSuppressed(false)
+  }
+})
+
 handle('desktop:lock', async () => {
+  unlockedWithQuickUnlock = false
   vault.lock()
+  emit('locked')
   return safeSnapshot()
 })
 
 handle('desktop:reset-vault', async () => {
+  unlockedWithQuickUnlock = false
+  quickUnlock.disable()
   const file = dataPath(VAULT_FILE)
   if (fs.existsSync(file)) {
     const backupFile = dataPath(VAULT_FILE + '.corrupt-' + Date.now())
@@ -269,6 +359,7 @@ handle('desktop:reset-vault', async () => {
   if (vault) {
     try { vault.lock() } catch (_) {}
   }
+  emit('locked')
   return safeSnapshot()
 })
 
@@ -276,8 +367,15 @@ handle('desktop:rpc', async (_, method, params = {}) => {
   if (!ALLOWED_RPC.has(method)) throw new Error('不允许调用该密码库操作')
   const result = await vault.call(method, params)
   if (
+    (method === 'maintenance.changePassword' && result?.changed) ||
+    (method === 'sync.takeoverEpoch' && result?.takenOver)
+  ) {
+    quickUnlock.disable()
+    unlockedWithQuickUnlock = false
+  }
+  if (
     [
-      'trash.restore', 'session.clearLocal',
+      'trash.restore', 'session.clearLocal', 'maintenance.changePassword', 'sync.takeoverEpoch',
       'accounts.create',
       'accounts.update',
       'accounts.delete',
@@ -472,7 +570,12 @@ handle('desktop:import-encrypted', async () => {
   return imported
 })
 
-handle('desktop:export-encrypted', async () => {
+handle('desktop:export-encrypted', async (_, masterPassword) => {
+  if (unlockedWithQuickUnlock || masterPassword !== undefined) {
+    const secret = String(masterPassword || '')
+    if (!secret) throw new Error('导出加密备份需要验证主密码')
+    await vault.call('session.unlock', { password: secret })
+  }
   const backup = await vault.call('backup.exportEncrypted')
   const result = await dialog.showSaveDialog(getWindow(), {
     title: '导出加密密码库备份',
@@ -491,21 +594,35 @@ handle('desktop:copy', async (_, text) => {
   return true
 })
 
+const SENSITIVE_CLIPBOARD_FIELDS = new Set(['password', 'number', 'cvv', 'pin', 'content', 'idNumber', 'totp'])
+
 handle('desktop:copy-account-field', async (_, accountId, field) => {
-  if (!['username', 'password'].includes(field)) throw new Error('不支持复制此字段')
+  if (!['username', 'password', 'totp', 'cardholder', 'number', 'content', 'idNumber', 'email'].includes(field)) {
+    throw new Error('不支持复制此字段')
+  }
+  if (field === 'totp') {
+    const totp = await vault.call('accounts.totp', { id: String(accountId || '') })
+    if (!totp?.configured || !totp.code) throw new Error('该条目未配置动态验证码')
+    copyToClipboard(totp.code)
+    return { remaining: totp.remaining, copiedField: 'totp' }
+  }
   const account = await vault.call('accounts.get', {
     id: String(accountId || ''),
-    includePassword: field === 'password'
+    includePassword: SENSITIVE_CLIPBOARD_FIELDS.has(field)
   })
   try {
-    if (!account[field]) throw new Error(field === 'password' ? '该账号没有保存密码' : '该账号没有填写用户名')
+    if (!account[field]) {
+      throw new Error(field === 'password' ? '该账号没有保存密码' : '该条目没有填写此字段')
+    }
     copyToClipboard(account[field])
     await vault.call('accounts.markUsed', { id: account.id, expectedRev: account.rev })
       .then(() => emit('state-changed'))
       .catch(() => {})
-    return true
+    return { copiedField: field }
   } finally {
-    if (Object.prototype.hasOwnProperty.call(account, 'password')) account.password = ''
+    for (const secretKey of ['password', 'number', 'cvv', 'pin', 'content', 'idNumber']) {
+      if (Object.prototype.hasOwnProperty.call(account, secretKey)) account[secretKey] = ''
+    }
   }
 })
 
@@ -583,6 +700,7 @@ handle('desktop:save-preferences', (_, patch = {}) => {
   }
   if (['windows', 'extension', 'classic'].includes(patch.themeStyle)) {
     preferences.themeStyle = patch.themeStyle
+    emit('theme-changed', preferences.themeStyle)
   }
   writeJsonAtomic(dataPath(PREFS_FILE), preferences)
   return { ...preferences, secureStorage: secureAvailable() }
@@ -594,8 +712,12 @@ handle('desktop:show', () => {
 })
 
 handle('desktop:request-quick-picker', () => {
-  showWindow()
-  emit('quick-picker')
+  showQuickPicker()
+  return true
+})
+
+handle('desktop:hide-quick-picker', () => {
+  hideQuickPicker()
   return true
 })
 
@@ -644,7 +766,11 @@ app.whenReady().then(() => {
   if (savedPreferences.autoLockAction === 'logout') {
     try { writeJsonAtomic(dataPath(PREFS_FILE), preferences) } catch (_) { /* Runtime policy still locks if the preference file is read-only. */ }
   }
-  vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession, undefined, { prepareRekeyHistory })
+  primeDesktopHardwareModel()
+  vault = createStandaloneVault(storage, sessionStorage, fetch, credentials, clearAiVaultSession, undefined, { prepareRekeyHistory }, {
+    platform: 'Windows',
+    getDeviceName: () => getDesktopDeviceName('Windows')
+  })
   applyAutoLockPolicy()
   createTray()
   try {

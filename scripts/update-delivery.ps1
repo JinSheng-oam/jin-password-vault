@@ -31,7 +31,7 @@ function Invoke-Checked([string]$Executable, [string[]]$CommandArgs) {
 
 function Test-DeliveryPackageFile([IO.FileInfo]$File) {
   if ($File.Extension.ToLowerInvariant() -notin $PackageExtensions) { return $false }
-  return $File.Name -match '^(utools-password-manager|password-vault|密码助手)(?:[- _]|$)'
+  return $File.Name -match '^(utools-password-manager|password-vault|墨匣|密码助手)(?:[- _]|$)'
 }
 
 function Copy-PreservedDeliveryContents([string]$Source, [string]$Destination) {
@@ -90,7 +90,7 @@ $mobileVersion = $mobileVersionMatch.Groups[1].Value
 $mobileVariant = 'preview'
 $mobileArchitecture = 'arm64-v8a'
 $expectedApkName = "password-vault-$mobileVersion-$mobileVariant-$mobileArchitecture.apk"
-$expectedWindowsName = "密码助手 Setup $($rootPackage.version).exe"
+$expectedWindowsName = "墨匣 Setup $($rootPackage.version).exe"
 $expectedUtoolsName = "utools-password-manager-v$($rootPackage.version).zip"
 $expectedEdgeZipName = "utools-password-manager-edge-v$($edgeManifest.version).zip"
 $expectedEdgeCrxName = "utools-password-manager-edge-v$($edgeManifest.version).crx"
@@ -115,11 +115,11 @@ try {
   $signingRoot = if ($env:EDGE_CRX_KEY_DIR) {
     $env:EDGE_CRX_KEY_DIR
   } elseif ($env:LOCALAPPDATA) {
-    Join-Path $env:LOCALAPPDATA '墨闸\edge-signing'
+    Join-Path $env:LOCALAPPDATA '墨匣\edge-signing'
   } elseif ($env:APPDATA) {
-    Join-Path $env:APPDATA '墨闸\edge-signing'
+    Join-Path $env:APPDATA '墨匣\edge-signing'
   } else {
-    Join-Path $env:USERPROFILE 'AppData\Local\墨闸\edge-signing'
+    Join-Path $env:USERPROFILE 'AppData\Local\墨匣\edge-signing'
   }
   $edgePrivateKey = Join-Path $signingRoot 'edge-extension-pkcs8.pem'
   $includeEdgeCrx = Test-Path -LiteralPath $edgePrivateKey

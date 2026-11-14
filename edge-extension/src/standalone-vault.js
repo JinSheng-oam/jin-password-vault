@@ -8,8 +8,15 @@ import outbox from '../../public/mobile-sync-outbox'
 import journal from '../../public/mobile-sync-journal'
 import maintenance from '../../public/mobile-sync-maintenance'
 import { AUTO_LOCK_MODES } from './preferences'
-import { entryType, isLoginEntry } from '../../public/entry-policy'
-import { normalizeTotp, totpCode } from '../../public/totp-web'
+import {
+  ENTRY_TYPES,
+  entryType,
+  isLoginEntry,
+  normalizeCustomFieldsInput,
+  normalizeTotpConfig,
+  normalizeUrisInput
+} from '../../public/entry-policy'
+import { parseTotpInput, totpCode } from '../../public/totp-web'
 import { evaluatePasswordStrength } from '../../public/password-health'
 import { entryTags, normalizeTags } from '../../public/entry-tags'
 import { browserLoginKey, planBrowserImport, selectBrowserImports } from '../../public/browser-import-plan'
@@ -64,18 +71,51 @@ export const openSyncEnvelope = async (key, envelope) => {
 }
 export const sealSyncEnvelope = (key, state, header) => sealValue(key, core.validateState(state), headerFor({ ...header, protocol: state.protocol }))
 
+const detectBrowserClientIdentity = async (fallbackPlatform = 'Edge') => {
+  const nav = typeof navigator !== 'undefined' ? navigator : null
+  const brands = Array.isArray(nav?.userAgentData?.brands) ? nav.userAgentData.brands : []
+  const ua = String(nav?.userAgent || '')
+  const isEdge = brands.some(item => /Edge/i.test(item?.brand || '')) || /Edg\//.test(ua)
+  const isChrome = !isEdge && (brands.some(item => /Chrome|Chromium/i.test(item?.brand || '')) || /Chrome\//.test(ua))
+  const platform = fallbackPlatform || (isChrome ? 'Chrome' : 'Edge')
+  let osName = String(nav?.userAgentData?.platform || '').trim()
+  if (!osName) {
+    if (/Windows/i.test(ua)) osName = 'Windows'
+    else if (/Macintosh|Mac OS X/i.test(ua)) osName = 'macOS'
+    else if (/Android/i.test(ua)) osName = 'Android'
+    else if (/Linux/i.test(ua)) osName = 'Linux'
+  }
+  let model = ''
+  try {
+    if (typeof nav?.userAgentData?.getHighEntropyValues === 'function') {
+      const high = await nav.userAgentData.getHighEntropyValues(['model'])
+      model = String(high?.model || '').trim()
+    }
+  } catch (_) {}
+  const name = maintenance.formatDeviceLabel({
+    fallback: platform,
+    model,
+    os: model ? '' : osName
+  })
+  return { platform, name }
+}
+
 // Keep the derived key only in storage.session so MV3 worker suspension does not
 // shorten the timeout. It never reaches disk and is removed on lock or browser restart.
 export function createStandaloneVault (storage, sessionStorage, requestFetch = fetch, credentialStorage = null, onLock = () => {}, sessionTimerApi = {
   setTimeout: (...args) => globalThis.setTimeout(...args),
   clearTimeout: (...args) => globalThis.clearTimeout(...args)
-}, maintenanceHooks = null) {
+}, maintenanceHooks = null, clientOptions = null) {
   let key = null
   let sessionKey = ''
   let local = null
   let materializedState = null
+  let materializedKey = null
   let materializedDocuments = null
   let materializedGroupsById = null
+  let materializedGroupsList = null
+  let materializedAccountSummaries = null
+  const decodedFieldCache = new Map()
   let header = null
   let expiresAt = 0
   let autoLockMode = 'time'
@@ -84,6 +124,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   let tail = Promise.resolve()
   let syncing = false
   let error = ''
+  let epochTakeoverRequired = false
   let remoteCache = {}
   let sessionTimer = null
   let markerTail = Promise.resolve()
@@ -93,8 +134,12 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   const previews = new Map()
   const clearDocumentIndex = () => {
     materializedState = null
+    materializedKey = null
     materializedDocuments = null
     materializedGroupsById = null
+    materializedGroupsList = null
+    materializedAccountSummaries = null
+    decodedFieldCache.clear()
   }
   const markSessionActive = active => {
     const task = markerTail.then(() => active ? storage.set({ standaloneSessionActive: true }) : storage.remove('standaloneSessionActive'))
@@ -113,7 +158,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   }
   const lock = async () => {
     generation++
-    key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
+    key = null; sessionKey = ''; local = null; header = null; expiresAt = 0; epochTakeoverRequired = false
     clearDocumentIndex()
     coordinator.stop(); remoteCache = {}; sessionTimerApi.clearTimeout(sessionTimer); previews.clear()
     controllers.forEach(controller => controller.abort())
@@ -171,6 +216,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     conflicts: local ? core.conflicts(local.state).length : 0,
     lastSuccess: local?.lastSuccess || 0,
     error,
+    epochTakeoverRequired,
     url: local?.connection?.url || '',
     username: local?.connection?.username || '',
     warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : ''
@@ -266,34 +312,37 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (automatic && !local?.pending && Date.now() - runtime.status().lastCheck < 2000) return syncStatus()
     const expected = assertKey(undefined, undefined, !automatic); const revision = generation
     if (!local.connection) throw new Error('尚未配置 WebDAV 同步')
-    syncing = true; error = ''
+    syncing = true; error = ''; epochTakeoverRequired = false
     try {
       const remoteTransport = transport(local.connection, local.writeMode, expected, revision)
       return await runSyncCoordinator({
         runtime,
         readRemote: async () => {
           const remote = await remoteTransport.read()
+          if (remote?.envelope && header && remote.envelope.vaultId === header.vaultId && remote.envelope.epoch !== header.epoch) {
+            throw Object.assign(new Error('主密码或同步代次已在其他设备更新，输入新主密码即可自动接管当前同步目录'), { code: 'SYNC_EPOCH_TAKEOVER' })
+          }
           return journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => decryptJournal(envelope, expected, revision), cursor: local?.remoteCursor})
         },
         mergeRemote: async remote => {
           assertKey(expected, revision, false)
           if (!remote) throw new Error('云端密码库不存在，未上传本地数据')
           const remoteHeader = headerFor(remote.envelope)
-          if ((remoteHeader.protocol < header.protocol && !local.protocolUpgradePending) || core.stable({ ...remoteHeader, protocol: header.protocol }) !== core.stable(header)) throw new Error('云端密钥或同步代次已变化，请重新连接')
+          if (core.stable(remoteHeader) !== core.stable(header)) throw new Error('云端密钥或同步代次已变化，请重新连接')
           const remoteState = remote.state
           assertKey(expected, revision, false)
-          const merged = maintenance.recordSyncCursor(core.merge(local.state, remoteState), remoteState, local.deviceId, credentialStorage ? 'Windows' : 'Edge', syncStatus().syncMode)
+          const clientIdentity = clientOptions?.getDeviceName
+            ? { platform: clientOptions.platform || (credentialStorage ? 'Windows' : 'Edge'), name: await clientOptions.getDeviceName() }
+            : await detectBrowserClientIdentity(clientOptions?.platform || (credentialStorage ? 'Windows' : ''))
+          const merged = maintenance.recordSyncCursor(core.merge(local.state, remoteState), remoteState, local.deviceId, clientIdentity.name, syncStatus().syncMode, undefined, { platform: clientIdentity.platform })
           await persist({ ...local, state: merged }, expected, revision)
           const queued = outbox.normalizeOutbox(local.outbox)
-          return { merged, remoteState, remoteJournal: remote, changed: remote.manifest ? queued.entries.length > 0 : core.stable(merged) !== core.stable(remoteState), outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
+          return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
         },
         writeRemote: async (prepared, remote) => {
-          if (prepared.merged.protocol === core.JOURNAL_PROTOCOL) {
-            const published = await journal.publishJournal({remote, transport: remoteTransport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encryptJournal(value, state, expected, revision), randomId})
-            if (published.ok) prepared.remoteCursor = published.cursor
-            return published.ok
-          }
-          return !prepared.changed || remoteTransport.put(await sealSyncEnvelope(expected, prepared.merged, header), remote.etag)
+          const published = await journal.publishJournal({remote, transport: remoteTransport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encryptJournal(value, state, expected, revision), randomId})
+          if (published.ok) prepared.remoteCursor = published.cursor
+          return published.ok
         },
         getWriteMode: () => remoteTransport.getCapabilities().writeMode,
         assertCurrent: () => assertKey(expected, revision, false),
@@ -303,7 +352,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           const unchanged = core.stable(local.state) === core.stable(prepared.merged)
           const queued = outbox.normalizeOutbox(local.outbox)
           const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
-          await persist({ ...local, outbox: remaining, remoteCursor: prepared.remoteCursor || remote.cursor || local.remoteCursor, pending: remaining.entries.length, protocolUpgradePending: false, lastSuccess: Date.now() }, expected, revision, { preserveOutbox: true })
+          epochTakeoverRequired = false
+          await persist({ ...local, outbox: remaining, remoteCursor: prepared.remoteCursor || remote.cursor || local.remoteCursor, pending: remaining.entries.length, lastSuccess: Date.now() }, expected, revision, { preserveOutbox: true })
           if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
           return syncStatus()
         },
@@ -311,6 +361,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           if (revision !== generation) return false
           remoteCache = {}
           error = failure.message
+          epochTakeoverRequired = failure?.code === 'SYNC_EPOCH_TAKEOVER'
           if (classifyError(failure).retry && local?.outbox?.entries?.length) {
             const retried = outbox.retryOutbox(local.outbox, local.outbox.entries.map(entry => entry.id))
             await persist({ ...local, outbox: retried, pending: retried.entries.length }, expected, revision, { preserveOutbox: true })
@@ -408,6 +459,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return status()
     } catch (failure) {
       key = null; sessionKey = ''; local = null; header = null; expiresAt = 0
+      clearDocumentIndex()
       sessionTimerApi.clearTimeout(sessionTimer); sessionTimer = null
       await persistSessionState(null)
       return { unlocked: false }
@@ -423,7 +475,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const nextKey = derived.key
     const nextHeader = {
       app: 'utpm-mobile-sync',
-      protocol: 1,
+      protocol: core.JOURNAL_PROTOCOL,
       vaultId: randomId(),
       epoch: randomId(),
       salt,
@@ -472,12 +524,25 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         const derived = await deriveVaultKeyMaterial(params.masterPassword, salt)
         nextKey = derived.key
         nextSessionKey = derived.sessionKey
-        nextHeader = { app: 'utpm-mobile-sync', protocol: 1, vaultId: randomId(), epoch: randomId(), salt, passwordHash: await bcrypt.hash(params.masterPassword, 10) }
+        nextHeader = { app: 'utpm-mobile-sync', protocol: core.JOURNAL_PROTOCOL, vaultId: randomId(), epoch: randomId(), salt, passwordHash: await bcrypt.hash(params.masterPassword, 10) }
         state = core.createState(nextHeader.vaultId, nextHeader.epoch, randomId(), [{ _id: 'group/default', name: '默认分组', parentId: '' }])
       }
       const capabilities = await remoteTransport.probe()
       if (revision !== generation) throw new Error('连接已取消')
-      if (!remote && !await remoteTransport.put(await sealSyncEnvelope(nextKey, state, nextHeader), null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
+      if (!remote) {
+        const published = await journal.publishJournal({
+          remote: { etag: undefined },
+          transport: remoteTransport,
+          state,
+          encode: (value, nextState) => {
+            if (revision !== generation) throw new Error('连接已取消')
+            return sealValue(nextKey, value, headerFor({ ...nextHeader, protocol: nextState.protocol }))
+          },
+          randomId
+        })
+        if (!published.ok) throw new Error('云端目录已被其他设备初始化，请重新连接')
+        remoteCursor = published.cursor
+      }
       if (revision !== generation) throw new Error('连接已取消')
       key = nextKey; sessionKey = nextSessionKey; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; assertKey()
       await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), remoteCursor, pending: 0, lastSuccess: Date.now() }, nextKey, revision)
@@ -528,6 +593,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           .filter(doc => doc._id.startsWith('group/'))
           .map(group => [group._id, group])
       )
+      materializedGroupsList = null
+      materializedAccountSummaries = null
     }
     return materializedDocuments
   }
@@ -540,17 +607,218 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (!doc) throw new Error('记录不存在，请刷新')
     return core.clone(doc)
   }
-  const view = async (doc, includePassword = false, groupIndex = null) => {
+  const buildGroupPath = (groupId, groupLookup) => {
+    const groupPath = []
+    let group = groupLookup.get(groupId)
+    const seen = new Set()
+    while (group && !seen.has(group._id)) {
+      seen.add(group._id)
+      groupPath.unshift(group.name)
+      group = groupLookup.get(group.parentId)
+    }
+    return groupPath
+  }
+  const decodeUris = async (doc, fallbackLink = '') => {
+    if (Array.isArray(doc?.uris) && doc.uris.length) {
+      const items = await Promise.all(doc.uris.map(async item => ({
+        uri: item?.uri ? await decodeField(item.uri) : '',
+        match: item?.match || 'domain'
+      })))
+      return normalizeUrisInput(items)
+    }
+    return fallbackLink ? normalizeUrisInput([], fallbackLink) : []
+  }
+  const decodeCustomFields = async (doc, includeSecrets = false) => {
+    if (!Array.isArray(doc?.customFields) || !doc.customFields.length) return []
+    return Promise.all(doc.customFields.map(async item => ({
+      name: item?.name ? await decodeField(item.name) : '',
+      value: item?.hidden && !includeSecrets ? '' : (item?.value ? await decodeField(item.value) : ''),
+      hidden: Boolean(item?.hidden)
+    })))
+  }
+  const decodeAccountSummaryFields = async (doc, currentKey) => {
+    const titleCipher = doc.title || ''
+    const usernameCipher = doc.username || ''
+    const linkCipher = doc.link || ''
+    const remarkCipher = doc.remark || ''
+    const cardholderCipher = doc.cardholder || ''
+    const numberCipher = doc.number || ''
+    const fullNameCipher = doc.fullName || ''
+    const phoneCipher = doc.phone || ''
+    const emailCipher = doc.email || ''
+    const urisKey = JSON.stringify(doc.uris || [])
+    const cached = decodedFieldCache.get(doc._id)
+    if (
+      cached &&
+      cached.key === currentKey &&
+      cached.titleCipher === titleCipher &&
+      cached.usernameCipher === usernameCipher &&
+      cached.linkCipher === linkCipher &&
+      cached.remarkCipher === remarkCipher &&
+      cached.cardholderCipher === cardholderCipher &&
+      cached.numberCipher === numberCipher &&
+      cached.fullNameCipher === fullNameCipher &&
+      cached.phoneCipher === phoneCipher &&
+      cached.emailCipher === emailCipher &&
+      cached.urisKey === urisKey
+    ) {
+      return cached.decoded
+    }
+    const [title, username, link, remark, cardholder, cardNumber, fullName, phone, email] = await Promise.all([
+      decodeField(titleCipher),
+      decodeField(usernameCipher),
+      decodeField(linkCipher),
+      decodeField(remarkCipher),
+      decodeField(cardholderCipher),
+      decodeField(numberCipher),
+      decodeField(fullNameCipher),
+      decodeField(phoneCipher),
+      decodeField(emailCipher)
+    ])
+    const uris = await decodeUris(doc, link)
+    const cleanNumber = String(cardNumber || '').replace(/\s+/g, '')
+    const decoded = {
+      title,
+      username,
+      link: link || uris[0]?.uri || '',
+      uris,
+      remark,
+      cardholder,
+      cardLast4: cleanNumber ? cleanNumber.slice(-4) : '',
+      fullName,
+      phone,
+      email
+    }
+    decodedFieldCache.set(doc._id, {
+      key: currentKey,
+      titleCipher,
+      usernameCipher,
+      linkCipher,
+      remarkCipher,
+      cardholderCipher,
+      numberCipher,
+      fullNameCipher,
+      phoneCipher,
+      emailCipher,
+      urisKey,
+      decoded
+    })
+    return decoded
+  }
+  const getCachedGroups = () => {
+    const currentKey = assertKey(undefined, undefined, false)
+    if (materializedKey !== currentKey) {
+      clearDocumentIndex()
+      materializedKey = currentKey
+    }
+    const docs = documents()
+    if (!materializedGroupsList) {
+      materializedGroupsList = docs
+        .filter(doc => doc._id.startsWith('group/'))
+        .map(doc => ({ id: doc._id, rev: revisionFor(doc._id), name: doc.name, parentId: doc.parentId || '', icon: doc.icon || '' }))
+    }
+    return materializedGroupsList.map(group => ({ ...group }))
+  }
+  const getCachedAccountSummaries = async () => {
+    const currentKey = assertKey(undefined, undefined, false)
+    if (materializedKey !== currentKey) {
+      clearDocumentIndex()
+      materializedKey = currentKey
+    }
+    const docs = documents()
+    if (materializedAccountSummaries && materializedKey === currentKey) {
+      return materializedAccountSummaries
+    }
+    const groupLookup = groupsById()
+    const accountDocs = docs.filter(doc => doc._id.startsWith('account/'))
+    const activeIds = new Set(accountDocs.map(doc => doc._id))
+    for (const id of decodedFieldCache.keys()) {
+      if (!activeIds.has(id)) decodedFieldCache.delete(id)
+    }
+    const built = await Promise.all(accountDocs.map(async (doc) => {
+      const fields = await decodeAccountSummaryFields(doc, currentKey)
+      const groupPath = buildGroupPath(doc.groupId, groupLookup)
+      const tags = entryTags(doc)
+      const summary = {
+        id: doc._id,
+        rev: revisionFor(doc._id),
+        groupId: doc.groupId,
+        favorite: Boolean(doc.favorite),
+        lastUsedAt: doc.lastUsedAt || 0,
+        updateAt: doc.updateAt || 0,
+        createAt: doc.createAt || 0,
+        groupPath,
+        templateType: entryType(doc),
+        title: fields.title,
+        username: fields.username,
+        link: fields.link,
+        uris: fields.uris,
+        remark: fields.remark,
+        cardholder: fields.cardholder,
+        cardLast4: fields.cardLast4,
+        fullName: fields.fullName,
+        phone: fields.phone,
+        email: fields.email,
+        hasTotp: Boolean(doc.totp),
+        totpConfig: normalizeTotpConfig(doc.totpConfig),
+        tags
+      }
+      return {
+        summary,
+        searchText: [
+          summary.title,
+          summary.username,
+          summary.link,
+          summary.cardholder,
+          summary.cardLast4,
+          summary.fullName,
+          summary.email,
+          summary.phone,
+          ...summary.uris.map(item => item.uri),
+          ...tags,
+          ...groupPath
+        ].join('\n').toLocaleLowerCase()
+      }
+    }))
+    if (key === currentKey && local?.state === materializedState) {
+      materializedAccountSummaries = built
+    }
+    return built
+  }
+  const view = async (doc, includeSecrets = false, groupIndex = null) => {
     if (doc._id.startsWith('device/') || doc._id.startsWith('recovery/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name || '回收记录', updateAt: doc.lastSeen || doc.deletedAt || 0 }
     if (doc._id.startsWith('group/')) return { id: doc._id, rev: revisionFor(doc._id), name: doc.name, parentId: doc.parentId || '', icon: doc.icon || '' }
-    const result = { id: doc._id, rev: revisionFor(doc._id), groupId: doc.groupId, favorite: Boolean(doc.favorite), lastUsedAt: doc.lastUsedAt || 0, updateAt: doc.updateAt || 0, createAt: doc.createAt || 0, groupPath: [] }
-    result.templateType = entryType(doc)
-    for (const field of ['title', 'username', 'link', 'remark', ...(includePassword ? ['password'] : [])]) result[field] = await decodeField(doc[field])
-    result.tags = entryTags({ ...doc, remark: result.remark })
-    result.tagsVersion = Array.isArray(doc.tags) ? 1 : 0
-    const groupLookup = groupIndex || groupsById()
-    let group = groupLookup.get(doc.groupId); const seen = new Set()
-    while (group && !seen.has(group._id)) { seen.add(group._id); result.groupPath.unshift(group.name); group = groupLookup.get(group.parentId) }
+    const publicFields = ['title', 'username', 'link', 'remark', 'cardholder', 'expMonth', 'expYear', 'fullName', 'phone', 'email', 'address']
+    const secretFields = includeSecrets ? ['password', 'totp', 'number', 'cvv', 'pin', 'content', 'idNumber'] : []
+    const fields = [...publicFields, ...secretFields]
+    const [decodedValues, uris, customFields, rawCardNumber] = await Promise.all([
+      Promise.all(fields.map(field => decodeField(doc[field]))),
+      decodeUris(doc, ''),
+      decodeCustomFields(doc, includeSecrets),
+      includeSecrets ? Promise.resolve('') : decodeField(doc.number)
+    ])
+    const result = {
+      id: doc._id,
+      rev: revisionFor(doc._id),
+      groupId: doc.groupId,
+      favorite: Boolean(doc.favorite),
+      lastUsedAt: doc.lastUsedAt || 0,
+      updateAt: doc.updateAt || 0,
+      createAt: doc.createAt || 0,
+      groupPath: buildGroupPath(doc.groupId, groupIndex || groupsById()),
+      templateType: entryType(doc),
+      hasTotp: Boolean(doc.totp),
+      totpConfig: normalizeTotpConfig(doc.totpConfig),
+      customFields
+    }
+    fields.forEach((field, index) => { result[field] = decodedValues[index] })
+    const resolvedUris = uris.length ? uris : (result.link ? normalizeUrisInput([], result.link) : [])
+    result.uris = resolvedUris
+    if (!result.link && resolvedUris[0]?.uri) result.link = resolvedUris[0].uri
+    const cardNum = includeSecrets ? result.number : rawCardNumber
+    const cleanCardNum = String(cardNum || '').replace(/\s+/g, '')
+    result.cardLast4 = cleanCardNum ? cleanCardNum.slice(-4) : ''
+    result.tags = entryTags(doc)
     return result
   }
   const writeDoc = async (id, doc) => {
@@ -580,7 +848,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const doc = getDoc(params.id)
       if (!isLoginEntry(doc)) throw new Error('仅登录账号支持 TOTP')
       if (!doc.totp) return { configured: false }
-      return { configured: true, ...await totpCode(await decodeField(doc.totp)) }
+      return { configured: true, ...await totpCode(await decodeField(doc.totp), doc.totpConfig) }
     }
     if (method === 'accounts.history') {
       const doc = getDoc(params.id)
@@ -611,28 +879,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }
     if (method === 'trash.list') {
       const shared = maintenance.rows(local.state, 'recovery/').filter(item => item.original._id.startsWith('account/')).map(item => ({ trashId: item._id, doc: item.original, deletedAt: item.deletedAt }))
-      return Promise.all([...(local.trash || []), ...shared].map(async item => ({ ...await view(item.doc), id: item.trashId, sourceId: item.doc._id, trashId: item.trashId, deletedAt: item.deletedAt, legacy: Boolean(item.legacy) })))
-    }
-    if (method === 'trash.importLegacy') {
-      if (!params.confirmed || !Array.isArray(params.items) || params.items.length > 10000) throw new Error('请确认把旧回收站摘要归入当前密码库')
-      const source = core.stable(params.items)
-      // The old store had no vault identity. Keep an explicit, incomplete archive.
-      if (local.legacyTrashSource !== source) {
-        const imported = []
-        for (const item of params.items) {
-          const doc = { _id: 'account/' + randomId(), groupId: text(item.groupId, 200), legacySourceId: text(item.id, 200) }
-          for (const field of core.FIELDS) if (typeof item[field] === 'string') doc[field] = await encodeField(text(item[field], field === 'remark' ? 20000 : 4096))
-          doc.templateType = entryType(item)
-          doc.favorite = item.favorite === true
-          imported.push({ trashId: randomId(), doc, deletedAt: Number(item.deletedAt) || Date.now(), legacy: true })
-        }
-        await persist({ ...local, trash: [...(local.trash || []), ...imported], legacyTrashSource: source })
-      }
-      // Verify persisted ciphertext before allowing the renderer to retire plaintext.
-      const saved = (await storage.get('standaloneVault')).standaloneVault
-      const verified = await openValue(assertKey(), saved, { ...header, app: 'utpm-edge-local', version: 1 })
-      if (verified.legacyTrashSource !== source) throw new Error('旧回收站迁移校验失败，原摘要已保留')
-      return { verified: true }
+      return Promise.all([...(local.trash || []), ...shared].map(async item => ({ ...await view(item.doc), id: item.trashId, sourceId: item.doc._id, trashId: item.trashId, deletedAt: item.deletedAt })))
     }
     if (method === 'trash.purge') {
       if (params.confirmed !== true) throw new Error('请确认永久删除回收记录')
@@ -654,7 +901,6 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       }
       const item = (local.trash || []).find(row => row.trashId === params.trashId)
       if (!item) throw new Error('回收记录已变化，请刷新')
-      if (item.legacy && params.confirmLegacy !== true) throw new Error('旧摘要不包含完整凭据，请明确确认按现有字段恢复')
       const doc = core.clone(item.doc)
       const entries = local.state.records[doc._id] || []
       if (entries.length > 1 || entries.some(entry => entry.doc)) throw new Error('原账号已存在或有同步冲突，未覆盖任何数据')
@@ -683,7 +929,6 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         const { rows, ...meta } = maintenance.preview(local, params)
         return { ...meta, items: await Promise.all(rows.map(async row => ({ id: row.id, title: row.doc.name || await decodeField(row.doc.title), type: entryType(row.doc) }))) }
       }
-      if (params.action === 'upgrade' && (local.pending || core.conflicts(local.state).length)) throw new Error('请先同步并处理冲突后升级协议')
       await persist(maintenance.apply(local, local.deviceId, params))
       schedule()
       return maintenance.inspect(local, local.deviceId)
@@ -707,19 +952,14 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (!Array.isArray(changes) || changes.length < 1 || changes.length > 300) throw new Error('AI 调整数量无效')
       const seen = new Set()
       let state = local.state
-      const trash = [...(local.trash || [])]
       for (const change of changes) {
         const id = String(change?.id || '')
         if (!core.isRecord(id) || seen.has(id) || (change.doc && change.doc._id !== id)) throw new Error('AI 调整记录格式无效')
         if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
         seen.add(id)
-        if (!change.doc && id.startsWith('account/') && local.state.protocol === 1) {
-          const previous = documents().find(doc => doc._id === id)
-          if (previous) trash.push({ trashId: randomId(), doc: core.clone(previous), deletedAt: Date.now() })
-        }
         state = core.write(state, local.deviceId, id, change.doc || null)
       }
-      await persist({ ...local, state, trash, pending: local.pending + changes.length })
+      await persist({ ...local, state, pending: local.pending + changes.length })
       schedule()
       return { revision: core.stable(state), pending: local.pending }
     }
@@ -750,9 +990,14 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         return syncStatus()
       }
       const capabilities = await remoteTransport.probe()
-      const envelope = await sealSyncEnvelope(assertKey(), local.state, header)
-      if (!await remoteTransport.put(envelope, null)) throw new Error('云端目录已被其他设备初始化，请重新连接')
-      await persist({ ...local, connection, writeMode: capabilities.writeMode, pending: 0, lastSuccess: Date.now() })
+      const published = await journal.publishJournal({
+        remote: { etag: undefined },
+        transport: remoteTransport,
+        state: local.state,
+        encode: (value, state) => encryptJournal(value, state, key, generation),
+        randomId
+      })
+      await persist({ ...local, connection, writeMode: capabilities.writeMode, remoteCursor: published.cursor, pending: 0, lastSuccess: Date.now() })
       schedule()
       return syncStatus()
     }
@@ -785,7 +1030,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const oldCredentials = credentialStorage ? await credentialStorage.get() : null
       try {
         await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
-          outbox: queued, protocolUpgradePending: false, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
+          outbox: queued, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
         expected, revision, { preserveOutbox: !same })
       } catch (failure) {
         if (oldCredentials?.password && key === expected && generation === revision) await credentialStorage.save(oldCredentials)
@@ -796,6 +1041,69 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }
     if (method === 'sync.conflicts') {
       return Promise.all(core.conflicts(local.state).map(async conflict => ({ id: conflict.id, fingerprint: core.stable(conflict.entries), fields: maintenance.differences(conflict.entries), versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc) : {}), clock: entry.clock }))) })))
+    }
+    if (method === 'sync.conflictDetails') {
+      const id = text(params.id, 200)
+      const conflict = core.conflicts(local.state).find(item => item.id === id)
+      if (!conflict || params.fingerprint !== core.stable(conflict.entries)) throw new Error('冲突版本已变化，请刷新')
+      return {
+        id: conflict.id,
+        fingerprint: params.fingerprint,
+        fields: maintenance.differences(conflict.entries),
+        versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc, true) : {}), clock: entry.clock })))
+      }
+    }
+    if (method === 'sync.takeoverEpoch') {
+      const expected = assertKey()
+      const revision = generation
+      if (!local.connection?.url || !local.connection?.password) throw new Error('请先在同步设置中输入 WebDAV 密码后再接管新代次')
+      const nextPassword = text(params.newPassword)
+      if (!nextPassword) throw new Error('请输入新的密码库主密码')
+      const remoteTransport = transport(local.connection, local.writeMode, expected, revision)
+      const remote = await remoteTransport.read()
+      if (!remote?.envelope) throw new Error('云端同步目录为空，无法接管')
+      const nextHeader = headerFor(remote.envelope)
+      if (nextHeader.vaultId !== header.vaultId) throw new Error('云端目录属于其他密码库，不能接管')
+      const derived = await deriveVaultKeyMaterial(nextPassword, nextHeader.salt)
+      const loaded = await journal.readJournalRemote({
+        remote,
+        transport: remoteTransport,
+        decrypt: envelope => openValue(derived.key, envelope, headerFor(envelope)),
+        cursor: null
+      })
+      const nextState = core.validateState(loaded.state)
+      const nextLocal = {
+        ...local,
+        state: nextState,
+        remoteCursor: loaded.cursor,
+        outbox: outbox.emptyOutbox(),
+        pending: 0,
+        lastSuccess: Date.now(),
+        snapshots: []
+      }
+      const storedLocal = credentialStorage && nextLocal.connection
+        ? { ...nextLocal, connection: { ...nextLocal.connection, password: '' } }
+        : nextLocal
+      const envelope = await sealValue(derived.key, storedLocal, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: nextPassword })
+      assertKey(expected, revision, false)
+      await storage.set({ standaloneVault: envelope })
+      const saved = (await storage.get('standaloneVault')).standaloneVault
+      await openValue(derived.key, saved, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      assertKey(expected, revision, false)
+      key = derived.key
+      sessionKey = derived.sessionKey
+      local = nextLocal
+      header = nextHeader
+      remoteCache = {}
+      error = ''
+      epochTakeoverRequired = false
+      clearDocumentIndex()
+      expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0
+      scheduleSessionTimer()
+      await persistSessionState()
+      schedule()
+      return { takenOver: true, epoch: nextHeader.epoch, sync: syncStatus() }
     }
     if (method === 'sync.resolve') {
       if (params.fingerprint !== revisionFor(params.id)) throw new Error('冲突版本已变化，请刷新')
@@ -808,12 +1116,16 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       }
       await persist({ ...local, state, pending: local.pending + 1 }); schedule(); return syncStatus()
     }
-    if (method === 'groups.list') return Promise.all(documents().filter(doc => doc._id.startsWith('group/')).map(doc => view(doc)))
+    if (method === 'groups.list') return getCachedGroups()
     if (method === 'accounts.search') {
       const query = String(params.query || '').toLocaleLowerCase()
-      const groupIndex = groupsById()
-      const accounts = await Promise.all(documents().filter(doc => doc._id.startsWith('account/')).map(doc => view(doc, false, groupIndex)))
-      return accounts.filter(account => [account.title, account.username, account.link, ...account.groupPath].join('\n').toLocaleLowerCase().includes(query))
+      const entries = await getCachedAccountSummaries()
+      const matches = query ? entries.filter(entry => entry.searchText.includes(query)) : entries
+      return matches.map(({ summary }) => ({
+        ...summary,
+        groupPath: summary.groupPath.slice(),
+        tags: summary.tags.slice()
+      }))
     }
     if (method === 'accounts.get') return view(getDoc(params.id), params.includePassword !== false)
     if (method === 'imports.begin') {
@@ -861,13 +1173,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         const id = input.action === 'update' ? text(input.targetId, 200) : 'account/' + randomId()
         if (targets.has(id)) throw new Error('同一账号不能重复覆盖')
         targets.add(id)
-        const doc = input.action === 'update' ? getDoc(id) : { _id: id, templateType: 'login', createAt: Date.now() }
+        const doc = input.action === 'update' ? getDoc(id) : { _id: id, templateType: 'login', createAt: Date.now(), tags: [] }
         if (!id.startsWith('account/') || !isLoginEntry(doc) || (local.state.records[id] || []).length > 1) throw new Error('只能更新无冲突的登录账号')
-        if (input.action === 'update' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
+        doc.tags = Array.isArray(doc.tags) ? normalizeTags(doc.tags) : []
         if (!text(input.title).trim()) throw new Error('账号标题不能为空')
         doc.groupId = ensurePath(input.group_path)
         if (doc.password && await decodeField(doc.password) !== input.password) doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
         for (const field of ['title', 'username', 'password', 'remark', 'link']) doc[field] = await encodeField(text(input[field], field === 'remark' ? 20000 : 4096))
+        if (input.link !== undefined) {
+          const normalizedUris = normalizeUrisInput(doc.uris && doc.uris.length ? await decodeUris(doc, '') : [], input.link)
+          doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encodeField(text(item.uri, 4096)), match: item.match })))
+        }
         doc.updateAt = Date.now()
         state = core.write(state, local.deviceId, id, doc); changed++
       }
@@ -896,8 +1212,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (!selected.length) return { imported: 0, groupId }
       let state = local.state
       for (const account of selected) {
-        const doc = { _id: 'account/' + randomId(), groupId, createAt: Date.now(), updateAt: Date.now() }
+        const doc = { _id: 'account/' + randomId(), templateType: 'login', groupId, tags: [], createAt: Date.now(), updateAt: Date.now() }
         for (const field of ['title', 'username', 'password', 'link', 'remark']) doc[field] = await encodeField(text(account[field], field === 'remark' ? 20000 : 4096))
+        if (account.link) doc.uris = [{ uri: doc.link, match: 'domain' }]
         state = core.write(state, local.deviceId, doc._id, doc)
       }
       await persist({ ...local, state, pending: local.pending + selected.length })
@@ -916,7 +1233,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const recovery = envelope.recovery ? await openValue(assertKey(), envelope.recovery, { ...backupHeader, app: 'utpm-local-recovery', version: 1 }) : { trash: [] }
       if (!Array.isArray(recovery.trash) || recovery.trash.some(item => !item.doc?._id?.startsWith('account/') || typeof item.trashId !== 'string')) throw new Error('备份回收记录格式异常')
       const snapshots = maintenance.mergeSnapshots(local.snapshots, recovery.snapshots)
-      if (method === 'backup.preview') return { accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, trash: recovery.trash.length, snapshots: snapshots.length }
+      const stateRecoveryCount = maintenance.rows(state, 'recovery/').filter(item => item.original._id.startsWith('account/')).length
+      if (method === 'backup.preview') return { accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, trash: recovery.trash.length + stateRecoveryCount, snapshots: snapshots.length }
       const trash = [...new Map([...(local.trash || []), ...recovery.trash].map(item => [item.trashId, item])).values()]
       await persist({ ...local, state: core.merge(local.state, state), trash, snapshots, pending: local.pending + 1 })
       schedule()
@@ -932,14 +1250,43 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return { cleared: true }
     }
     if (method === 'maintenance.changePassword') {
-      if (params.confirmed !== true || params.confirmedAddress !== (local.connection?.url || '')) throw new Error('请确认当前同步地址及更换代次后的重新连接流程')
-      if ((local.connection && local.pending) || core.conflicts(local.state).length) throw new Error('请先同步并处理冲突')
+      if (params.confirmed !== true) throw new Error('请确认修改主密码操作')
+      if (params.confirmedAddress !== undefined && params.confirmedAddress !== (local.connection?.url || '')) throw new Error('请确认当前同步地址及更换代次流程')
       if (typeof params.newPassword !== 'string' || params.newPassword.length < 8 || params.newPassword.length > 4096 || params.newPassword === params.currentPassword) throw new Error('新主密码需为 8 至 4096 个字符且不同于当前密码')
-      await verifyCurrentBackup(params.backup)
       const expected = assertKey(); const revision = generation
       const currentEnvelope = (await storage.get('standaloneVault')).standaloneVault
       const current = await deriveVaultKey(text(params.currentPassword), header.salt)
       await openValue(current, currentEnvelope, { ...header, app: 'utpm-edge-local', version: 1 })
+      if (params.backup) await verifyCurrentBackup(params.backup)
+
+      let workingState = local.state
+      let remoteTransport = null
+      let currentRemote = null
+      const keepRemote = Boolean(local.connection && params.keepConnection !== false)
+      if (keepRemote) {
+        if (!local.connection.password) throw new Error('请先在同步设置中输入 WebDAV 密码再修改主密码')
+        remoteTransport = transport(local.connection, local.writeMode, expected, revision)
+        currentRemote = await remoteTransport.read()
+        if (currentRemote?.envelope) {
+          const remoteHeader = headerFor(currentRemote.envelope)
+          if (remoteHeader.vaultId !== header.vaultId) throw new Error('云端目录属于其他密码库，无法继续')
+          if (remoteHeader.epoch !== header.epoch) throw new Error('云端同步代次已在其他设备变更，请先输入新主密码接管同步目录')
+          const loaded = await journal.readJournalRemote({
+            remote: currentRemote,
+            transport: remoteTransport,
+            decrypt: envelope => decryptJournal(envelope, expected, revision),
+            cursor: local.remoteCursor
+          })
+          workingState = core.merge(workingState, loaded.state)
+        }
+      } else if (local.connection && local.pending) {
+        throw new Error('请先同步后再修改主密码')
+      }
+      if (core.conflicts(workingState).length) throw new Error('请先处理全部同步冲突后再修改主密码')
+
+      const recoveryBackup = await sealSyncEnvelope(expected, workingState, header)
+      recoveryBackup.recovery = await sealValue(expected, { trash: local.trash || [], snapshots: local.snapshots || [] }, { ...header, app: 'utpm-local-recovery', version: 1 })
+
       const salt = randomId()
       const derived = await deriveVaultKeyMaterial(params.newPassword, salt)
       const nextHeader = { ...header, salt, epoch: randomId(), passwordHash: await bcrypt.hash(params.newPassword, 10) }
@@ -947,7 +1294,12 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         const doc = core.clone(input)
         for (const field of core.FIELDS) if (doc[field]) doc[field] = await encodeField(await decodeField(doc[field]), derived.key)
         for (const item of doc.passwordHistory || []) if (item.value) item.value = await encodeField(await decodeField(item.value), derived.key)
-        const unknown = Object.fromEntries(Object.entries(doc).filter(([field]) => !core.FIELDS.includes(field) && field !== 'passwordHistory'))
+        for (const item of doc.uris || []) if (item?.uri) item.uri = await encodeField(await decodeField(item.uri), derived.key)
+        for (const item of doc.customFields || []) {
+          if (item?.name) item.name = await encodeField(await decodeField(item.name), derived.key)
+          if (item?.value) item.value = await encodeField(await decodeField(item.value), derived.key)
+        }
+        const unknown = Object.fromEntries(Object.entries(doc).filter(([field]) => !core.FIELDS.includes(field) && !['passwordHistory', 'uris', 'customFields'].includes(field)))
         if (JSON.stringify(unknown).includes('v2:')) throw new Error('条目含有未知加密字段，请使用支持该字段的版本维护主密码')
         return doc
       }
@@ -964,24 +1316,74 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         }
         return core.validateState(result)
       }
-      const state = await rewriteState(maintenance.checkpoint(local.state, local.deviceId, nextHeader.epoch))
+      const state = await rewriteState(maintenance.checkpoint(workingState, local.deviceId, nextHeader.epoch))
       const snapshots = []
-      for (const item of maintenance.snapshot(local.snapshots, local.state, '主密码维护前', randomId(), Date.now(), { externalBackupVerified: true })) snapshots.push({ ...item, state: await rewriteState(item.state) })
-      const next = { ...local, state, trash, snapshots, connection: null, pending: 0, lastSuccess: 0, previousSyncUrl: local.connection?.url || '' }
-      const envelope = await sealValue(derived.key, next, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
+      for (const item of maintenance.snapshot(local.snapshots, workingState, '主密码维护前', randomId(), Date.now(), { externalBackupVerified: true })) snapshots.push({ ...item, state: await rewriteState(item.state) })
+
+      let syncedToRemote = false
+      let archivedRemote = false
+      let nextCursor
+      if (keepRemote && remoteTransport) {
+        if (currentRemote?.envelope) {
+          archivedRemote = await remoteTransport.archiveManifest(header.epoch, currentRemote.envelope)
+        }
+        const published = await journal.publishJournal({
+          remote: { etag: currentRemote?.etag },
+          transport: remoteTransport,
+          state,
+          outboxEntries: [],
+          encode: (value, st) => sealValue(derived.key, value, headerFor({ ...nextHeader, protocol: st.protocol })),
+          randomId
+        })
+        if (!published.ok) throw new Error('远端 WebDAV 在写入新代次时发生并发更新，已安全中止（未更改本地主密码）')
+        syncedToRemote = true
+        nextCursor = published.cursor
+      }
+
+      const previousSyncUrl = local.connection?.url || ''
+      const peerDevices = maintenance.deviceList(state, local.deviceId).filter(device => !device.current && !device.retired)
+      const next = {
+        ...local,
+        state,
+        trash,
+        snapshots,
+        connection: syncedToRemote ? local.connection : null,
+        outbox: outbox.emptyOutbox(),
+        pending: 0,
+        lastSuccess: syncedToRemote ? Date.now() : 0,
+        previousSyncUrl
+      }
+      if (syncedToRemote && nextCursor) next.remoteCursor = nextCursor
+      else delete next.remoteCursor
+      const storedNext = credentialStorage && next.connection
+        ? { ...next, connection: { ...next.connection, password: '' } }
+        : next
+      const envelope = await sealValue(derived.key, storedNext, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: params.newPassword })
       assertKey(expected, revision, false)
       try {
         await storage.set({ standaloneVault: envelope })
         const saved = (await storage.get('standaloneVault')).standaloneVault
         const verified = await openValue(derived.key, saved, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
-        if (core.stable(verified) !== core.stable(next)) throw new Error('校验失败')
+        if (core.stable(verified) !== core.stable(storedNext)) throw new Error('校验失败')
       } catch (_) {
         await lock()
         throw new Error('维护保存未完成，已锁定。请保留旧加密备份，并重新解锁核对当前版本')
       }
+      const previousEpoch = header.epoch
       await lock()
-      return { changed: true, epoch: nextHeader.epoch, previousSyncUrl: next.previousSyncUrl, reconnectRequired: true }
+      return {
+        changed: true,
+        epoch: nextHeader.epoch,
+        previousEpoch,
+        previousSyncUrl,
+        keptConnection: syncedToRemote,
+        syncedToRemote,
+        archivedRemote,
+        devices: peerDevices,
+        recoveryBackup,
+        reconnectRequired: !syncedToRemote
+      }
     }
     if (method === 'migration.importUtools') {
       const inputDocs = params.docs
@@ -994,10 +1396,20 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         if (input._id.startsWith('group/')) {
           docs.push({ _id: input._id, name: text(input.name, 100), parentId: text(input.parentId, 200), sort: Number(input.sort || 0) })
         } else if (input._id.startsWith('account/')) {
-          const doc = { ...core.cleanDoc(input), groupId: text(input.groupId, 200), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
-          for (const field of ['title', 'username', 'password', 'remark', 'link', 'totp']) {
-            if (input[field]) doc[field] = await encodeField(text(input[field], field === 'remark' ? 20000 : 4096))
+          const type = ENTRY_TYPES.includes(input.templateType) ? input.templateType : entryType(input)
+          const doc = { ...core.cleanDoc(input), templateType: type, groupId: text(input.groupId, 200), tags: entryTags(input), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
+          for (const field of core.FIELDS) {
+            if (input[field]) doc[field] = await encodeField(text(input[field], field === 'remark' || field === 'content' ? 20000 : 4096))
           }
+          if (Array.isArray(input.uris)) {
+            const normalizedUris = normalizeUrisInput(input.uris, input.link)
+            doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encodeField(text(item.uri, 4096)), match: item.match })))
+          }
+          if (Array.isArray(input.customFields)) {
+            const normalizedFields = normalizeCustomFieldsInput(input.customFields)
+            doc.customFields = await Promise.all(normalizedFields.map(async item => ({ name: await encodeField(text(item.name, 200)), value: await encodeField(text(item.value, 4096)), hidden: item.hidden })))
+          }
+          if (input.totpConfig) doc.totpConfig = normalizeTotpConfig(input.totpConfig)
           if (Array.isArray(input.passwordHistory)) {
             doc.passwordHistory = []
             for (const item of input.passwordHistory.slice(-10)) {
@@ -1020,15 +1432,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const id = creating ? (isGroup ? 'group/' : 'account/') + randomId() : params.id
     if (!String(id).startsWith(isGroup ? 'group/' : 'account/')) throw new Error('记录类型不匹配')
     let doc = creating ? { _id: id, createAt: Date.now() } : getDoc(id)
-    if (!isGroup && creating && Object.prototype.hasOwnProperty.call(params, 'templateType') && params.templateType !== 'login') throw new Error('暂只支持新建登录账号')
+    if (!isGroup && creating) {
+      const targetType = Object.prototype.hasOwnProperty.call(params, 'templateType') ? params.templateType : 'login'
+      if (!ENTRY_TYPES.includes(targetType)) throw new Error('不支持的条目类型')
+      doc.templateType = targetType
+    }
     if (!isGroup && !creating && Object.prototype.hasOwnProperty.call(params, 'templateType') && core.stable(params.templateType) !== core.stable(entryType(doc))) throw new Error('不能转换已有条目的类型')
-    if (!isGroup && creating) doc.templateType = 'login'
     if (!creating && params.expectedRev !== undefined && params.expectedRev !== revisionFor(id)) throw new Error('数据已变化，请刷新后重试')
     if (method.endsWith('.delete')) {
       if (isGroup && documents().some(item => item.groupId === id || item.parentId === id)) throw new Error('请先移走分组中的账号或子分组')
       if ((local.state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
-      const trash = isGroup || local.state.protocol >= 2 ? local.trash : [...(local.trash || []), { trashId: randomId(), doc: core.clone(doc), deletedAt: Date.now() }]
-      await persist({ ...local, state: core.write(local.state, local.deviceId, id, null), trash, pending: local.pending + 1 })
+      await persist({ ...local, state: core.write(local.state, local.deviceId, id, null), pending: local.pending + 1 })
       schedule(); return { deleted: true, id }
     }
     if (method === 'accounts.markUsed') doc.lastUsedAt = Date.now()
@@ -1042,19 +1456,58 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         while (parent) { if (seen.has(parent._id)) throw new Error('分组不能循环嵌套'); seen.add(parent._id); parent = parent.parentId ? getDoc(parent.parentId) : null }
       }
     } else {
-      if (!creating && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
       if (params.groupId !== undefined || creating) { doc.groupId = text(params.groupId, 200); if (!doc.groupId.startsWith('group/')) throw new Error('请选择分组'); getDoc(doc.groupId) }
       if ((creating || params.title !== undefined) && !text(params.title).trim()) throw new Error('请输入账号标题')
-      for (const field of core.FIELDS) if (params[field] !== undefined) {
-        if (field === 'totp' && params[field]) params[field] = normalizeTotp(params[field])
-        if (field === 'password' && doc.password && await decodeField(doc.password) !== params.password) doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
-        doc[field] = await encodeField(text(params[field], field === 'remark' ? 20000 : 4096))
+      for (const field of core.FIELDS) {
+        if (field === 'totp' || field === 'link' || params[field] === undefined) continue
+        if (field === 'password' && doc.password && await decodeField(doc.password) !== params.password) {
+          doc.passwordHistory = [...(doc.passwordHistory || []), { value: doc.password, updateAt: Date.now() }].slice(-10)
+        }
+        doc[field] = await encodeField(text(params[field], field === 'remark' || field === 'content' ? 20000 : 4096))
+      }
+      if (params.totp !== undefined) {
+        if (params.totp) {
+          const parsed = parseTotpInput(text(params.totp, 1024), params.totpConfig || doc.totpConfig)
+          doc.totp = await encodeField(parsed.secret)
+          doc.totpConfig = parsed.config
+        } else {
+          doc.totp = ''
+          if (params.totpConfig === undefined) delete doc.totpConfig
+          else doc.totpConfig = normalizeTotpConfig(params.totpConfig)
+        }
+      } else if (params.totpConfig !== undefined) {
+        doc.totpConfig = normalizeTotpConfig(params.totpConfig)
+      }
+      if (params.uris !== undefined) {
+        if (!Array.isArray(params.uris) || params.uris.length > 20) throw new Error('网址列表格式无效')
+        const normalizedUris = normalizeUrisInput(params.uris, params.link)
+        doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encodeField(text(item.uri, 4096)), match: item.match })))
+        const primaryLink = params.link !== undefined ? params.link : (normalizedUris[0]?.uri || '')
+        doc.link = await encodeField(text(primaryLink, 4096))
+      } else if (params.link !== undefined) {
+        const encodedLink = await encodeField(text(params.link, 4096))
+        doc.link = encodedLink
+        const currentUris = await decodeUris(doc, '')
+        const normalizedUris = normalizeUrisInput(currentUris.length ? [{ ...currentUris[0], uri: params.link }, ...currentUris.slice(1)] : [], params.link)
+        doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encodeField(text(item.uri, 4096)), match: item.match })))
+      }
+      if (params.customFields !== undefined) {
+        if (!Array.isArray(params.customFields) || params.customFields.length > 50) throw new Error('自定义字段格式无效')
+        const normalizedFields = normalizeCustomFieldsInput(params.customFields)
+        doc.customFields = await Promise.all(normalizedFields.map(async item => ({
+          name: await encodeField(text(item.name, 200)),
+          value: await encodeField(text(item.value, 4096)),
+          hidden: item.hidden
+        })))
       }
       if (params.favorite !== undefined) doc.favorite = params.favorite === true
       if (params.tags !== undefined) {
         if (!Array.isArray(params.tags) || params.tags.some(tag => typeof tag !== 'string') || params.tags.length > 100) throw new Error('标签格式无效')
-        doc.tags = normalizeTags(params.tags); doc.tagsVersion = 1
-      } else if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: await decodeField(doc.remark) }); doc.tagsVersion = 1 }
+        doc.tags = normalizeTags(params.tags)
+      } else if (!Array.isArray(doc.tags)) {
+        doc.tags = []
+      }
+      delete doc.tagsVersion
       doc.updateAt = Date.now()
     }
     await writeDoc(id, doc)
@@ -1085,6 +1538,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           lastSuccess: local?.lastSuccess || 0,
           localRevision: local?.managementRevision || 0,
           error,
+          epochTakeoverRequired,
           url: local?.connection?.url || ''
         }
       }
@@ -1102,6 +1556,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const expected = key; const revision = generation
       const result = await rpc(method, params)
       if ((method === 'session.clearLocal' && result?.cleared) || (method === 'maintenance.changePassword' && result?.changed)) return result
+      if (method === 'sync.takeoverEpoch' && result?.takenOver) {
+        assertKey(key, revision, false)
+        return result
+      }
       assertKey(expected, revision, false)
       if (touchesSession(method, params)) await persistSessionState()
       return result

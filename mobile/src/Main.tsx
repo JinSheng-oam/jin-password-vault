@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncOutcome } from '../../public/save-status';
-import { core, native, vault } from "./vault";
+import { entryTags } from '../../public/entry-tags';
+import { computeTotp, core, native, vault } from "./vault";
 import { useAutoBiometricUnlock } from "./useAutoBiometricUnlock";
 import { useConnectionSetup } from './useConnectionSetup';
 import { VaultHome, VaultTabs } from "./VaultHome";
@@ -25,6 +26,7 @@ import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import { SyncManagement } from './screens/SyncManagement'
 import { AmbientBackdrop } from './ui/AmbientBackdrop'
+import { WebdavPresetBar } from './ui/WebdavPresetBar'
 import { getGlassBottomLayout } from './ui/glassLayout';
 
 export function Main() {
@@ -49,6 +51,7 @@ export function Main() {
   const [tab, setTab] = useState<Tab>('vault');
   const [query, setQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
+  const [selectedTag, setSelectedTag] = useState('');
   const [favorites, setFavorites] = useState(false);
   const [summaries, setSummaries] = useState<VaultDoc[]>([]);
   const [editor, setEditor] = useState<{
@@ -68,6 +71,11 @@ export function Main() {
   const lockScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [password, setPassword] = useState('');
   const [pairingCode, setPairingCode] = useState('');
+  const [createMode, setCreateMode] = useState<'connect' | 'create'>('connect');
+  const [newMasterPassword, setNewMasterPassword] = useState('');
+  const [newMasterConfirm, setNewMasterConfirm] = useState('');
+  const [createWithWebdav, setCreateWithWebdav] = useState(false);
+  const [takeoverPassword, setTakeoverPassword] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const [config, setConfig] = useState<Connection>({
@@ -79,6 +87,9 @@ export function Main() {
   const [bio, setBio] = useState({ available: false, enabled: false });
   const [allowScreenshots, setAllowScreenshots] = useState<boolean | null>(null);
   const [screenshotBusy, setScreenshotBusy] = useState(false);
+  const [bgLockDelayMs, setBgLockDelayMs] = useState<number>(30000);
+  const bgLockDelayRef = useRef<number>(30000);
+  const [autofillCopyTotp, setAutofillCopyTotp] = useState(false);
   const [connectionReady, setConnectionReady] = useState(false);
   const [busyFavorite, setBusyFavorite] = useState('');
   const [active, setActive] = useState(AppState.currentState === 'active');
@@ -156,6 +167,20 @@ export function Main() {
         .catch(() => {});
     refreshBio();
     native.getScreenshotAllowed().then(setAllowScreenshots).catch(() => setError('无法读取截屏设置'));
+    if (typeof native.getSecurityPreferences === 'function') {
+      native
+        .getSecurityPreferences()
+        .then(raw => {
+          const parsed = JSON.parse(raw);
+          const delay = Number(parsed.backgroundLockDelayMs);
+          if (Number.isFinite(delay)) {
+            bgLockDelayRef.current = delay;
+            setBgLockDelayMs(delay);
+          }
+          setAutofillCopyTotp(Boolean(parsed.autofillCopyTotp));
+        })
+        .catch(() => {});
+    }
     const locked = DeviceEventEmitter.addListener('VaultLocked', () => {
       vault.nativeLocked();
       setPassword('');
@@ -166,16 +191,25 @@ export function Main() {
       setActive(next === 'active');
       if (next !== 'active') {
         setConnectionReady(false);
-        vault.lock().catch(() => {});
+        if (bgLockDelayRef.current === 0) {
+          vault.lock().catch(() => {});
+        }
         setPassword('');
         setConfig(previous => ({ ...previous, password: '' }));
         setConnecting(false);
       } else {
-        restoreConnection()
-          .then(() => vault.schedule())
-          .catch(e =>
-            setError(e instanceof Error ? e.message : '恢复连接失败'),
-          );
+        (async () => {
+          if (typeof native.isSessionUnlocked === 'function') {
+            const stillUnlocked = await native.isSessionUnlocked();
+            if (!stillUnlocked && vault.view().unlocked) {
+              vault.nativeLocked();
+            }
+          }
+          await restoreConnection();
+          vault.schedule();
+        })().catch(e =>
+          setError(e instanceof Error ? e.message : '恢复连接失败'),
+        );
         refreshBio();
       }
     });
@@ -203,6 +237,8 @@ export function Main() {
       setSummaries([]);
       setQuery('');
       setSelectedGroup('');
+      setSelectedTag('');
+      setTakeoverPassword('');
       setTab('vault');
     } else {
       setHasLocal(true);
@@ -407,12 +443,14 @@ export function Main() {
           doc =>
             (!selectedGroup || doc.groupId === selectedGroup) &&
             (!favorites || doc.favorite) &&
+            (!selectedTag || entryTags(doc).includes(selectedTag)) &&
             (!q ||
               [
                 doc.title,
                 doc.username,
                 doc.link,
                 doc.groupId ? groupMeta.get(doc.groupId)?.path : '',
+                ...entryTags(doc),
               ].some(value =>
                 String(value || '')
                   .toLocaleLowerCase()
@@ -424,7 +462,7 @@ export function Main() {
             Number(!!b.favorite) - Number(!!a.favorite) ||
             Number(a.sort || 0) - Number(b.sort || 0),
         ),
-    [summaries, selectedGroup, favorites, q, groupMeta],
+    [summaries, selectedGroup, selectedTag, favorites, q, groupMeta],
   );
   const openAccount = async (summary: VaultDoc) => {
     const original = view.docs.find(d => d._id === summary._id);
@@ -526,20 +564,166 @@ export function Main() {
                 {pairingCode
                   ? '输入配对主密码'
                   : isSetup
-                  ? '接入已有密码库'
+                  ? createMode === 'create'
+                    ? '创建新密码库'
+                    : '接入已有密码库'
                   : '解锁密码库'}
               </Text>
               <Text style={s.subtitle}>
                 {pairingCode
                   ? '已识别扫码配对凭据，请输入主密码完成验证'
                   : isSetup
-                  ? '扫码或手动连接电脑端密码库，也可以从加密备份恢复'
+                  ? createMode === 'create'
+                    ? '直接在手机新建独立密码库，可选同步到 WebDAV'
+                    : '扫码或手动连接电脑端密码库，也可以从加密备份恢复'
                   : '输入开门主密码或使用生物识别快速进入'}
               </Text>
             </View>
             {isSetup ? (
               <>
-                {!pairingCode ? <View style={s.card}>
+                {!pairingCode && !hasLocal ? (
+                  <View style={s.presetRow}>
+                    {[
+                      { key: 'connect' as const, label: '连接已有密码库' },
+                      { key: 'create' as const, label: '新建独立密码库' },
+                    ].map(modeOption => {
+                      const activeMode = createMode === modeOption.key;
+                      return (
+                        <Pressable
+                          key={modeOption.key}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: activeMode }}
+                          onPress={() => {
+                            setCreateMode(modeOption.key);
+                            setError('');
+                          }}
+                          style={[
+                            s.presetChip,
+                            activeMode && s.presetChipActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              s.presetChipText,
+                              activeMode && s.presetChipTextActive,
+                            ]}
+                          >
+                            {modeOption.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {!pairingCode && createMode === 'create' && !hasLocal ? (
+                  <View style={s.card}>
+                    <SectionHeading title="本机新建密码库" icon="key" />
+                    <Field
+                      label="设置主密码（至少 8 位）"
+                      placeholder="输入新的密码库主密码"
+                      value={newMasterPassword}
+                      secret
+                      onChange={setNewMasterPassword}
+                    />
+                    <Field
+                      label="确认主密码"
+                      placeholder="再次输入主密码"
+                      value={newMasterConfirm}
+                      secret
+                      onChange={setNewMasterConfirm}
+                    />
+                    <View style={s.switchRow}>
+                      <Text style={s.body}>同时配置 WebDAV 云同步</Text>
+                      <Switch
+                        trackColor={{ false: C.line, true: C.accent }}
+                        thumbColor="#FFFFFF"
+                        accessibilityLabel="同时配置 WebDAV 云同步"
+                        value={createWithWebdav}
+                        onValueChange={setCreateWithWebdav}
+                      />
+                    </View>
+                    {createWithWebdav ? (
+                      <>
+                        <WebdavPresetBar
+                          url={config.url}
+                          onSelect={preset =>
+                            setConfig({
+                              ...config,
+                              url: preset.url,
+                              allowHttp: Boolean(preset.allowHttp),
+                            })
+                          }
+                        />
+                        <Field
+                          label="WebDAV 目录地址"
+                          placeholder="https://nas.example.com/dav/墨匣/"
+                          value={config.url}
+                          onChange={url => setConfig({ ...config, url })}
+                          keyboardType="url"
+                        />
+                        <Field
+                          label="WebDAV 用户名"
+                          placeholder="输入服务器用户名"
+                          value={config.username}
+                          onChange={username =>
+                            setConfig({ ...config, username })
+                          }
+                        />
+                        <Field
+                          label="WebDAV 密码"
+                          placeholder="输入服务器密码或应用专用密码"
+                          value={config.password || ''}
+                          secret
+                          onChange={value =>
+                            setConfig({ ...config, password: value })
+                          }
+                        />
+                        <View style={s.switchRow}>
+                          <Text style={s.body}>允许局域网 HTTP</Text>
+                          <Switch
+                            trackColor={{ false: C.line, true: C.accent }}
+                            thumbColor="#FFFFFF"
+                            accessibilityLabel="允许局域网 HTTP"
+                            value={config.allowHttp}
+                            onValueChange={allowHttp =>
+                              setConfig({ ...config, allowHttp })
+                            }
+                          />
+                        </View>
+                      </>
+                    ) : null}
+                    <Button
+                      title={
+                        working
+                          ? '正在创建…'
+                          : createWithWebdav
+                          ? '创建并启用同步'
+                          : '创建本地密码库'
+                      }
+                      disabled={
+                        working ||
+                        newMasterPassword.length < 8 ||
+                        newMasterPassword !== newMasterConfirm ||
+                        (createWithWebdav && !config.url.trim())
+                      }
+                      onPress={() =>
+                        operate(async () => {
+                          const master = newMasterPassword;
+                          const davConfig = createWithWebdav
+                            ? { ...config }
+                            : undefined;
+                          await vault.createLocalVault(master, davConfig);
+                          setNewMasterPassword('');
+                          setNewMasterConfirm('');
+                          setConfig({ ...config, password: '' });
+                          setHasLocal(true);
+                          setSetup(false);
+                        })
+                      }
+                    />
+                  </View>
+                ) : null}
+                {!pairingCode && (createMode === 'connect' || hasLocal) ? <View style={s.card}>
                   <SectionHeading title="扫码配对" icon="folder" />
                   <Text style={s.body}>
                     在 Windows 或 uTools 的同步设置中生成配对码，再用手机扫描。
@@ -651,7 +835,7 @@ export function Main() {
                     />
                   </View>
                 ) : null}
-                {!pairingCode && !hasLocal ? (
+                {!pairingCode && !hasLocal && createMode === 'connect' ? (
                   <Button secondary title="从加密备份文件恢复" disabled={working} onPress={() =>
                     report(async () => {
                       const content = await native.importBackupFile();
@@ -662,8 +846,18 @@ export function Main() {
                     })
                   } />
                 ) : null}
-                {!pairingCode ? <View style={s.card}>
+                {!pairingCode && (createMode === 'connect' || hasLocal) ? <View style={s.card}>
                   <SectionHeading title="手动配置 WebDAV" icon="server" />
+                  <WebdavPresetBar
+                    url={config.url}
+                    onSelect={preset =>
+                      setConfig({
+                        ...config,
+                        url: preset.url,
+                        allowHttp: Boolean(preset.allowHttp),
+                      })
+                    }
+                  />
                   <Field
                     label="WebDAV 目录地址"
                     placeholder="https://example.com/dav/vault/"
@@ -879,6 +1073,7 @@ export function Main() {
           groups={groups}
           query={query}
           selectedGroup={selectedGroup}
+          selectedTag={selectedTag}
           favoritesOnly={favorites}
           syncText={syncText}
           syncWarning={!!view.error || view.conflicts.length > 0}
@@ -886,6 +1081,7 @@ export function Main() {
           busyFavorite={busyFavorite}
           onQueryChange={setQuery}
           onGroupChange={setSelectedGroup}
+          onTagChange={setSelectedTag}
           onFavoritesChange={setFavorites}
           onOpenAccount={account => report(() => openAccount(account))}
           onToggleFavorite={toggleFavorite}
@@ -914,7 +1110,7 @@ export function Main() {
           onCopyTotp={account =>
             report(async () => {
               if (account.totp) {
-                const res = JSON.parse(await native.totp(account.totp));
+                const res = await computeTotp(account.totp, account.totpConfig);
                 if (res.code) {
                   await native.copy(res.code);
                 }
@@ -1098,6 +1294,77 @@ export function Main() {
               />
             </View>
 
+            <View style={s.settingCardDivider} />
+            <View style={{ paddingVertical: 8 }}>
+              <Text style={s.settingRowTitle}>后台自动锁定时间</Text>
+              <Text style={s.settingRowDesc}>
+                切换其他应用或查看验证码时保留会话的宽限时长（默认 30 秒）
+              </Text>
+              <View style={[s.presetRow, { marginTop: 8 }]}>
+                {[
+                  { ms: 0, label: '立即' },
+                  { ms: 30000, label: '30 秒' },
+                  { ms: 60000, label: '1 分钟' },
+                  { ms: 300000, label: '5 分钟' },
+                  { ms: -1, label: '仅闲置/手动' },
+                ].map(option => {
+                  const selected = bgLockDelayMs === option.ms;
+                  return (
+                    <Pressable
+                      key={String(option.ms)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        report(async () => {
+                          feedback.light();
+                          if (typeof native.setBackgroundLockDelay === 'function') {
+                            await native.setBackgroundLockDelay(option.ms);
+                          }
+                          bgLockDelayRef.current = option.ms;
+                          setBgLockDelayMs(option.ms);
+                        })
+                      }
+                      style={[s.presetChip, selected && s.presetChipActive]}
+                    >
+                      <Text
+                        style={[
+                          s.presetChipText,
+                          selected && s.presetChipTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={s.settingCardDivider} />
+            <View style={s.switchRow}>
+              <View style={s.grow}>
+                <Text style={s.settingRowTitle}>自动填充后复制 TOTP 验证码</Text>
+                <Text style={s.settingRowDesc}>
+                  若账号包含动态令牌，填充账密后自动复制一次性验证码并在 30 秒后清理
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="自动填充后复制 TOTP 验证码"
+                trackColor={{ false: C.line, true: C.accent }}
+                thumbColor="#FFFFFF"
+                value={autofillCopyTotp}
+                onValueChange={next =>
+                  report(async () => {
+                    feedback.light();
+                    if (typeof native.setAutofillCopyTotp === 'function') {
+                      await native.setAutofillCopyTotp(next);
+                    }
+                    setAutofillCopyTotp(next);
+                  })
+                }
+              />
+            </View>
+
             <Button
               secondary
               title="启用系统自动填充"
@@ -1144,7 +1411,7 @@ export function Main() {
               }}
             />
             <Text style={s.footnote}>
-              进入后台或闲置 5 分钟后自动锁定。修改主密码需先在电脑维护。
+              闲置 5 分钟自动锁定，后台宽限可在上方自定义。若电脑端更换了主密码，在下方同步中心输入新主密码即可直接接管。
             </Text>
           </View>
 
@@ -1155,13 +1422,13 @@ export function Main() {
               <View style={s.syncStateIcon}>
                 <AppIcon
                   name={
-                    view.error || view.reconnectRequired || view.conflicts.length > 0
+                    view.error || view.reconnectRequired || view.epochTakeoverRequired || view.conflicts.length > 0
                       ? 'warning'
                       : 'cloud'
                   }
                   size={20}
                   color={
-                    view.error || view.reconnectRequired || view.conflicts.length > 0
+                    view.error || view.reconnectRequired || view.epochTakeoverRequired || view.conflicts.length > 0
                       ? C.danger
                       : C.accent
                   }
@@ -1169,13 +1436,44 @@ export function Main() {
               </View>
               <View style={s.grow}>
                 <Text style={s.syncStateTitle}>
-                  {view.reconnectRequired ? '需要重新连接' : syncText}
+                  {view.epochTakeoverRequired
+                    ? '云端主密码已变更，等待接管'
+                    : view.reconnectRequired
+                    ? '需要重新连接'
+                    : syncText}
                 </Text>
                 <Text style={s.syncStateSubtitle}>
                   待上传 {view.pending} · 冲突 {view.conflicts.length}
                 </Text>
               </View>
             </View>
+
+            {view.epochTakeoverRequired ? (
+              <View style={{ marginVertical: 8 }}>
+                <Text style={s.body}>
+                  主设备已在原 WebDAV 目录更换主密码与同步代次，无需重新扫描配对码或重填地址，输入新主密码即可自动接管。
+                </Text>
+                <Field
+                  label="新的密码库主密码"
+                  placeholder="输入更换后的主密码"
+                  value={takeoverPassword}
+                  secret
+                  onChange={setTakeoverPassword}
+                />
+                <Button
+                  title={working ? '正在接管…' : '输入新主密码接管同步'}
+                  disabled={working || !takeoverPassword}
+                  onPress={() =>
+                    report(async () => {
+                      const submitted = takeoverPassword;
+                      setTakeoverPassword('');
+                      await vault.takeoverEpoch(submitted);
+                      ToastAndroid.show('已接管新主密码同步代次', ToastAndroid.SHORT);
+                    })
+                  }
+                />
+              </View>
+            ) : null}
 
             <SyncManagement
               status={view}
@@ -1631,7 +1929,7 @@ export function Main() {
               <View style={s.settingRowContent}>
                 <Text style={s.settingRowTitle}>应用版本</Text>
                 <Text style={s.settingRowDesc}>
-                  PasswordVault 1.1.0 (UI 2.0 Material 3 Expressive)
+                  墨匣 1.1.0 (UI 2.0 Material 3 Expressive)
                 </Text>
               </View>
             </View>

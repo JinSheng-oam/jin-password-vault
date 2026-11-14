@@ -88,15 +88,16 @@ test('AI excludes card, note and explicit unknown types before decrypting metada
   assert.throws(() => s.api.validate({ contextToken: ctx.contextToken, operations: [op('delete_account', 'account/type-card')] }), /范围/)
 })
 
-test('AI remark updates migrate legacy tags before replacement and undo retains the original representation', () => {
+test('AI remark updates preserve explicit tags and undo retains original remark and tags', () => {
   const s = setup(); const account = s.db.get('account/a')
-  account.remark = s.encrypt('legacy #工作'); s.db.put(account)
+  account.remark = s.encrypt('legacy #工作'); account.tags = ['显式标签']; s.db.put(account)
   const preview = s.preview([op('update_account', 'account/a', { field: 'remark', value: 'new note' })])
   s.api.apply({ previewToken: preview.previewToken })
-  assert.deepEqual(s.db.get('account/a').tags, ['工作'])
+  assert.deepEqual(s.db.get('account/a').tags, ['显式标签'])
   assert.equal(s.decrypt(s.db.get('account/a').remark), 'new note')
   s.api.undoLast()
   assert.equal(s.decrypt(s.db.get('account/a').remark), 'legacy #工作')
+  assert.deepEqual(s.db.get('account/a').tags, ['显式标签'])
 })
 
 test('partial drafts must migrate both accounts and child groups before deleting a group', () => {
@@ -290,7 +291,7 @@ test('context exposes tags/favorite and update_account applies & undoes tags and
   s.api.apply({ previewToken: preview.previewToken })
   const afterApply = s.db.get('account/a')
   assert.deepEqual(afterApply.tags, ['工作', '常用', '邮箱'])
-  assert.equal(afterApply.tagsVersion, 1)
+  assert.equal(afterApply.tagsVersion, undefined)
   assert.equal(afterApply.favorite, true)
   s.api.undoLast()
   const afterUndo = s.db.get('account/a')

@@ -5,6 +5,7 @@ import type { Connection } from '../vault';
 import { Button, Field, SectionHeading } from '../ui/controls';
 import { AppIcon } from '../ui/icons';
 import { ModalScreen } from '../ui/ScreenLayout';
+import { WebdavPresetBar } from '../ui/WebdavPresetBar';
 import { s } from '../ui/appStyles';
 import { colors as C, useTheme } from '../ui/theme';
 
@@ -89,6 +90,12 @@ export function ChangeServerModal({
             </Text>
           </View>
         ) : null}
+        <WebdavPresetBar
+          url={draft.url}
+          onSelect={preset =>
+            updateDraft({ url: preset.url, allowHttp: Boolean(preset.allowHttp) })
+          }
+        />
         <Field
           label="WebDAV 目录"
           placeholder="https://example.com/dav/vault/"

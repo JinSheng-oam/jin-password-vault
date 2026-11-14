@@ -58,7 +58,7 @@ react {
 tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
     inputs.files(fileTree("../../../public") {
         include "mobile-sync-core.js", "mobile-sync-transport.js", "mobile-sync-runtime.js", "mobile-sync-maintenance.js"
-        include "entry-*.js", "password-health.js"
+        include "entry-*.js", "password-health.js", "webdav-presets.js", "conflict-diff.js"
     }).withPropertyName("vaultSharedSources").withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
 }
 

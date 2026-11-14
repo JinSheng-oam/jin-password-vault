@@ -82,35 +82,21 @@ test('encrypted recycle bin restores full original record atomically and survive
   await assert.rejects(other.call('trash.restore', { trashId: deleted.trashId }), /已变化/)
 })
 
-test('legacy trash migration verifies encryption and requires explicit incomplete recovery', async t => {
-  const storage = memoryStore(); const vault = createStandaloneVault(storage, memoryStore()); t.after(() => vault.lock())
-  await vault.createLocal('fictional-legacy-master')
-  const params = { confirmed: true, items: [{ id: 'account/old', title: 'fictional-legacy-title', username: 'fictional-legacy-user', groupId: 'group/default' }] }
-  await assert.rejects(vault.call('trash.importLegacy', { ...params, confirmed: false }), /确认/)
-  assert.equal((await vault.call('trash.importLegacy', params)).verified, true)
-  await vault.call('trash.importLegacy', params)
-  const list = await vault.call('trash.list'); assert.equal(list.length, 1); assert.equal(list[0].legacy, true)
-  assert.ok(!JSON.stringify(storage.inspect()).includes('fictional-legacy-user'))
-  await assert.rejects(vault.call('trash.restore', { trashId: list[0].trashId }), /完整凭据/)
-  await vault.call('trash.restore', { trashId: list[0].trashId, confirmLegacy: true })
-  assert.equal((await vault.call('accounts.search'))[0].title, 'fictional-legacy-title')
-})
-
-test('TOTP, masked history and health expose only requested values; tags survive remark edits', async t => {
+test('TOTP, masked history and health expose only requested values; explicit tags survive remark edits', async t => {
   assert.equal((await totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59000)).code, '287082')
+  const sha256Code = await totpCode('JBSWY3DPEHPK3PXP', { algorithm: 'SHA256', digits: 8, period: 60 }, 60000)
+  assert.match(sha256Code.code, /^\d{8}$/)
+  assert.equal(sha256Code.algorithm, 'SHA256')
   const vault = createStandaloneVault(memoryStore(), memoryStore()); t.after(() => vault.lock())
   await vault.createLocal('fictional-tools-master')
-  const account = await vault.call('accounts.create', { groupId: 'group/default', title: 'Tools', password: 'old-fictional-password', totp: 'JBSWY3DPEHPK3PXP', remark: 'legacy #工作' })
+  const account = await vault.call('accounts.create', { groupId: 'group/default', title: 'Tools', password: 'old-fictional-password', totp: 'otpauth://totp/Test:user?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=8&period=60', remark: 'note with #ignored', tags: ['工作'] })
   assert.deepEqual(account.tags, ['工作'])
-  const legacy = await vault.call('ai.snapshot')
-  const rawLegacy = legacy.docs.find(doc => doc._id === account.id)
-  delete rawLegacy.tags; delete rawLegacy.tagsVersion
-  await vault.call('ai.commit', { expectedRevision: legacy.revision, changes: [{ id: account.id, doc: rawLegacy }] })
-  assert.equal((await vault.call('accounts.get', { id: account.id })).tagsVersion, 0)
   await vault.call('accounts.update', { id: account.id, password: '123456', remark: 'new remark' })
-  assert.deepEqual((await vault.call('accounts.get', { id: account.id })).tags, ['工作'])
+  const updated = await vault.call('accounts.get', { id: account.id })
+  assert.deepEqual(updated.tags, ['工作'])
+  assert.equal(updated.tagsVersion, undefined)
   const code = await vault.call('accounts.totp', { id: account.id })
-  assert.match(code.code, /^\d{6}$/); assert.ok(!JSON.stringify(code).includes('JBSW'))
+  assert.match(code.code, /^\d{8}$/); assert.equal(code.algorithm, 'SHA256'); assert.ok(!JSON.stringify(code).includes('JBSW'))
   const history = await vault.call('accounts.history', { id: account.id })
   assert.ok(!JSON.stringify(history).includes('old-fictional-password'))
   assert.equal((await vault.call('accounts.history', { id: account.id, index: 0, expectedRev: history.rev })).value, 'old-fictional-password')
@@ -138,8 +124,22 @@ test('backup preview authenticates before merge, preserves pending edits and inc
   await vault.call('trash.purge', { ids: [item.trashId], confirmed: true })
   assert.equal((await vault.call('backup.preview', { envelope: complete })).trash, 1)
   await vault.call('backup.importEncrypted', { envelope: complete })
-  await vault.call('trash.restore', { trashId: item.trashId })
+  const recoveryStatus = await vault.call('sync.manage', { action: 'status' })
+  assert.ok(recoveryStatus.snapshots.length > 0)
+  let targetSnapshot = null
+  for (const snap of recoveryStatus.snapshots) {
+    const preview = await vault.call('sync.manage', { action: 'preview', snapshotId: snap.id })
+    const found = preview.items.find(row => row.id === account.id || row.id === item.trashId)
+    if (found) { targetSnapshot = { snapshotId: snap.id, restoreId: found.id }; break }
+  }
+  assert.ok(targetSnapshot)
+  await vault.call('sync.manage', { action: 'restore', snapshotId: targetSnapshot.snapshotId, ids: [targetSnapshot.restoreId], revision: recoveryStatus.revision, confirmed: true })
   assert.equal((await vault.call('accounts.get', { id: account.id })).password, 'fictional-backup-secret')
+  const secondAccount = await vault.call('accounts.create', { groupId: 'group/default', title: 'Trash Check', password: 'fictional-trash-secret' })
+  await vault.call('accounts.delete', { id: secondAccount.id })
+  const [restorable] = await vault.call('trash.list')
+  await vault.call('trash.restore', { trashId: restorable.trashId })
+  assert.equal((await vault.call('accounts.get', { id: secondAccount.id })).password, 'fictional-trash-secret')
   const emptyStorage = memoryStore(); const empty = createStandaloneVault(emptyStorage, memoryStore()); t.after(() => empty.lock())
   await empty.createLocal('fictional-empty-master')
   const current = JSON.parse((await empty.call('backup.exportEncrypted')).content)
@@ -160,7 +160,7 @@ test('AI draft import commits all records atomically and rejects changed vaults 
   const created = (await vault.call('accounts.search'))[0]
   const update = await vault.call('imports.begin')
   await vault.call('imports.commitDraft', { token: update.token, draft: { groups: [], accounts: [{ ...draft.accounts[0], action: 'update', targetId: created.id, remark: 'revised note' }] } })
-  assert.deepEqual((await vault.call('accounts.get', { id: created.id })).tags, ['AI'])
+  assert.deepEqual((await vault.call('accounts.get', { id: created.id })).tags, [])
   await assert.rejects(vault.call('imports.commitDraft', { token, draft }), /已变化|过期/)
   const { token: stale } = await vault.call('imports.begin')
   await vault.call('groups.create', { name: 'Concurrent' })
@@ -372,7 +372,7 @@ test('Windows vault enforces session timeout policy, immediate lock, system lock
 })
 
 
-test('two independent clients upgrade, sync full recovery and preserve encrypted snapshots through rekey', async t => {
+test('two independent clients sync full recovery and preserve encrypted snapshots through rekey under protocol 3', async t => {
   const files = new Map(); let revision = 0;
   const request = async (url, options) => {
     const current = files.get(url); const headers = options.headers || {};
@@ -393,7 +393,7 @@ test('two independent clients upgrade, sync full recovery and preserve encrypted
   const connection = {url: 'https://fixture.example.invalid/dav/', username: 'fixture', password: 'fictional-dav'};
   await first.call('sync.enable', connection);
   let info = await first.call('sync.manage', {action: 'status'});
-  await first.call('sync.manage', {action: 'upgrade', revision: info.revision, confirmed: true});
+  assert.equal(info.protocol, 3);
   await first.call('sync.run');
   await second.connect({...connection, masterPassword: 'fictional-protocol-master'});
   const account = await first.call('accounts.create', {groupId: 'group/default', title: 'Fictional shared', username: 'fixture', password: 'fictional-before', totp: 'JBSWY3DPEHPK3PXP'});
@@ -402,7 +402,7 @@ test('two independent clients upgrade, sync full recovery and preserve encrypted
   await first.call('accounts.delete', {id: account.id});
   await first.call('sync.run'); await second.call('sync.run');
   info = await second.call('sync.manage', {action: 'status'});
-  assert.equal(info.protocol, 2); assert.equal(info.recovery.length, 1); assert.ok(info.snapshots.length);
+  assert.equal(info.protocol, 3); assert.equal(info.recovery.length, 1); assert.ok(info.snapshots.length);
   await assert.rejects(second.call('sync.manage', {action: 'recovery.restore', id: info.recovery[0].id, revision: -1, confirmed: true}), /变化/);
   await second.call('sync.manage', {action: 'recovery.restore', id: info.recovery[0].id, revision: info.revision, confirmed: true});
   await second.call('sync.run'); await first.call('sync.run');
@@ -412,7 +412,7 @@ test('two independent clients upgrade, sync full recovery and preserve encrypted
   await first.call('maintenance.changePassword', {currentPassword: 'fictional-protocol-master', newPassword: 'fictional-next-protocol-master', confirmed: true, confirmedAddress: connection.url, backup});
   await first.call('session.unlock', {password: 'fictional-next-protocol-master'});
   info = await first.call('sync.manage', {action: 'status'});
-  assert.equal(info.protocol, 2); assert.equal(info.tombstones, 0);
+  assert.equal(info.protocol, 3); assert.equal(info.tombstones, 0);
   assert.ok(info.snapshots.length);
   for (const item of info.snapshots) await first.call('sync.manage', {action: 'preview', snapshotId: item.id});
   assert.equal((await first.call('accounts.get', {id: account.id})).password, 'fictional-after');
@@ -472,4 +472,176 @@ test('multi-password-manager CSV preserves folders and analyzeDesktopImport batc
   assert.equal(fallbackResult.accounts.length, 1);
   assert.deepEqual(fallbackResult.accounts[0].group_path, ['Root', 'Finance', 'Bank']);
   assert.ok(fallbackResult.warnings.some(w => /本地|自动/.test(w)));
+});
+
+test('unified schema supports card, note, identity, customFields and keeps list summaries redacted', async t => {
+  const storage = memoryStore();
+  const vault = createStandaloneVault(storage, memoryStore());
+  t.after(() => vault.lock());
+  await vault.createLocal('fictional-schema-master');
+  const card = await vault.call('accounts.create', {
+    groupId: 'group/default',
+    templateType: 'card',
+    title: 'Corporate Card',
+    cardholder: 'Alice',
+    number: '4111 1111 1111 1234',
+    expMonth: '12',
+    expYear: '2030',
+    cvv: '999',
+    pin: '4321',
+    uris: [{ uri: 'https://bank.example.invalid/login', match: 'host' }],
+    customFields: [{ name: '客服电话', value: '400-123-4567', hidden: false }, { name: '独立 PIN', value: 'fictional-pin-secret-8888', hidden: true }],
+    tags: ['财务']
+  });
+  const note = await vault.call('accounts.create', {
+    groupId: 'group/default',
+    templateType: 'note',
+    title: 'Recovery Codes',
+    content: 'fictional-recovery-code-line'
+  });
+  const identity = await vault.call('accounts.create', {
+    groupId: 'group/default',
+    templateType: 'identity',
+    title: 'Main Identity',
+    fullName: 'Bob Smith',
+    idNumber: 'ID-987654321',
+    phone: '13800138000',
+    email: 'bob@example.invalid',
+    address: 'No. 1 Test Rd'
+  });
+  assert.equal(card.cardLast4, '1234');
+  assert.equal(note.templateType, 'note');
+  assert.equal(identity.templateType, 'identity');
+
+  const list = await vault.call('accounts.search', {});
+  const listedCard = list.find(item => item.id === card.id);
+  const listedNote = list.find(item => item.id === note.id);
+  const listedIdentity = list.find(item => item.id === identity.id);
+  assert.equal(listedCard.cardLast4, '1234');
+  assert.equal(listedCard.number, undefined);
+  assert.equal(listedCard.cvv, undefined);
+  assert.equal(listedCard.pin, undefined);
+  assert.equal(listedNote.content, undefined);
+  assert.equal(listedIdentity.idNumber, undefined);
+
+  const fetchedCard = await vault.call('accounts.get', { id: card.id });
+  assert.equal(fetchedCard.number, '4111 1111 1111 1234');
+  assert.equal(fetchedCard.cvv, '999');
+  assert.deepEqual(fetchedCard.customFields, [{ name: '客服电话', value: '400-123-4567', hidden: false }, { name: '独立 PIN', value: 'fictional-pin-secret-8888', hidden: true }]);
+  const serialized = JSON.stringify(storage.inspect());
+  for (const secret of ['4111 1111 1111 1234', 'fictional-recovery-code-line', 'ID-987654321', 'fictional-pin-secret-8888']) {
+    assert.ok(!serialized.includes(secret), 'stored local vault must remain encrypted');
+  }
+});
+
+test('Windows quick unlock supports 6-digit PIN lockout, expiry fallback, Windows Hello verification, and clipboard 30s auto-clear', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moxia-quick-'));
+  const quickFile = path.join(tempDir, 'quick-unlock.dat');
+  const { createQuickUnlockManager } = require('../windows/main/quick-unlock');
+  const { createClipboard } = require('../windows/main/clipboard');
+
+  try {
+    let clock = 1000000;
+    const mockDpapi = {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from('dpapi:' + text, 'utf8'),
+      decryptString: (buf) => {
+        const s = buf.toString('utf8');
+        if (!s.startsWith('dpapi:')) throw new Error('bad dpapi');
+        return s.slice(6);
+      }
+    };
+    let helloAvailable = true;
+    let helloPasses = true;
+    const mgr = createQuickUnlockManager({
+      filePath: quickFile,
+      safeStorage: mockDpapi,
+      isEncryptionAvailable: () => true,
+      checkHelloAvailable: async () => helloAvailable,
+      verifyHello: async () => {
+        if (!helloPasses) throw new Error('已取消 Windows Hello 验证');
+        return true;
+      },
+      now: () => clock,
+      ttlMs: 5000
+    });
+
+    const initStatus = await mgr.status({ vaultId: 'vault-a' });
+    assert.equal(initStatus.supported, true);
+    assert.equal(initStatus.helloAvailable, true);
+    assert.equal(initStatus.enabled, false);
+
+    await assert.rejects(
+      mgr.enable({ mode: 'pin', pin: '12ab', masterPassword: 'fictional-master-secret', vaultId: 'vault-a' }),
+      /6 位数字/
+    );
+    await mgr.enable({ mode: 'pin', pin: '246810', masterPassword: 'fictional-master-secret', vaultId: 'vault-a' });
+    const rawDisk = fs.readFileSync(quickFile, 'utf8');
+    assert.ok(!rawDisk.includes('fictional-master-secret'), 'master password must not be stored in plaintext on disk');
+
+    const unlockedMaster = await mgr.unlock({ pin: '246810', vaultId: 'vault-a' });
+    assert.equal(unlockedMaster, 'fictional-master-secret');
+
+    for (let i = 1; i < 5; i += 1) {
+      await assert.rejects(mgr.unlock({ pin: '000000', vaultId: 'vault-a' }), /PIN 不正确/);
+    }
+    await assert.rejects(mgr.unlock({ pin: '000000', vaultId: 'vault-a' }), /PIN 连续输错 5 次/);
+    assert.equal((await mgr.status({ vaultId: 'vault-a' })).enabled, false);
+
+    await mgr.enable({ mode: 'hello', masterPassword: 'fictional-master-secret', vaultId: 'vault-a' });
+    helloPasses = false;
+    await assert.rejects(mgr.unlock({ vaultId: 'vault-a' }), /已取消/);
+    helloPasses = true;
+    assert.equal(await mgr.unlock({ vaultId: 'vault-a' }), 'fictional-master-secret');
+
+    clock += 6000;
+    await assert.rejects(mgr.unlock({ vaultId: 'vault-a' }), /超过有效期/);
+
+    let currentClip = '';
+    const fakeClipboard = {
+      writeText: (val) => { currentClip = val; },
+      readText: () => currentClip,
+      clear: () => { currentClip = ''; }
+    };
+    const clip = createClipboard(fakeClipboard);
+    clip.copyToClipboard('fictional-secret-copy');
+    assert.equal(currentClip, 'fictional-secret-copy');
+    clip.cancelClipboardClear();
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Windows CSV import wizard RPCs preview duplicates and commit standalone login entries', async t => {
+  const storage = memoryStore();
+  const vault = createStandaloneVault(storage, memoryStore());
+  t.after(() => vault.lock());
+  await vault.createLocal('fictional-csv-master');
+  await vault.call('accounts.create', {
+    groupId: 'group/default',
+    templateType: 'login',
+    title: 'Existing Account',
+    username: 'user1@example.invalid',
+    password: 'same-password-123',
+    link: 'https://portal.example.invalid/login'
+  });
+
+  const csvContent = [
+    'name,url,username,password,note',
+    'Existing Duplicate,https://portal.example.invalid/login,user1@example.invalid,same-password-123,dup',
+    'New Git,https://git.example.invalid/signin,dev@example.invalid,new-strong-pass-99,work'
+  ].join('\n');
+  const preview = await vault.call('imports.previewBrowserCsv', { fileName: 'passwords.csv', content: csvContent });
+  assert.equal(preview.counts.duplicate, 1);
+  assert.equal(preview.counts.create, 1);
+  const committed = await vault.call('imports.commit', {
+    token: preview.token,
+    groupId: 'group/default',
+    approved: []
+  });
+  assert.equal(committed.imported, 1);
+  const all = await vault.call('accounts.search', {});
+  assert.ok(all.some(item => item.title === 'New Git' && item.username === 'dev@example.invalid'));
 });

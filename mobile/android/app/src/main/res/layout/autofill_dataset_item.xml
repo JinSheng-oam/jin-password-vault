@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="密码库 · 认证并选择账号"
+            android:text="墨匣 · 认证并选择账号"
             android:textColor="#14283F"
             android:textSize="14sp"
             android:textStyle="bold" />

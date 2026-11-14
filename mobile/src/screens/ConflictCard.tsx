@@ -1,6 +1,7 @@
 import React from 'react'
 import { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
+import { getConflictPlaintextRows } from '../../../public/conflict-diff';
 import { vault } from "../vault";
 import { Button, SectionHeading } from "../ui/controls";
 import type { Conflict, VaultDoc } from "../../public-types";
@@ -15,8 +16,9 @@ export function ConflictCard({
   report: Report;
 }) {
   const [docs, setDocs] = useState<(VaultDoc | null)[]>([]);
-  const [shown, setShown] = useState<number | null>(null);
+  const [showPlaintext, setShowPlaintext] = useState(false);
   useEffect(() => {
+    setShowPlaintext(false);
     let cancelled = false;
     Promise.all(
       conflict.entries.map(entry =>
@@ -35,12 +37,49 @@ export function ConflictCard({
       cancelled = true;
     };
   }, [conflict]);
+
+  const plaintextRows = showPlaintext
+    ? getConflictPlaintextRows(
+        conflict.entries.map((entry, idx) =>
+          entry.doc
+            ? (docs[idx] as Record<string, unknown> | null) || null
+            : { deleted: true },
+        ),
+      )
+    : [];
+
   return (
     <View style={s.card}>
       <SectionHeading title="并发修改" icon="warning" />
       <Text style={s.muted}>选择保留版本，或将账号另存以保留两版。</Text>
       {conflict.fields?.length ? (
-        <Text style={s.muted}>差异字段：{conflict.fields.join('、')}（密码与 TOTP 值不在此显示）</Text>
+        <Text style={s.muted}>差异字段：{conflict.fields.join('、')}</Text>
+      ) : null}
+      <Button
+        secondary
+        title={showPlaintext ? '隐藏明文差异' : '显示明文差异对比'}
+        onPress={() => setShowPlaintext(prev => !prev)}
+      />
+      {showPlaintext ? (
+        <View style={s.history}>
+          {plaintextRows.length ? (
+            plaintextRows.map(row => (
+              <View key={row.field} style={{ marginBottom: 8 }}>
+                <Text style={s.label}>
+                  {row.label}
+                  {row.differs ? '（存在差异）' : ''}
+                </Text>
+                {row.values.map((val, idx) => (
+                  <Text key={idx} selectable style={s.body}>
+                    版本 {idx + 1}：{val || '（空）'}
+                  </Text>
+                ))}
+              </View>
+            ))
+          ) : (
+            <Text style={s.muted}>未检测到可展示的字段差异。</Text>
+          )}
+        </View>
       ) : null}
       {conflict.entries.map((entry, i) => (
         <View key={i} style={s.history}>
@@ -58,18 +97,6 @@ export function ConflictCard({
           ) : null}
           {docs[i]?.remark ? (
             <Text style={s.body}>备注：{docs[i]?.remark}</Text>
-          ) : null}
-          {docs[i]?.password ? (
-            <>
-              <Text selectable style={s.body}>
-                {shown === i ? docs[i]?.password : '••••••••••••'}
-              </Text>
-              <Button
-                secondary
-                title={shown === i ? '隐藏密码' : '显示此版本密码'}
-                onPress={() => setShown(shown === i ? null : i)}
-              />
-            </>
           ) : null}
           <Button
             title="使用此版本"

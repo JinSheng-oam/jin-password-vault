@@ -1,0 +1,42 @@
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
+import {
+  WEBDAV_PRESETS,
+  detectWebdavPreset,
+} from '../../../public/webdav-presets';
+import { s } from './appStyles';
+
+export function WebdavPresetBar({
+  url,
+  onSelect,
+}: {
+  url: string;
+  onSelect: (preset: (typeof WEBDAV_PRESETS)[number]) => void;
+}) {
+  const active = detectWebdavPreset(url);
+  return (
+    <View>
+      <View style={s.presetRow}>
+        {WEBDAV_PRESETS.map(preset => {
+          const selected = active?.key === preset.key;
+          return (
+            <Pressable
+              key={preset.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => onSelect(preset)}
+              style={[s.presetChip, selected && s.presetChipActive]}
+            >
+              <Text
+                style={[s.presetChipText, selected && s.presetChipTextActive]}
+              >
+                {preset.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {active?.tip ? <Text style={s.muted}>{active.tip}</Text> : null}
+    </View>
+  );
+}

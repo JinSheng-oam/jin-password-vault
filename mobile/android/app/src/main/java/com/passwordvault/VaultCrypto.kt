@@ -84,19 +84,28 @@ object VaultCrypto {
       val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
       return "v2:" + hex(iv) + ":" + hex(encrypted.takeLast(16).toByteArray()) + ":" + hex(encrypted.dropLast(16).toByteArray())
     }
-  fun totp(secretText: String, now: Long): JSONObject {
+  fun totp(secretText: String, now: Long, algorithm: String = "SHA1", digits: Int = 6, period: Int = 30): JSONObject {
     val normalized = secretText.uppercase().replace(Regex("[\\s=-]"), "")
     require(normalized.matches(Regex("[A-Z2-7]{2,1024}")))
+    val algKey = when (algorithm.uppercase()) {
+      "SHA256" -> "HmacSHA256"
+      "SHA512" -> "HmacSHA512"
+      else -> "HmacSHA1"
+    }
+    val safeDigits = if (digits == 8) 8 else 6
+    val safePeriod = if (period in 10..300) period else 30
     var bits = 0; var buffer = 0
     val output = ArrayList<Byte>()
     normalized.forEach { char -> buffer = (buffer shl 5) or "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(char); bits += 5; if (bits >= 8) { bits -= 8; output.add((buffer shr bits).toByte()) } }
-    var counter = now / 30
+    var counter = now / safePeriod
     val message = ByteArray(8)
     for (i in 7 downTo 0) { message[i] = counter.toByte(); counter = counter ushr 8 }
-    val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec(output.toByteArray(), "HmacSHA1")) }
+    val mac = Mac.getInstance(algKey).apply { init(SecretKeySpec(output.toByteArray(), algKey)) }
     val hash = mac.doFinal(message)
     val offset = hash.last().toInt() and 15
     val number = ((hash[offset].toInt() and 127) shl 24) or ((hash[offset + 1].toInt() and 255) shl 16) or ((hash[offset + 2].toInt() and 255) shl 8) or (hash[offset + 3].toInt() and 255)
-    return JSONObject().put("code", "%06d".format(java.util.Locale.US, number % 1000000)).put("remaining", 30 - now % 30)
+    val modulo = if (safeDigits == 8) 100000000 else 1000000
+    val code = "%0${safeDigits}d".format(java.util.Locale.US, number % modulo)
+    return JSONObject().put("code", code).put("remaining", safePeriod - now % safePeriod)
   }
 }

@@ -42,8 +42,6 @@ test('standalone server migration publishes a complete journal and rejoining pre
   const next = { ...old, url: 'https://new.example.invalid/dav/' }
   const file = url => core.syncUrl(url) + 'vault.json'
   await desktop.connect(old)
-  const status = await desktop.call('sync.manage', { action: 'status' })
-  await desktop.call('sync.manage', { action: 'upgrade', protocol: 3, revision: status.revision, confirmed: true })
   await desktop.call('sync.run')
   await peer.connect({ ...old, create: false })
   const offline = await peer.call('accounts.create', { groupId: 'group/default', title: 'peer pending', password: 'fixture-password' })
@@ -98,16 +96,11 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   assert.ok(sessionState.expiresAt > Date.now())
   assert.ok(!JSON.stringify(local.inspect()).includes(sessionState.key), '派生密钥不得写入持久化密码库')
   await vault.call('sync.run')
-  const file = core.syncUrl(params.url) + 'vault.json'
-  const remote = JSON.parse(dav.files.get(file).body)
-  const nativeKey = { keyV2: crypto.scryptSync(params.masterPassword, Buffer.from(remote.salt, 'hex'), 32).toString('hex') }
-  assert.ok(await bcrypt.compare(params.masterPassword, remote.passwordHash))
-  const baseline = open(remote, nativeKey, { salt: remote.salt }, remote.passwordHash)
-  const remoteDoc = core.materialize(baseline).find(doc => doc._id === created.id)
-  // Concurrent remote deletion and offline local edit must both survive.
-  const remotelyDeleted = core.write(baseline, 'desktop-12345678', created.id, null)
-  const encoded = seal(remotelyDeleted, nativeKey, { salt: remote.salt }, remote.passwordHash)
-  dav.files.set(file, { body: JSON.stringify(encoded), etag: '"remote-2"' })
+  const peer = createStandaloneVault(storage(), storage(), dav.request)
+  t.after(() => peer.lock())
+  await peer.connect({ ...params, create: false })
+  await peer.call('accounts.delete', { id: created.id })
+  await peer.call('sync.run')
   dav.offline(true)
   await vault.call('accounts.update', { id: created.id, expectedRev: created.rev, username: 'offline-login' })
   await assert.rejects(vault.call('sync.run'), /连接失败/)
@@ -123,12 +116,15 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   await vault.call('sync.resolve', { id: created.id, index: retained, fingerprint: conflicts[0].fingerprint })
   assert.equal((await vault.call('sync.status')).conflicts, 0)
   await vault.call('sync.run')
-  assert.ok(remoteDoc.password.startsWith('v2:'))
+  for (const entry of dav.files.values()) assert.ok(!String(entry.body || '').includes('fixture-account-secret'))
+  const remoteSnapshotUrl = [...dav.files.keys()].find(k => k.includes('/snapshot-'))
+  assert.ok(remoteSnapshotUrl, 'remote protocol-3 snapshot exists')
   const pairing = await vault.call('sync.pairing')
   const pairingEnvelope = JSON.parse(Buffer.from(pairing.code.slice('utpm-pair:'.length), 'base64url').toString())
   const { iv, tag, ciphertext, ...pairingHeader } = pairingEnvelope
   assert.ok(pairing.expiresAt <= Date.now() + 180000)
-  const cipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(nativeKey.keyV2, 'hex'), Buffer.from(iv, 'hex'))
+  const connectionKey = crypto.scryptSync(params.masterPassword, Buffer.from(pairingHeader.salt, 'hex'), 32)
+  const cipher = crypto.createDecipheriv('aes-256-gcm', connectionKey, Buffer.from(iv, 'hex'))
   cipher.setAAD(Buffer.from(core.stable(pairingHeader))); cipher.setAuthTag(Buffer.from(tag, 'hex'))
   const connection = JSON.parse(Buffer.concat([cipher.update(Buffer.from(ciphertext, 'hex')), cipher.final()]).toString())
   assert.equal(connection.password, params.password); assert.equal(connection.url, params.url)
@@ -149,23 +145,21 @@ test('standalone vault stores only ciphertext, supports offline CRUD, conflict r
   await assert.rejects(restarted.call('sync.configure', { ...params, url: 'https://other.example.invalid/' }), /没有密码库/)
 })
 
-test('Edge and Windows shared vault upgrade to protocol 3 and retain edits in pull-only mode', async t => {
+test('Edge and Windows shared vault uses protocol 3 by default and retains edits in pull-only mode', async t => {
   const local = storage(); const session = storage(); const dav = fixtureDav()
   const vault = createStandaloneVault(local, session, dav.request)
   t.after(() => vault.lock())
   const params = {url: 'https://dav.example.invalid/journal/', username: 'fixture-user', password: 'fixture-dav-secret', masterPassword: 'fixture-master-secret', create: true}
   await vault.connect(params)
-  const info = await vault.call('sync.manage', {action: 'status'})
-  await vault.call('sync.manage', {action: 'upgrade', protocol: 3, revision: info.revision, confirmed: true})
   await vault.call('sync.run')
   const file = core.syncUrl(params.url) + 'vault.json'
   assert.equal(JSON.parse(dav.files.get(file).body).protocol, 3)
-  assert.equal(dav.files.size, 2, 'the protocol-3 directory has a manifest and one full snapshot')
+  assert.equal(dav.files.size, 3, 'the protocol-3 directory has a manifest, snapshot, and initial heartbeat segment')
 
   const groups = await vault.call('groups.list')
   const account = await vault.call('accounts.create', {groupId: groups[0].id, title: '增量账号', username: 'fixture-user', password: 'fixture-password'})
   await vault.call('sync.run')
-  assert.equal(dav.files.size, 3, 'a record edit adds one immutable journal segment')
+  assert.equal(dav.files.size, 4, 'a record edit adds one immutable journal segment')
   await vault.call('sync.setMode', {mode: 'pull-only'})
   await vault.call('accounts.update', {id: account.id, expectedRev: account.rev, username: 'local-only-user'})
   const savedManifest = dav.files.get(file).body
@@ -331,4 +325,174 @@ test('unlocked session and remaining timeout survive a service worker restart wi
   await new Promise(resolve => setImmediate(resolve))
   assert.equal((await nextWorker.call('session.status')).unlocked, false, '恢复后的会话仍应按原截止时间锁定')
   assert.equal(session.inspect().standaloneSession, undefined, '锁定后必须清除会话派生密钥')
+})
+
+test('standalone vault caches account/group summaries cleanly without re-decrypting untouched rows', async t => {
+  const local = storage(); const session = storage(); const dav = fixtureDav()
+  const vault = createStandaloneVault(local, session, dav.request)
+  t.after(() => vault.lock())
+  await vault.connect({
+    url: 'https://dav.example.invalid/',
+    username: 'fixture-user',
+    password: 'fixture-dav-secret',
+    masterPassword: 'fixture-master-secret',
+    create: true
+  })
+  const groups = await vault.call('groups.list')
+  const first = await vault.call('accounts.create', {
+    groupId: groups[0].id,
+    title: 'Cache Fixture One',
+    username: 'one@example.invalid',
+    password: 'fixture-secret-one',
+    link: 'https://one.example.invalid/'
+  })
+  await vault.call('accounts.create', {
+    groupId: groups[0].id,
+    title: 'Cache Fixture Two',
+    username: 'two@example.invalid',
+    password: 'fixture-secret-two',
+    link: 'https://two.example.invalid/'
+  })
+
+  const warm = await vault.call('accounts.search', { query: '' })
+  assert.equal(warm.length, 2)
+  warm[0].groupPath.push('mutated')
+  warm[0].tags.push('mutated')
+
+  const originalDecrypt = globalThis.crypto.subtle.decrypt.bind(globalThis.crypto.subtle)
+  let decryptCalls = 0
+  globalThis.crypto.subtle.decrypt = (...args) => {
+    decryptCalls += 1
+    return originalDecrypt(...args)
+  }
+  try {
+    const cached = await vault.call('accounts.search', { query: 'two' })
+    assert.equal(cached.length, 1)
+    assert.equal(cached[0].title, 'Cache Fixture Two')
+    const cachedGroups = await vault.call('groups.list')
+    assert.equal(cachedGroups.length, 1)
+    assert.equal(decryptCalls, 0, '未变更状态下重复查询与列表读取不应触发二次 AES-GCM 解密')
+
+    const fullFirst = await vault.call('accounts.search', { query: 'one' })
+    assert.deepEqual(fullFirst[0].groupPath, ['默认分组'])
+
+    await vault.call('accounts.markUsed', { id: first.id, expectedRev: first.rev })
+    decryptCalls = 0
+    const afterMarkUsed = await vault.call('accounts.search', { query: 'one' })
+    assert.ok(afterMarkUsed[0].lastUsedAt > 0)
+    assert.equal(decryptCalls, 0, '仅更新 lastUsedAt 时密文字段未变化，搜索索引不得重解密码库')
+
+    await vault.call('groups.update', { id: groups[0].id, expectedRev: groups[0].rev, name: '新分组名称' })
+    decryptCalls = 0
+    const afterGroupRename = await vault.call('accounts.search', { query: '新分组名称' })
+    assert.equal(afterGroupRename.length, 2)
+    assert.equal(decryptCalls, 0, '分组改名后应在无需重新解密的情况下更新路径索引')
+  } finally {
+    globalThis.crypto.subtle.decrypt = originalDecrypt
+  }
+
+  await vault.lock()
+  await assert.rejects(vault.call('accounts.search', { query: '' }), /锁定/)
+  await vault.call('session.unlock', { password: 'fixture-master-secret' })
+  const reopened = await vault.call('accounts.search', { query: '' })
+  assert.equal(reopened.length, 2)
+})
+
+test('automated changePassword archives previous remote epoch in-place and peer takeoverEpoch rebinds cleanly', async t => {
+  const dav = fixtureDav()
+  const primary = createStandaloneVault(storage(), storage(), dav.request)
+  const peer = createStandaloneVault(storage(), storage(), dav.request)
+  t.after(async () => { await primary.lock(); await peer.lock() })
+
+  const syncConfig = {
+    url: 'https://dav.jianguoyun.com/dav/moxia/',
+    username: 'fixture-user',
+    password: 'fixture-dav-secret',
+    masterPassword: 'fixture-old-master',
+    create: true
+  }
+  await primary.connect(syncConfig)
+  const created = await primary.call('accounts.create', {
+    groupId: 'group/default',
+    title: 'Primary Entry',
+    username: 'alice@example.invalid',
+    password: 'fixture-entry-secret'
+  })
+  await primary.call('sync.run')
+
+  await peer.connect({ ...syncConfig, create: false })
+  await peer.call('accounts.create', {
+    groupId: 'group/default',
+    title: 'Peer Remote Entry',
+    username: 'bob@example.invalid',
+    password: 'fixture-peer-secret'
+  })
+  await peer.call('sync.run')
+
+  const rekeyed = await primary.call('maintenance.changePassword', {
+    currentPassword: 'fixture-old-master',
+    newPassword: 'fixture-new-master',
+    confirmed: true
+  })
+  assert.equal(rekeyed.changed, true)
+  assert.equal(rekeyed.keptConnection, true)
+  assert.equal(rekeyed.syncedToRemote, true)
+  assert.equal(rekeyed.archivedRemote, true)
+  assert.equal(rekeyed.reconnectRequired, false)
+  assert.ok(rekeyed.recoveryBackup?.ciphertext)
+  assert.ok([...dav.files.keys()].some(key => key.includes('archive-')))
+
+  await primary.call('session.unlock', { password: 'fixture-new-master' })
+  assert.equal((await primary.call('accounts.get', { id: created.id })).password, 'fixture-entry-secret')
+  assert.ok((await primary.call('accounts.search', { query: 'Peer Remote Entry' })).length === 1, '换密前应自动拉取合并远端修改')
+
+  await assert.rejects(() => peer.call('sync.run'), error => error?.code === 'SYNC_EPOCH_TAKEOVER')
+  const peerStatus = await peer.call('sync.status')
+  assert.equal(peerStatus.epochTakeoverRequired, true)
+
+  const takenOver = await peer.call('sync.takeoverEpoch', { newPassword: 'fixture-new-master' })
+  assert.equal(takenOver.takenOver, true)
+  assert.equal(takenOver.epoch, rekeyed.epoch)
+  assert.equal(takenOver.sync.epochTakeoverRequired, false)
+  assert.equal((await peer.call('accounts.get', { id: created.id })).password, 'fixture-entry-secret')
+})
+
+test('sync.conflictDetails decrypts differing secrets on demand and WebDAV presets / diff helpers match contract', async t => {
+  const dav = fixtureDav()
+  const deviceA = createStandaloneVault(storage(), storage(), dav.request)
+  const deviceB = createStandaloneVault(storage(), storage(), dav.request)
+  t.after(async () => { await deviceA.lock(); await deviceB.lock() })
+
+  const cfg = { url: 'https://dav.example.invalid/moxia/', username: 'u', password: 'p', masterPassword: 'fixture-conflict-master', create: true }
+  await deviceA.connect(cfg)
+  const acc = await deviceA.call('accounts.create', {
+    groupId: 'group/default',
+    title: 'Shared Bank',
+    username: 'user-a',
+    password: 'old-bank-password',
+    totp: 'JBSWY3DPEHPK3PXP'
+  })
+  await deviceA.call('sync.run')
+  await deviceB.connect({ ...cfg, create: false })
+
+  const latestB = await deviceB.call('accounts.get', { id: acc.id })
+  await deviceA.call('accounts.update', { id: acc.id, expectedRev: acc.rev, password: 'device-a-password-1' })
+  await deviceA.call('sync.run')
+  await deviceB.call('accounts.update', { id: acc.id, expectedRev: latestB.rev, password: 'device-b-password-2' })
+  await deviceB.call('sync.run')
+
+  const conflicts = await deviceB.call('sync.conflicts')
+  assert.equal(conflicts.length, 1)
+  assert.equal(conflicts[0].versions[0].password, undefined, '默认冲突列表不得暴露明文密码')
+  const details = await deviceB.call('sync.conflictDetails', { id: conflicts[0].id, fingerprint: conflicts[0].fingerprint })
+  const passwords = details.versions.map(v => v.password).sort()
+  assert.deepEqual(passwords, ['device-a-password-1', 'device-b-password-2'])
+
+  const { WEBDAV_PRESETS, detectWebdavPreset } = require('../public/webdav-presets')
+  assert.ok(WEBDAV_PRESETS.length >= 4)
+  assert.equal(detectWebdavPreset('https://dav.jianguoyun.com/dav/墨匣/')?.key, 'jianguoyun')
+  assert.equal(detectWebdavPreset('https://nas.local:5006/vault/')?.key, 'synology')
+  const { getConflictPlaintextRows } = require('../public/conflict-diff')
+  const rows = getConflictPlaintextRows(details.versions)
+  assert.ok(rows.some(r => r.field === 'password' && r.differs))
 })

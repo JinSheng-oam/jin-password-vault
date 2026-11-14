@@ -4,7 +4,7 @@ const hooks = require('eslint-plugin-react-hooks');
 const globals = require('globals');
 
 module.exports = [
-  {ignores: ['node_modules/**', 'android/**', 'ios/**', 'coverage/**']},
+  {ignores: ['node_modules/**', 'android/**', 'coverage/**']},
   {
     files: ['**/*.ts', '**/*.tsx'],
     languageOptions: {parser, parserOptions: {ecmaVersion: 2022, sourceType: 'module', ecmaFeatures: {jsx: true}}, globals: {...globals.node, ...globals.jest}},

@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { app, BrowserWindow, Tray, Menu, nativeImage, globalShortcut, shell } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, globalShortcut, shell, screen } = require('electron')
 
 function createDesktopShell({
   getVault,
@@ -11,10 +11,16 @@ function createDesktopShell({
   assetDirectory
 }) {
   let mainWindow = null
-
+  let quickWindow = null
   let tray = null
-
   let quitting = false
+  let quickBlurSuppressed = false
+
+  const emit = (event, payload) => {
+    for (const win of [mainWindow, quickWindow]) {
+      if (win && !win.isDestroyed()) win.webContents.send('desktop:event', { event, payload })
+    }
+  }
 
   const showWindow = () => {
     if (!mainWindow) createWindow()
@@ -23,8 +29,78 @@ function createDesktopShell({
     mainWindow.focus()
   }
 
-  const emit = (event, payload) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:event', { event, payload })
+  const positionQuickWindow = (win) => {
+    const cursor = screen.getCursorScreenPoint()
+    const display = screen.getDisplayNearestPoint(cursor)
+    const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 800 }
+    const [width, height] = win.getSize()
+    const x = Math.round(area.x + (area.width - width) / 2)
+    const y = Math.round(area.y + Math.max(40, Math.min(area.height - height - 40, (area.height - height) * 0.28)))
+    win.setPosition(x, y)
+  }
+
+  const hideQuickPicker = () => {
+    if (quickWindow && !quickWindow.isDestroyed() && quickWindow.isVisible()) {
+      quickWindow.hide()
+    }
+  }
+
+  const createQuickWindow = () => {
+    quickWindow = new BrowserWindow({
+      width: 620,
+      height: 460,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      backgroundColor: '#f3ede1',
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(assetDirectory, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true
+      }
+    })
+    quickWindow.loadFile(path.join(assetDirectory, 'index.html'), { query: { mode: 'quick' } })
+    quickWindow.webContents.on('will-navigate', (event) => event.preventDefault())
+    quickWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    quickWindow.on('blur', () => {
+      if (!quickBlurSuppressed && !quitting) hideQuickPicker()
+    })
+    quickWindow.on('close', (event) => {
+      if (!quitting) {
+        event.preventDefault()
+        hideQuickPicker()
+      }
+    })
+    quickWindow.on('closed', () => {
+      quickWindow = null
+    })
+    return quickWindow
+  }
+
+  const showQuickPicker = () => {
+    const existed = Boolean(quickWindow && !quickWindow.isDestroyed())
+    const win = existed ? quickWindow : createQuickWindow()
+    const present = () => {
+      if (win.isDestroyed()) return
+      positionQuickWindow(win)
+      win.setAlwaysOnTop(true, 'screen-saver')
+      win.show()
+      win.focus()
+      win.webContents.send('desktop:event', { event: 'quick-picker-open' })
+    }
+    if (existed && !win.webContents.isLoadingMainFrame()) {
+      present()
+    } else {
+      win.once('ready-to-show', present)
+    }
   }
 
   const registerShortcut = (accelerator, fallback = getPreferences().shortcut || DEFAULT_SHORTCUT) => {
@@ -34,16 +110,14 @@ function createDesktopShell({
       registered =
         Boolean(accelerator) &&
         globalShortcut.register(accelerator, () => {
-          showWindow()
-          emit('quick-picker')
+          showQuickPicker()
         })
     } catch (_) {}
     if (!registered) {
       if (fallback && fallback !== accelerator) {
         try {
           globalShortcut.register(fallback, () => {
-            showWindow()
-            emit('quick-picker')
+            showQuickPicker()
           })
         } catch (_) {}
       }
@@ -54,10 +128,11 @@ function createDesktopShell({
   const createTray = () => {
     const icon = nativeImage.createFromPath(path.join(assetDirectory, 'tray-icon.png'))
     tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
-    tray.setToolTip('密码助手')
+    tray.setToolTip('墨匣')
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: '显示密码助手', click: showWindow },
+        { label: '快速搜索取密', click: showQuickPicker },
+        { label: '显示墨匣主窗口', click: showWindow },
         {
           label: '锁定密码库',
           click: async () => {
@@ -147,6 +222,9 @@ function createDesktopShell({
               if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.reload()
               }
+              if (quickWindow && !quickWindow.isDestroyed()) {
+                quickWindow.webContents.reload()
+              }
             }, 150)
           }
         })
@@ -167,11 +245,17 @@ function createDesktopShell({
   }
   return {
     showWindow,
+    showQuickPicker,
+    hideQuickPicker,
     emit,
     registerShortcut,
     createTray,
     createWindow,
     getWindow: () => mainWindow,
+    getQuickWindow: () => quickWindow,
+    setQuickBlurSuppressed: (active) => {
+      quickBlurSuppressed = Boolean(active)
+    },
     beginQuit: () => {
       quitting = true
     }

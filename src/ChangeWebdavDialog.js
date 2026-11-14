@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Alert, Checkbox, Input, Modal, Radio } from 'antd'
+import { WebdavPresetBar } from './WebdavPresetBar'
 
 const normalizeUrl = value => String(value || '').trim().replace(/\/+$/, '')
 
@@ -101,6 +102,15 @@ export function ChangeWebdavDialog ({
 
           <div className='change-webdav-field'>
             <label className='change-webdav-label' htmlFor='change-dav-url'>WebDAV 目录</label>
+            <WebdavPresetBar
+              url={url}
+              onSelect={preset => {
+                setUrl(preset.url)
+                setAllowHttp(Boolean(preset.allowHttp))
+                setConfirmed(false)
+                clearError()
+              }}
+            />
             <Input
               id='change-dav-url'
               value={url}

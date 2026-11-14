@@ -251,6 +251,17 @@ test('preferences and generators validate character classes, URL origins, and ma
   assert.equal(matchesDetection(account, 'http://login.example.com/', 'host'), true)
   assert.equal(matchesDetection(account, 'http://login.example.com/', 'origin'), false)
   assert.equal(matchesDetection(account, 'https://login.example.com/different', 'exact'), false)
+  const multi = {
+    uris: [
+      { uri: 'https://ignored.example.com/login', match: 'never' },
+      { uri: '^https://app\\.example\\.com/v\\d+/auth$', match: 'regex' },
+      { uri: 'https://sso.example.org/callback', match: 'host' }
+    ]
+  }
+  assert.equal(matchesDetection(multi, 'https://ignored.example.com/login'), false)
+  assert.equal(matchesDetection(multi, 'https://app.example.com/v2/auth'), true)
+  assert.equal(matchesDetection(multi, 'https://app.example.com/other'), false)
+  assert.equal(matchesDetection(multi, 'https://sso.example.org/other'), true)
 })
 
 test('inline choice opens on focus and explains missing matches without hiding the entry', () => {
@@ -283,4 +294,62 @@ test('inline choice opens on focus and explains missing matches without hiding t
       global.AbortController = previousAbort
     }
   })
+})
+
+test('sortAccountList uses numeric zh-Hans-CN collator and preserves original array', () => {
+  const { sortAccountList } = loadSourceModule('edge-extension/src/ui/vaultPresentation.js')
+  const items = [
+    { id: '1', title: 'Server 10', favorite: false, lastUsedAt: 100, groupPath: ['运维', '生产'] },
+    { id: '2', title: 'Server 2', favorite: true, lastUsedAt: 300, groupPath: ['工作', '常用'] },
+    { id: '3', title: 'Beta', favorite: true, lastUsedAt: 200, groupPath: ['工作', '办公'] }
+  ]
+  assert.deepEqual(sortAccountList(items, 'title').map((x) => x.id), ['3', '2', '1'])
+  assert.deepEqual(sortAccountList(items, 'recent').map((x) => x.id), ['2', '3', '1'])
+  assert.deepEqual(sortAccountList(items, 'favorite').map((x) => x.id), ['3', '2', '1'])
+  assert.deepEqual(sortAccountList(items, 'group').map((x) => x.id), ['3', '2', '1'])
+  assert.deepEqual(items.map((x) => x.id), ['1', '2', '3'], '排序不得原地修改输入数组')
+})
+
+test('content script recognizes standalone 2FA TOTP fields and fills verification code', () => {
+  const { findLoginFields, fillTotpCode } = loadSourceModule('edge-extension/src/content-core.js')
+  withDom('<form><input id="totp_code" name="totp" autocomplete="one-time-code" inputmode="numeric"><button type="submit">Verify</button></form>', document => {
+    const input = document.querySelector('#totp_code')
+    const fields = findLoginFields(document, input)
+    assert.equal(fields.totpOnly, true)
+    assert.equal(fields.totp, input)
+    assert.equal(fields.password, null)
+    const result = fillTotpCode('654321', document, input)
+    assert.equal(result.totpFilled, true)
+    assert.equal(input.value, '654321')
+  })
+  withDom('<form><input id="img-captcha" name="captcha_code" type="text"></form>', document => {
+    const fields = findLoginFields(document)
+    assert.equal(fields.totpOnly, false)
+  })
+})
+
+test('extension clipboard auto-clear removes only untouched copied secret', async () => {
+  const { copySensitiveText, clearClipboardIfMatchesDigest, cancelScheduledClipboardClear } = loadSourceModule('edge-extension/src/ui-api.js')
+  let board = ''
+  const clipboardApi = {
+    writeText: async (text) => { board = text },
+    readText: async () => board
+  }
+  const { delayMs } = await copySensitiveText('fictional-ext-secret-88', 50, {
+    clipboardApi,
+    scheduleNotify: null
+  })
+  assert.equal(board, 'fictional-ext-secret-88')
+  assert.equal(delayMs, 50)
+  await new Promise((resolve) => setTimeout(resolve, 90))
+  assert.equal(board, '', '定时清理应在未被覆盖时清空剪贴板')
+
+  await copySensitiveText('fictional-ext-secret-99', 60000, { clipboardApi, scheduleNotify: null })
+  const crypto = require('node:crypto')
+  const digest = crypto.createHash('sha256').update('fictional-ext-secret-99').digest('hex')
+  board = 'user-copied-other-text'
+  const wiped = await clearClipboardIfMatchesDigest(digest, clipboardApi)
+  assert.equal(wiped, false)
+  assert.equal(board, 'user-copied-other-text', '用户覆盖剪贴板后不得误删内容')
+  cancelScheduledClipboardClear()
 })

@@ -4,8 +4,8 @@ const path = require('node:path')
 const http = require('node:http')
 const crypto = require('node:crypto')
 const { chromium } = require('@playwright/test')
-const { open } = require('../public/mobile-sync')
 const core = require('../public/mobile-sync-core')
+const journal = require('../public/mobile-sync-journal')
 
 const resolveBrowserExecutable = () => {
   if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
@@ -87,8 +87,8 @@ async function run () {
     await panel.goto(`chrome-extension://${id}/sidepanel.html`)
     await panel.getByRole('button', { name: '多端同步中心', exact: true }).click()
     const dialog = panel.getByRole('dialog', { name: '多端同步中心' })
-    await dialog.locator('.webdav-mode-select .ant-radio-button-wrapper').filter({ hasText: '独立 WebDAV 库' }).click()
     await dialog.getByRole('radio', { name: '创建新密码库' }).check()
+    await dialog.getByRole('checkbox', { name: '同时配置 WebDAV 云同步' }).check()
     await dialog.getByLabel('WebDAV 目录', { exact: true }).fill(url + '/dav/')
     await dialog.getByLabel('WebDAV 用户名', { exact: true }).fill('fixture-dav-user')
     await dialog.getByLabel('WebDAV 密码', { exact: true }).fill('fixture-dav-password')
@@ -105,7 +105,7 @@ async function run () {
     await panel.getByLabel('用户名', { exact: true }).fill('fixture-login-user')
     await panel.getByLabel('密码', { exact: true }).fill('fixture-account-password')
     await panel.getByLabel('登录地址').fill(url + '/login')
-    await panel.getByRole('button', { name: '创建账号' }).click()
+    await panel.getByRole('button', { name: '创建条目' }).click()
     await panel.getByText(/^已保存到本机/).waitFor()
     await panel.getByRole('button', { name: '返回账号详情' }).click()
     await panel.getByRole('region', { name: '账号详情' }).waitFor({ state: 'visible' })
@@ -137,9 +137,25 @@ async function run () {
     await dialog.getByRole('button', { name: '立即同步' }).click()
     await dialog.getByText(/^(本机同步完成|本机修改已同步到 WebDAV)/).waitFor()
     const envelope = JSON.parse(files.get('/dav/utpm-sync-v1/vault.json').body)
-    const key = { keyV2: crypto.scryptSync('fixture-master-password', Buffer.from(envelope.salt, 'hex'), 32).toString('hex') }
-    const state = open(envelope, key, { salt: envelope.salt }, envelope.passwordHash)
-    assert.equal(core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, 1)
+    assert.equal(envelope.protocol, 3)
+    const key = crypto.scryptSync('fixture-master-password', Buffer.from(envelope.salt, 'hex'), 32)
+    const decryptRemote = async item => {
+      const header = core.envelopeHeader(item)
+      const cipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(item.iv, 'hex'))
+      cipher.setAAD(Buffer.from(core.stable(header))); cipher.setAuthTag(Buffer.from(item.tag, 'hex'))
+      return JSON.parse(Buffer.concat([cipher.update(Buffer.from(item.ciphertext, 'hex')), cipher.final()]).toString('utf8'))
+    }
+    const remoteJournal = await journal.readJournalRemote({
+      remote: { envelope },
+      transport: {
+        readObject: async name => {
+          const entry = files.get('/dav/utpm-sync-v1/' + name)
+          return entry ? { envelope: JSON.parse(entry.body), etag: entry.etag } : null
+        }
+      },
+      decrypt: decryptRemote
+    })
+    assert.equal(core.materialize(remoteJournal.state).filter(doc => doc._id.startsWith('account/')).length, 1)
     const stored = await panel.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)))
     for (const secret of ['fixture-master-password', 'fixture-dav-password', 'fixture-account-password', 'fixture-login-user']) assert.ok(!stored.includes(secret))
     await dialog.waitFor()

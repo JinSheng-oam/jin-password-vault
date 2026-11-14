@@ -1,10 +1,12 @@
 import { peerPullStatus, syncOutcome } from '../../public/save-status'
 import React from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tabs, Tag, message } from 'antd'
+import { Alert, Button, Checkbox, Collapse, Empty, Input, InputNumber, Modal, Select, Spin, Switch, Tabs, Tag, message } from 'antd'
 import {
   CheckCircleFilled,
   CloudSyncOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
   LockOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -15,6 +17,8 @@ import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
+import { WebdavPresetBar } from '../../src/WebdavPresetBar'
+import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import SyncManagement from '../../src/SyncManagement'
 import { AI_PRESETS } from '../../src/settings/settingsDefaults'
 
@@ -59,10 +63,17 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   const [syncStatus, setSyncStatus] = useState(null)
   const [conflicts, setConflicts] = useState([])
   const [conflictDialog, setConflictDialog] = useState(false)
+  const [revealedConflicts, setRevealedConflicts] = useState({})
+  const [takeoverPassword, setTakeoverPassword] = useState('')
   const [diagnosticsModal, setDiagnosticsModal] = useState({ open: false, report: '', error: '', busy: false })
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState({})
   const [shortcut, setShortcut] = useState('Ctrl+Shift+Space')
+  const [quickStatus, setQuickStatus] = useState(null)
+  const [quickMode, setQuickMode] = useState('pin')
+  const [quickPin, setQuickPin] = useState('')
+  const [quickPinConfirm, setQuickPinConfirm] = useState('')
+  const [quickMasterPassword, setQuickMasterPassword] = useState('')
 
   const runCliDiagnostics = async () => {
     const cliType = aiSettings.apiMode === 'cli_agy' ? 'agy' : 'codex'
@@ -99,6 +110,14 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
     desk.ai
       .getSettings()
       .then(setAiSettings)
+      .catch(() => {})
+    desk
+      .quickUnlockStatus()
+      .then((status) => {
+        setQuickStatus(status)
+        if (status?.mode) setQuickMode(status.mode)
+        else if (status?.helloAvailable) setQuickMode('hello')
+      })
       .catch(() => {})
   }, [snapshot.syncUrl])
 
@@ -176,13 +195,44 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
 
   const loadConflicts = () =>
     run('webdav', async () => {
+      setRevealedConflicts({})
       setConflicts(await desk.call('sync.conflicts'))
       setConflictDialog(true)
+    })
+
+  const toggleConflictDetails = (conflict) => {
+    const cacheKey = `${conflict.id}:${conflict.fingerprint}`
+    if (revealedConflicts[cacheKey]) {
+      setRevealedConflicts((current) => {
+        const next = { ...current }
+        delete next[cacheKey]
+        return next
+      })
+      return
+    }
+    return run('webdav', async () => {
+      const details = await desk.call('sync.conflictDetails', {
+        id: conflict.id,
+        fingerprint: conflict.fingerprint
+      })
+      setRevealedConflicts((current) => ({ ...current, [cacheKey]: details }))
+    })
+  }
+
+  const submitTakeoverEpoch = () =>
+    run('webdav', async () => {
+      const submitted = takeoverPassword
+      setTakeoverPassword('')
+      const result = await desk.call('sync.takeoverEpoch', { newPassword: submitted })
+      setSyncStatus(result.sync)
+      await refresh()
+      setSectionFeedback('webdav', 'success', '已使用新主密码接管当前同步目录')
     })
 
   const keepConflict = (conflict, index, copyIndex) =>
     run('webdav', async () => {
       setSyncStatus(await desk.call('sync.resolve', { id: conflict.id, fingerprint: conflict.fingerprint, index, copyIndex }))
+      setRevealedConflicts({})
       const remaining = await desk.call('sync.conflicts')
       setConflicts(remaining)
       if (!remaining.length) setConflictDialog(false)
@@ -369,9 +419,123 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
     </div>
   )
 
+  const saveQuickUnlock = async () => {
+    setBusy(true)
+    setFeedback((current) => ({ ...current, quickUnlock: null }))
+    try {
+      if (!quickMasterPassword) throw new Error('请输入当前主密码以确认身份')
+      if (quickMode === 'pin') {
+        if (!/^\d{6}$/.test(quickPin)) throw new Error('请输入 6 位数字 PIN')
+        if (quickPin !== quickPinConfirm) throw new Error('两次输入的 PIN 不一致')
+      }
+      const nextStatus = await desk.quickUnlockEnable({
+        mode: quickMode,
+        pin: quickMode === 'pin' ? quickPin : '',
+        masterPassword: quickMasterPassword
+      })
+      setQuickStatus(nextStatus)
+      setQuickMasterPassword('')
+      setQuickPin('')
+      setQuickPinConfirm('')
+      setSectionFeedback(
+        'quickUnlock',
+        'success',
+        quickMode === 'hello' ? 'Windows Hello 快速解锁已启用' : '6 位本机 PIN 快速解锁已启用'
+      )
+    } catch (failure) {
+      setSectionFeedback('quickUnlock', 'error', failure.message || '启用快速解锁失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeQuickUnlock = async () => {
+    setBusy(true)
+    setFeedback((current) => ({ ...current, quickUnlock: null }))
+    try {
+      const nextStatus = await desk.quickUnlockDisable()
+      setQuickStatus(nextStatus)
+      setSectionFeedback('quickUnlock', 'success', '已停用本机快速解锁')
+    } catch (failure) {
+      setSectionFeedback('quickUnlock', 'error', failure.message || '停用失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   // Tab 2: 安全与锁定
   const renderSecurityTab = () => (
     <div className="settings-tab-pane">
+      <section className="settings-section">
+        <h3>
+          <SafetyCertificateOutlined /> 本机快速解锁（Windows Hello / PIN）
+        </h3>
+        <p className="settings-help">
+          {quickStatus?.enabled
+            ? `已启用：${quickStatus.mode === 'hello' ? 'Windows Hello' : '6 位本机 PIN'}（连续输错 5 次或长期未用自动回退主密码；导出备份和修改主密码仍校验主密码）`
+            : '在本机受 DPAPI 保护的前提下，启用生物识别或 6 位 PIN 快速解锁（更换设备后需重新配置）。'}
+        </p>
+        {!quickStatus?.supported ? (
+          <Alert type="info" showIcon message="当前环境不支持 Windows DPAPI 安全存储，无法启用快速解锁。" />
+        ) : (
+          <>
+            <label>解锁方式</label>
+            <Select
+              value={quickMode}
+              onChange={(val) => setQuickMode(val)}
+              options={[
+                {
+                  value: 'hello',
+                  disabled: !quickStatus?.helloAvailable,
+                  label: quickStatus?.helloAvailable ? 'Windows Hello（指纹 / 面容 / 系统 PIN）' : 'Windows Hello（当前设备未就绪）'
+                },
+                { value: 'pin', label: '6 位数字本机 PIN' }
+              ]}
+            />
+            <label style={{ marginTop: 12 }}>当前主密码验证</label>
+            <Input.Password
+              value={quickMasterPassword}
+              onChange={(event) => setQuickMasterPassword(event.target.value)}
+              placeholder="启用前请先验证当前主密码"
+              autoComplete="current-password"
+            />
+            {quickMode === 'pin' && (
+              <div className="settings-grid-two" style={{ marginTop: 12 }}>
+                <div>
+                  <label>设置 6 位 PIN</label>
+                  <Input.Password
+                    maxLength={6}
+                    value={quickPin}
+                    onChange={(event) => setQuickPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="输入 6 位数字"
+                  />
+                </div>
+                <div>
+                  <label>确认 6 位 PIN</label>
+                  <Input.Password
+                    maxLength={6}
+                    value={quickPinConfirm}
+                    onChange={(event) => setQuickPinConfirm(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="再次输入 6 位数字"
+                  />
+                </div>
+              </div>
+            )}
+            <div className="settings-actions">
+              <Button type="primary" loading={busy} onClick={saveQuickUnlock}>
+                {quickStatus?.enabled ? '更新快速解锁' : '启用快速解锁'}
+              </Button>
+              {quickStatus?.enabled && (
+                <Button danger loading={busy} onClick={removeQuickUnlock}>
+                  停用快速解锁
+                </Button>
+              )}
+            </div>
+            {renderSectionFeedback('quickUnlock')}
+          </>
+        )}
+      </section>
+
       <section className="settings-section">
         <h3>
           <LockOutlined /> 会话安全与超时锁定
@@ -503,10 +667,6 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 ? new Date(syncStatus.lastSuccess).toLocaleString('zh-CN')
                 : '尚未同步'}
             </b>
-            <span>同步协议 / 写入方式</span>
-            <b>
-              协议 {syncStatus.protocol || '—'} · {syncStatus.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
-            </b>
             {syncStatus.lastRemoteDevice && (
               <>
                 <span>最近其他设备</span>
@@ -529,6 +689,62 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         )}
         {syncStatus?.warning && (
           <Alert className="settings-alert" type="warning" showIcon message={syncStatus.warning} />
+        )}
+        {syncStatus?.epochTakeoverRequired && (
+          <div className="settings-alert" style={{ padding: 12, borderRadius: 8, border: '1px solid var(--vault-border, rgba(128,128,128,0.25))' }}>
+            <Alert
+              type="warning"
+              showIcon
+              message="云端密码库已更换主密码与同步代次，无需重填 WebDAV 地址，输入新主密码即可自动接管当前同步目录。"
+            />
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <Input.Password
+                aria-label="接管同步代次的新主密码"
+                placeholder="输入新的密码库主密码"
+                value={takeoverPassword}
+                onChange={(event) => setTakeoverPassword(event.target.value)}
+              />
+              <Button
+                type="primary"
+                loading={busy}
+                disabled={!takeoverPassword}
+                onClick={submitTakeoverEpoch}
+              >
+                接管当前目录
+              </Button>
+            </div>
+          </div>
+        )}
+        {syncStatus && (
+          <Collapse
+            ghost
+            size="small"
+            defaultActiveKey={syncStatus.error || syncStatus.warning ? ['diagnostics'] : []}
+            items={[
+              {
+                key: 'diagnostics',
+                label: '连接诊断详情',
+                children: (
+                  <div className="sync-facts">
+                    <span>同步协议 / 写入方式</span>
+                    <b>协议 {syncStatus.protocol || '—'} · {syncStatus.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}</b>
+                    {syncStatus.url && (
+                      <>
+                        <span>同步目录</span>
+                        <b>{syncStatus.url}</b>
+                      </>
+                    )}
+                    {syncStatus.error && (
+                      <>
+                        <span>最近错误</span>
+                        <b>{syncStatus.error}</b>
+                      </>
+                    )}
+                  </div>
+                )
+              }
+            ]}
+          />
         )}
 
         <h4 className="sync-center-section-title">设备与密码库维护</h4>
@@ -564,6 +780,13 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         )}
 
         <label>同步目录</label>
+        <WebdavPresetBar
+          url={url}
+          onSelect={(preset) => {
+            setUrl(preset.url)
+            setAllowHttp(Boolean(preset.allowHttp))
+          }}
+        />
         <Input
           value={url}
           onChange={(event) => setUrl(event.target.value)}
@@ -872,32 +1095,47 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         title="处理同步冲突"
         footer={null}
         width={620}
-        onCancel={() => setConflictDialog(false)}
+        onCancel={() => {
+          setConflictDialog(false)
+          setRevealedConflicts({})
+        }}
       >
         <p>每条冲突选择一个要保留的版本；其他版本将不再作为当前记录。</p>
         {renderSectionFeedback('webdav')}
         <div className="conflict-list">
-          {conflicts.map((conflict) => (
-            <section key={conflict.id} className="conflict-item-card">
-              <div className="conflict-header-row">
-                <Tag color={conflict.id.startsWith('group/') ? 'purple' : 'blue'}>
-                  {conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}
-                </Tag>
-                <div className="conflict-fields-wrap">
-                  <span className="conflict-fields-label">差异字段：</span>
-                  {(conflict.fields || []).length > 0 ? (
-                    (conflict.fields || []).map((field) => (
-                      <Tag key={field} color="orange">
-                        {field}
-                      </Tag>
-                    ))
-                  ) : (
-                    <Tag>其他字段</Tag>
-                  )}
-                  <span className="conflict-fields-note">（密码与 TOTP 保持隐藏）</span>
+          {conflicts.map((conflict) => {
+            const detailKey = `${conflict.id}:${conflict.fingerprint}`
+            const revealed = revealedConflicts[detailKey]
+            return (
+              <section key={conflict.id} className="conflict-item-card">
+                <div className="conflict-header-row">
+                  <Tag color={conflict.id.startsWith('group/') ? 'purple' : 'blue'}>
+                    {conflict.id.startsWith('group/') ? '分组冲突' : '账号冲突'}
+                  </Tag>
+                  <div className="conflict-fields-wrap">
+                    <span className="conflict-fields-label">差异字段：</span>
+                    {(conflict.fields || []).length > 0 ? (
+                      (conflict.fields || []).map((field) => (
+                        <Tag key={field} color="orange">
+                          {field}
+                        </Tag>
+                      ))
+                    ) : (
+                      <Tag>其他字段</Tag>
+                    )}
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={revealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                      loading={busy}
+                      onClick={() => toggleConflictDetails(conflict)}
+                    >
+                      {revealed ? '隐藏明文差异' : '查看明文差异'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <div className="conflict-versions-list">
+                {revealed && <ConflictVersionDetails details={revealed} />}
+                <div className="conflict-versions-list">
                 {conflict.versions.map((version, index) => (
                   <div className="conflict-version" key={index}>
                     <div className="conflict-version-content">
@@ -938,7 +1176,8 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 ))}
               </div>
             </section>
-          ))}
+            )
+          })}
         </div>
         {!conflicts.length && <Empty description="没有待处理冲突" />}
       </Modal>

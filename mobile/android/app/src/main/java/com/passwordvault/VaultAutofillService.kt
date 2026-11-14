@@ -36,7 +36,7 @@ class VaultAutofillService : AutofillService() {
       val intent = Intent(this, VaultFillActivity::class.java).putExtra("password-id", passId).putExtra("username-id", userId).putExtra("target-package", targetPackage).putExtra("reported-domain", domains.firstOrNull() ?: "").putExtra("expires-at", System.currentTimeMillis() + 120000)
       val sender = PendingIntent.getActivity(this, serial.incrementAndGet(), intent, PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT).intentSender
       val presentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
-        setTextViewText(R.id.autofill_title, "密码库 · 认证并选择账号")
+        setTextViewText(R.id.autofill_title, "墨匣 · 认证并选择账号")
         setTextViewText(R.id.autofill_subtitle, if (domains.isNotEmpty()) "验证后为 ${domains.first()} 选择凭据" else "验证身份后安全填入当前表单")
       }
       val dataset = Dataset.Builder(presentation).setValue(passId, null).setAuthentication(sender)

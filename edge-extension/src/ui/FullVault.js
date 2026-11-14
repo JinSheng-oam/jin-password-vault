@@ -6,17 +6,20 @@ import { AccountMatchList } from './AccountMatchList'
 import {
   AppstoreOutlined,
   CheckOutlined,
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   ExportOutlined,
   FolderOutlined,
   KeyOutlined,
   LeftOutlined,
+  LoginOutlined,
   MoreOutlined,
   PlusOutlined,
   RightOutlined,
   SearchOutlined,
   StarFilled,
+  StarOutlined,
   UploadOutlined
 } from '@ant-design/icons'
 import { ACCOUNT_SORT_OPTIONS } from './vaultPresentation'
@@ -32,46 +35,117 @@ const AccountRowItem = React.memo(function AccountRowItem ({
   groupName,
   index,
   selected,
+  canFill,
+  rowActionState,
   rowRefs,
   onKeyDown,
-  onSelect
+  onSelect,
+  onFill,
+  onCopy
 }) {
+  const titleLabel = account.title || '未命名账号'
+  const groupLabel = account.groupPath?.join(' / ') || groupName || '未分组'
+  const shortGroupLabel = account.groupPath?.at(-1) || groupName || '未分组'
+  const bindRef = useCallback((node) => {
+    if (node) rowRefs.current.set(account.id, node)
+    else rowRefs.current.delete(account.id)
+  }, [account.id, rowRefs])
+
   return (
-    <button
-      ref={node => {
-        if (node) rowRefs.current.set(account.id, node)
-        else rowRefs.current.delete(account.id)
-      }}
-      type="button"
-      aria-pressed={selected}
-      className={'account-row' + (selected ? ' is-active' : '')}
-      onKeyDown={event => onKeyDown(event, index)}
-      onClick={() => onSelect(account)}
-    >
-      <div className="account-row-head">
-        <AccountMark account={account} />
-        <div className="account-row-content">
-          <span className="account-row-title">
-            <strong>{account.title || '未命名账号'}</strong>
-            {account.favorite && <StarFilled className="account-row-favorite" aria-label="已收藏" />}
-          </span>
-          <span className="account-row-user">{account.username || '未填写用户名'}</span>
-          <span className="account-row-link">
-            {account.link || (account.groupPath || []).join(' / ') || '未设置登录地址'}
+    <div className={'account-row-shell' + (selected ? ' is-active' : '')}>
+      <button
+        ref={bindRef}
+        type="button"
+        aria-pressed={selected}
+        className={'account-row' + (selected ? ' is-active' : '')}
+        onKeyDown={(event) => onKeyDown(event, index)}
+        onClick={() => onSelect(account)}
+      >
+        <div className="account-row-head">
+          <AccountMark account={account} />
+          <div className="account-row-content">
+            <span className="account-row-title">
+              <strong>{titleLabel}</strong>
+              {account.favorite && <StarFilled className="account-row-favorite" aria-label="已收藏" />}
+            </span>
+            <span className="account-row-user">{account.username || '未填写用户名'}</span>
+            <span className="account-row-link">{account.link || '未设置登录地址'}</span>
+          </div>
+          <span className="account-group-tag" title={groupLabel}>
+            {shortGroupLabel}
           </span>
         </div>
-        <span className="account-group-tag" title={account.groupPath?.join(' / ')}>
-          {account.groupPath?.at(-1) || groupName || '未分组'}
-        </span>
+      </button>
+      <div className="account-row-quick-actions" aria-label={`${titleLabel} 快捷操作`}>
+        {canFill && (
+          <button
+            type="button"
+            className="account-quick-btn is-primary"
+            aria-label={`填充：${titleLabel}`}
+            title="填充到当前网页"
+            disabled={rowActionState === 'busy'}
+            onClick={(event) => {
+              event.stopPropagation()
+              onFill(account)
+            }}
+          >
+            <LoginOutlined />
+          </button>
+        )}
+        <button
+          type="button"
+          className="account-quick-btn"
+          aria-label={`快速复制用户名：${titleLabel}`}
+          title={account.username ? '复制用户名' : '未填写用户名'}
+          disabled={!account.username || rowActionState === 'busy'}
+          onClick={(event) => {
+            event.stopPropagation()
+            onCopy(account, 'username')
+          }}
+        >
+          <CopyOutlined />
+        </button>
+        <button
+          type="button"
+          className="account-quick-btn"
+          aria-label={`快速复制密码：${titleLabel}`}
+          title="复制密码"
+          disabled={rowActionState === 'busy'}
+          onClick={(event) => {
+            event.stopPropagation()
+            onCopy(account, 'password')
+          }}
+        >
+          <KeyOutlined />
+        </button>
       </div>
-    </button>
+    </div>
   )
 })
 
-function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey, onSelect }) {
+function VirtualAccountList ({
+  accounts,
+  groupNames,
+  selectedAccountId,
+  resetKey,
+  canFill,
+  busyFillId,
+  copying,
+  onSelect,
+  onFill,
+  onCopy
+}) {
   const viewportRef = useRef(null)
   const rowRefs = useRef(new Map())
   const pendingFocusId = useRef('')
+  const rafRef = useRef(0)
+  const onSelectRef = useRef(onSelect)
+  const onFillRef = useRef(onFill)
+  const onCopyRef = useRef(onCopy)
+  onSelectRef.current = onSelect
+  onFillRef.current = onFill
+  onCopyRef.current = onCopy
+
   const [range, setRange] = useState({ start: 0, end: 24 })
   const updateRange = useCallback(() => {
     const viewport = viewportRef.current
@@ -84,6 +158,14 @@ function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey
     setRange(current => current.start === start && current.end === end ? current : { start, end })
   }, [accounts.length])
 
+  const scheduleUpdateRange = useCallback(() => {
+    if (rafRef.current) return
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = 0
+      updateRange()
+    })
+  }, [updateRange])
+
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return undefined
@@ -94,6 +176,10 @@ function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey
     return () => {
       observer?.disconnect()
       window.removeEventListener('resize', updateRange)
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
     }
   }, [updateRange])
 
@@ -113,6 +199,10 @@ function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey
     pendingFocusId.current = ''
     row.focus()
   }, [range])
+
+  const handleSelect = useCallback((account) => onSelectRef.current(account), [])
+  const handleFill = useCallback((account) => onFillRef.current(account), [])
+  const handleCopy = useCallback((account, field) => onCopyRef.current(account, field), [])
 
   const onRowKeyDown = useCallback((event, index) => {
     const viewport = viewportRef.current
@@ -147,22 +237,30 @@ function VirtualAccountList ({ accounts, groupNames, selectedAccountId, resetKey
   const start = Math.min(range.start, accounts.length)
   const end = Math.min(Math.max(start, range.end), accounts.length)
   const visibleAccounts = accounts.slice(start, end)
+  const anyRowBusy = Boolean(busyFillId || copying)
 
   return (
-    <div ref={viewportRef} className="account-list-scroll" onScroll={updateRange}>
+    <div ref={viewportRef} className="account-list-scroll" onScroll={scheduleUpdateRange}>
       <div aria-hidden="true" style={{ height: start * ACCOUNT_ROW_HEIGHT }} />
-      {visibleAccounts.map((account, offset) => (
-        <AccountRowItem
-          key={account.id}
-          account={account}
-          groupName={groupNames.get(account.groupId)}
-          index={start + offset}
-          selected={selectedAccountId === account.id}
-          rowRefs={rowRefs}
-          onKeyDown={onRowKeyDown}
-          onSelect={onSelect}
-        />
-      ))}
+      {visibleAccounts.map((account, offset) => {
+        const isRowBusy = anyRowBusy && (busyFillId === account.id || copying.startsWith(account.id + ':'))
+        return (
+          <AccountRowItem
+            key={account.id}
+            account={account}
+            groupName={groupNames.get(account.groupId)}
+            index={start + offset}
+            selected={selectedAccountId === account.id}
+            canFill={canFill}
+            rowActionState={isRowBusy ? 'busy' : ''}
+            rowRefs={rowRefs}
+            onKeyDown={onRowKeyDown}
+            onSelect={handleSelect}
+            onFill={handleFill}
+            onCopy={handleCopy}
+          />
+        )
+      })}
       <div aria-hidden="true" style={{ height: (accounts.length - end) * ACCOUNT_ROW_HEIGHT }} />
     </div>
   )
@@ -185,6 +283,8 @@ export function FullVault({ model, actions }) {
     busyFillId,
     searchInputRef,
     query,
+    favoriteOnly,
+    favoriteCount,
     importInputRef,
     groupFilter,
     currentGroup,
@@ -215,6 +315,7 @@ export function FullVault({ model, actions }) {
     fill,
     copyCredential,
     setQuery,
+    setFavoriteOnly,
     createAccount,
     openGenerator,
     exportBackup,
@@ -272,23 +373,41 @@ export function FullVault({ model, actions }) {
     checkScroll()
   }, [groupFilter, snapshot.groups, checkScroll])
 
-  const groupDescendantMap = useMemo(() => {
-    const map = new Map()
+  const groupAccountCountMap = useMemo(() => {
+    const childrenByParent = new Map()
     for (const group of snapshot.groups) {
-      const ids = new Set([group.id])
-      const collect = (id) => {
-        for (const g of snapshot.groups) {
-          if (g.parentId === id && !ids.has(g.id)) {
-            ids.add(g.id)
-            collect(g.id)
-          }
+      if (!group.parentId) continue
+      let list = childrenByParent.get(group.parentId)
+      if (!list) {
+        list = []
+        childrenByParent.set(group.parentId, list)
+      }
+      list.push(group.id)
+    }
+    const directCounts = new Map()
+    for (const account of snapshot.accounts) {
+      directCounts.set(account.groupId, (directCounts.get(account.groupId) || 0) + 1)
+    }
+    const totals = new Map()
+    const visiting = new Set()
+    const computeTotal = (groupId) => {
+      if (totals.has(groupId)) return totals.get(groupId)
+      if (visiting.has(groupId)) return 0
+      visiting.add(groupId)
+      let total = directCounts.get(groupId) || 0
+      const children = childrenByParent.get(groupId)
+      if (children) {
+        for (const childId of children) {
+          total += computeTotal(childId)
         }
       }
-      collect(group.id)
-      map.set(group.id, ids)
+      visiting.delete(groupId)
+      totals.set(groupId, total)
+      return total
     }
-    return map
-  }, [snapshot.groups])
+    for (const group of snapshot.groups) computeTotal(group.id)
+    return totals
+  }, [snapshot.groups, snapshot.accounts])
 
   const groupNameById = useMemo(
     () => new Map(snapshot.groups.map(group => [group.id, group.name])),
@@ -296,13 +415,8 @@ export function FullVault({ model, actions }) {
   )
 
   const getGroupAccountCount = useCallback(
-    (groupId) => {
-      if (!groupId) return snapshot.accounts.length
-      const ids = groupDescendantMap.get(groupId)
-      if (!ids) return snapshot.accounts.filter((a) => a.groupId === groupId).length
-      return snapshot.accounts.filter((a) => ids.has(a.groupId)).length
-    },
-    [groupDescendantMap, snapshot.accounts]
+    (groupId) => (!groupId ? snapshot.accounts.length : groupAccountCountMap.get(groupId) || 0),
+    [groupAccountCountMap, snapshot.accounts.length]
   )
 
   const flattenedGroupList = useMemo(() => {
@@ -583,29 +697,72 @@ export function FullVault({ model, actions }) {
           <section className="account-list-panel" aria-label="账号列表">
             <div className="panel-heading panel-heading-split">
               <div className="panel-heading-main">
-                <strong>账号</strong>
+                <strong>{currentGroup ? currentGroup.name : '全部账号'}</strong>
                 <span>{filteredAccounts.length}</span>
+                {(query.trim() || groupFilter || favoriteOnly) && (
+                  <button
+                    type="button"
+                    className="panel-filter-reset"
+                    onClick={() => {
+                      setQuery('')
+                      setGroupFilter('')
+                      setFavoriteOnly(false)
+                    }}
+                  >
+                    重置筛选
+                  </button>
+                )}
               </div>
-              <Select
-                size="small"
-                className="account-sort-select"
-                aria-label="账号排序方式"
-                value={accountSort}
-                onChange={updateAccountSort}
-                options={ACCOUNT_SORT_OPTIONS}
-              />
+              <div className="panel-heading-controls">
+                <button
+                  type="button"
+                  className={'account-filter-pill' + (favoriteOnly ? ' is-active' : '')}
+                  aria-pressed={favoriteOnly}
+                  title="仅显示已收藏账号"
+                  onClick={() => setFavoriteOnly((current) => !current)}
+                >
+                  {favoriteOnly ? <StarFilled /> : <StarOutlined />}
+                  <span>收藏{favoriteCount > 0 ? ` ${favoriteCount}` : ''}</span>
+                </button>
+                <Select
+                  size="small"
+                  className="account-sort-select"
+                  aria-label="账号排序方式"
+                  value={accountSort}
+                  onChange={updateAccountSort}
+                  options={ACCOUNT_SORT_OPTIONS}
+                />
+              </div>
             </div>
             {filteredAccounts.length === 0 ? (
               <div className="account-list-scroll">
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyAccountHint()} />
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyAccountHint()}>
+                  {(query.trim() || groupFilter || favoriteOnly) && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setQuery('')
+                        setGroupFilter('')
+                        setFavoriteOnly(false)
+                      }}
+                    >
+                      查看全部账号
+                    </Button>
+                  )}
+                </Empty>
               </div>
             ) : (
               <VirtualAccountList
                 accounts={filteredAccounts}
                 groupNames={groupNameById}
                 selectedAccountId={selectedAccount?.id || ''}
-                resetKey={JSON.stringify([query, groupFilter, accountSort])}
+                resetKey={JSON.stringify([query, groupFilter, favoriteOnly, accountSort])}
+                canFill={canFill}
+                busyFillId={busyFillId}
+                copying={copying}
                 onSelect={selectAccount}
+                onFill={fill}
+                onCopy={copyCredential}
               />
             )}
           </section>

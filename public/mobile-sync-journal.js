@@ -87,18 +87,10 @@ function applySegment (state, segment, reference) {
 async function readJournalRemote ({remote, transport, decrypt, cursor = null}) {
   if (!remote) return null
   const {envelope} = remote
+  if (envelope.protocol !== core.JOURNAL_PROTOCOL) throw new Error('不支持的同步协议版本')
   const identity = {vaultId: envelope.vaultId, epoch: envelope.epoch}
   const payload = await decrypt(envelope)
-  if (envelope.protocol < core.JOURNAL_PROTOCOL) {
-    const state = core.validateState(payload)
-    if (state.vaultId !== identity.vaultId || state.epoch !== identity.epoch || state.protocol !== envelope.protocol) throw new Error('同步文件标识不一致')
-    return {...remote, state, manifest: null, cursor: {revision: 0, snapshotId: ''}, legacy: true}
-  }
-  if (payload?.kind !== MANIFEST_KIND) {
-    const state = core.validateState(payload)
-    if (state.protocol !== core.JOURNAL_PROTOCOL || state.vaultId !== identity.vaultId || state.epoch !== identity.epoch) throw new Error('同步清单标识不一致')
-    return {...remote, state, manifest: null, cursor: {revision: 0, snapshotId: ''}, legacy: true}
-  }
+  if (payload?.kind !== MANIFEST_KIND) throw new Error('同步清单格式异常')
   const manifest = validateManifest(payload, identity)
   if (cursor && cursor.revision > manifest.revision) throw Object.assign(new Error('云端日志版本早于本机记录，请检查 WebDAV 是否恢复了旧备份'), {code: 'SYNC_GENERATION_CHANGED'})
   const needsSnapshot = !cursor || cursor.snapshotId !== manifest.snapshot.file || cursor.revision < manifest.snapshot.revision
@@ -201,16 +193,9 @@ async function prepareServerChange ({transport, state, seed, encode, decrypt, ra
     const merged = core.merge(state, loaded.state)
     return {state: merged, cursor: loaded.cursor, writeMode: capabilities.writeMode, needsUpload: core.stable(merged) !== core.stable(loaded.state)}
   }
-  let publishedCursor
-  if (state.protocol === core.JOURNAL_PROTOCOL) {
-    const published = await publishJournal({remote: {etag: undefined}, transport, state, encode: async (...args) => { assertCurrent(); const result = await encode(...args); assertCurrent(); return result }, randomId})
-    if (!published.ok) throw new Error('新目录已被其他设备初始化，请检查后重试')
-    publishedCursor = published.cursor
-  } else {
-    const envelope = await encode(state, state)
-    assertCurrent()
-    if (!await transport.put(envelope, undefined)) throw new Error('新目录已被其他设备初始化，请检查后重试')
-  }
+  const published = await publishJournal({remote: {etag: undefined}, transport, state, encode: async (...args) => { assertCurrent(); const result = await encode(...args); assertCurrent(); return result }, randomId})
+  if (!published.ok) throw new Error('新目录已被其他设备初始化，请检查后重试')
+  const publishedCursor = published.cursor
   assertCurrent()
   return {state, cursor: publishedCursor, writeMode: capabilities.writeMode, needsUpload: false}
 }

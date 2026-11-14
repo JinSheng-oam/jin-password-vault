@@ -1,6 +1,6 @@
 import { SYNC_CONFIRM_COPY } from '../public/save-status'
 import React, { useState } from 'react'
-import { Alert, Badge, Button, Checkbox, Empty, Input, Modal, Space, Tabs, Tag, Tooltip } from 'antd'
+import { Alert, Badge, Button, Empty, Input, Modal, Space, Tabs, Tag, Tooltip } from 'antd'
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -31,9 +31,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
   const [error, setError] = useState('')
   const [masterPassword, setMasterPassword] = useState('')
   const [unlockError, setUnlockError] = useState('')
-  const [upgradeBackup, setUpgradeBackup] = useState(false)
-  const [upgradeDevices, setUpgradeDevices] = useState(false)
-  const upgradeBlocked = Boolean(status.pending || status.conflicts || status.busy)
 
   const run = async action => {
     setBusy(true)
@@ -61,8 +58,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
 
   const handleOpen = () => {
     setOpen(true)
-    setUpgradeBackup(false)
-    setUpgradeDevices(false)
     setMasterPassword('')
     setUnlockError('')
     if (isSessionUnlocked()) {
@@ -106,10 +101,15 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
       cancelText: '取消',
       onOk: () =>
         run(async () => {
-          await manage({ ...params, revision: data.revision, confirmed: true })
+          const nextData = await manage({ ...params, revision: data.revision, confirmed: true })
           setPreview(null)
           setSelected([])
-          await refresh()
+          if (nextData?.devices) {
+            setData(nextData)
+            await onChanged()
+          } else {
+            await refresh()
+          }
         })
     })
 
@@ -371,37 +371,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                 />
               )}
 
-              {data.protocol < 3 && (
-                <div className='sync-mgmt-upgrade-card'>
-                  <div className='sync-mgmt-upgrade-info'>
-                    <div className='sync-mgmt-upgrade-title'>
-                      <SafetyCertificateOutlined /> 推荐升级到协议 3
-                    </div>
-                    <div className='sync-mgmt-upgrade-desc'>
-                      升级作用于共享密码库，旧客户端将无法读写。这里无法确认其他设备的版本。
-                    </div>
-                    <div><Checkbox checked={upgradeBackup} onChange={event => setUpgradeBackup(event.target.checked)}>已导出最新加密备份</Checkbox></div>
-                    <div><Checkbox checked={upgradeDevices} onChange={event => setUpgradeDevices(event.target.checked)}>已核对并更新所有仍在使用的设备</Checkbox></div>
-                    <div className='sync-mgmt-upgrade-desc' role='status'>
-                      {upgradeBlocked ? '请先完成同步并处理待上传修改与冲突。' : ''}
-                    </div>
-                  </div>
-                  <Button
-                    type='primary'
-                    disabled={busy || upgradeBlocked || !upgradeBackup || !upgradeDevices}
-                    onClick={() =>
-                      change(
-                        { action: 'upgrade', protocol: 3 },
-                        '升级此同步库？',
-                        '我已导出加密备份并更新所有设备。升级后旧版本将无法连接；待上传修改与冲突须先处理。'
-                      )
-                    }
-                  >
-                    升级同步协议
-                  </Button>
-                </div>
-              )}
-
               {/* 选项卡划分板块 */}
               <Tabs
                 defaultActiveKey='snapshots'
@@ -596,16 +565,6 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                     ),
                     children: (
                       <div className='sync-mgmt-tab-pane'>
-                        {data.protocol < 3 && (
-                          <Alert
-                            type='warning'
-                            showIcon
-                            message='退役与删除保护需要协议 3，请先更新所有客户端并升级同步库。'
-                            className='sync-mgmt-alert'
-                            style={{ marginBottom: 8 }}
-                          />
-                        )}
-
                         {!data.devices.length ? (
                           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description='暂无设备记录' />
                         ) : (
@@ -654,7 +613,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                     <Button
                                       size='small'
                                       icon={row.retired ? <UndoOutlined /> : <SafetyCertificateOutlined />}
-                                      disabled={busy || data.protocol < 3}
+                                      disabled={busy}
                                       onClick={() =>
                                         change(
                                           { action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id },
@@ -672,7 +631,7 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
                                       size='small'
                                       danger
                                       icon={<DeleteOutlined />}
-                                      disabled={busy || data.protocol < 3}
+                                      disabled={busy}
                                       onClick={() =>
                                         change(
                                           { action: 'device.delete', id: row._id },

@@ -1369,8 +1369,13 @@
   border-radius: 6px;
   transition: background 0.15s ease;
 
-  &:hover {
-    background: rgba(0, 0, 0, 0.035);
+  &:hover,
+  &.active {
+    background: rgba(158, 58, 52, 0.08);
+  }
+
+  &.active {
+    box-shadow: inset 3px 0 0 var(--primary, #9e3a34);
   }
 
   > div {
@@ -1406,10 +1411,133 @@
 }
 
 .quick-foot {
-  padding-top: 14px;
+  padding-top: 12px;
   color: var(--gate-muted, #625b50);
   font-size: 12px;
   text-align: right;
+}
+
+body.quick-floating-mode {
+  margin: 0;
+  overflow: hidden;
+  background: var(--paper-bg, #faf7ef);
+}
+
+.quick-floating-shell {
+  height: 100vh;
+  padding: 16px 18px 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gate-border, @border-rule);
+  background: var(--paper-bg, #faf7ef);
+
+  .quick-picker-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .quick-list {
+    flex: 1;
+    max-height: none;
+    margin-top: 10px;
+  }
+}
+
+.quick-locked-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 4px;
+
+  p {
+    margin: 0;
+    color: var(--gate-muted, #625b50);
+    font-size: 13px;
+  }
+}
+
+.quick-locked-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+
+  strong {
+    flex: 1;
+  }
+}
+
+.quick-locked-actions,
+.quick-unlock-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quick-unlock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quick-unlock-links {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.editor-generator-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--gate-border, @border-rule);
+  background: rgba(0, 0, 0, 0.025);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-generator-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+
+  .ant-slider {
+    flex: 1;
+    margin: 0 4px;
+  }
+}
+
+.editor-generator-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.editor-strength-meter {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.editor-strength-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+
+  span {
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.1);
+    transition: background 0.18s ease;
+  }
 }
 
 .conflict-list {

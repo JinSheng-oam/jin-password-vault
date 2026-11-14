@@ -4,8 +4,12 @@ import { normalizePreferences } from '../preferences'
 
 export const standalone = createStandaloneVault(chrome.storage.local, chrome.storage.session)
 
-export const getVaultMode = async () =>
-  (await chrome.storage.local.get('vaultMode')).vaultMode === 'standalone' ? 'standalone' : 'utools'
+export const getVaultMode = async () => {
+  const { vaultMode } = await chrome.storage.local.get('vaultMode')
+  if (vaultMode === 'standalone') return 'standalone'
+  if (vaultMode === 'utools') return 'utools'
+  return (await hasLocalPairing()) ? 'utools' : 'standalone'
+}
 
 export const callBridge = async (method, params = {}) =>
   (await getVaultMode()) === 'standalone' ? standalone.call(method, params) : callLocalBridge(method, params)

@@ -39,6 +39,7 @@ import { Unlock } from './ui/Unlock'
 import { WindowControls } from './ui/WindowControls'
 
 import { AccountEditor } from './ui/AccountEditor'
+import { ImportCsvModal } from './ui/ImportCsvModal'
 import { Settings } from './ui/Settings'
 import { QuickPicker } from './ui/QuickPicker'
 import { TagManagerModal } from './ui/TagManagerModal'
@@ -112,6 +113,10 @@ export function App() {
   const [editor, setEditor] = useState(null)
   const [settings, setSettings] = useState(false)
   const [tools, setTools] = useState(null)
+  const [csvImportOpen, setCsvImportOpen] = useState(false)
+  const [exportVerifyOpen, setExportVerifyOpen] = useState(false)
+  const [exportVerifyPassword, setExportVerifyPassword] = useState('')
+  const [exportBusy, setExportBusy] = useState(false)
   const [aiDialogOpen, setAiDialogOpen] = useState(false)
   const [aiDialogSettings, setAiDialogSettings] = useState(null)
   const [quick, setQuick] = useState(false)
@@ -143,25 +148,6 @@ export function App() {
     await desk.call('trash.purge', { ids, confirmed: true })
     setTrashList(await desk.call('trash.list'))
   }
-
-  useEffect(() => {
-    if (!snapshot.unlocked) return
-    const source = localStorage.getItem('utpm_desktop_trash')
-    if (!source || source === '[]') return
-    let items
-    try { items = JSON.parse(source); if (!Array.isArray(items)) return } catch (_) { return }
-    const modal = Modal.confirm({
-      title: '迁移旧回收站摘要',
-      content: '旧记录没有密码库标识，通常也没有完整密码。确认这些记录属于当前密码库后，可将它们加密归档；取消会保留原记录。',
-      okText: '归入当前库并加密',
-      onOk: async () => {
-        const result = await desk.call('trash.importLegacy', { items, confirmed: true })
-        if (result.verified && localStorage.getItem('utpm_desktop_trash') === source) localStorage.removeItem('utpm_desktop_trash')
-        setTrashList(await desk.call('trash.list'))
-      }
-    })
-    return () => modal.destroy()
-  }, [snapshot.unlocked])
 
   const refresh = useCallback(async () => {
     try {
@@ -418,11 +404,23 @@ export function App() {
       if (favoritesOnly && !account.favorite) return false
       if (groupId && (!descendantGroupIds || !descendantGroupIds.has(account.groupId))) return false
       if (tagFilters.length > 0) {
-        const accTags = Array.isArray(account.tags) ? account.tags : extractTags(account)
+        const accTags = extractTags(account)
         if (!tagFilters.every((t) => accTags.includes(t))) return false
       }
       if (query) {
-        const pool = [account.title, account.username, account.link, account.remark, ...(account.groupPath || [])]
+        const pool = [
+          account.title,
+          account.username,
+          account.link,
+          account.cardholder,
+          account.cardLast4,
+          account.fullName,
+          account.phone,
+          account.email,
+          account.remark,
+          ...(account.uris || []).map((item) => item.uri),
+          ...(account.groupPath || [])
+        ]
           .join('\n')
           .toLocaleLowerCase()
         if (!pool.includes(normalizedQuery)) return false
@@ -788,22 +786,21 @@ export function App() {
   const restoreFromTrash = async (item) => {
     try {
       const groupId = snapshot.groups.some(group => group.id === item.groupId) ? item.groupId : undefined
-      const restore = async (targetGroup, confirmLegacy = false) => {
-        await desk.call('trash.restore', { trashId: item.trashId, groupId: targetGroup, confirmLegacy })
+      const restore = async (targetGroup) => {
+        await desk.call('trash.restore', { trashId: item.trashId, groupId: targetGroup })
+        message.success(`已恢复“${item.title}”`)
         await refresh()
       }
-      if (item.legacy || !groupId) {
-        let target = groupId || snapshot.groups[0]?.id
+      if (!groupId) {
+        let target = snapshot.groups[0]?.id
         Modal.confirm({
-          title: item.legacy ? '恢复旧回收站摘要？' : '选择恢复分组',
-          content: <div>{item.legacy && <Alert type="warning" message="旧摘要通常没有密码、TOTP 和历史，只能恢复实际保留的字段。" />}<Select defaultValue={target} style={{ width: '100%' }} options={snapshot.groups.map(group => ({ value: group.id, label: group.name }))} onChange={value => { target = value }} /></div>,
-          onOk: () => restore(target, Boolean(item.legacy))
+          title: '选择恢复分组',
+          content: <Select defaultValue={target} style={{ width: '100%' }} options={snapshot.groups.map(group => ({ value: group.id, label: group.name }))} onChange={value => { target = value }} />,
+          onOk: () => restore(target)
         })
         return
       }
       await restore(groupId)
-      message.success(`已恢复“${item.title}”`)
-      await refresh()
     } catch (failure) {
       message.error(failure.message || '恢复失败')
     }
@@ -853,12 +850,27 @@ export function App() {
     }
   }
 
-  const exportEncrypted = async () => {
+  const exportEncrypted = () => {
+    setExportVerifyPassword('')
+    setExportVerifyOpen(true)
+  }
+
+  const confirmExportEncrypted = async () => {
+    const secret = exportVerifyPassword
+    if (!secret) {
+      message.warning('请输入主密码以验证身份')
+      return
+    }
+    setExportBusy(true)
+    setExportVerifyPassword('')
     try {
-      await desk.exportEncrypted()
-      message.success('加密备份已导出')
+      const result = await desk.exportEncrypted(secret)
+      setExportVerifyOpen(false)
+      if (!result?.canceled) message.success('加密备份已导出')
     } catch (failure) {
       message.error(failure.message || '导出失败')
+    } finally {
+      setExportBusy(false)
     }
   }
 
@@ -1023,11 +1035,11 @@ export function App() {
             />
 
             <div className="toolbar-actions">
-              <Button className="btn-ai-manager" icon={<RobotOutlined />} onClick={openAiManager}>
-                AI 管理
+              <Button className="btn-import-csv" icon={<ImportOutlined />} onClick={() => setCsvImportOpen(true)}>
+                导入 CSV
               </Button>
               <Button type="primary" className="btn-add-account" icon={<PlusOutlined />} onClick={newAccount}>
-                添加账户
+                添加条目
               </Button>
 
               <Button className="btn-export" icon={<ExportOutlined />} onClick={exportEncrypted}>
@@ -1040,6 +1052,7 @@ export function App() {
                     { key: 'generate', icon: <KeyOutlined />, label: '生成密码' },
                     { key: 'health', icon: <SafetyCertificateOutlined />, label: '密码健康检查' },
                     { key: 'tags', icon: <TagOutlined />, label: '标签管理' },
+                    { key: 'ai', icon: <RobotOutlined />, label: 'AI 管理' },
                     { key: 'migration', icon: <ImportOutlined />, label: '从 uTools 迁移' },
                     { key: 'restore', icon: <DownloadOutlined />, label: '恢复加密备份' },
                     { key: 'sync', icon: <CloudSyncOutlined />, label: '同步设置' },
@@ -1051,6 +1064,7 @@ export function App() {
                     if (key === 'lock') desk.lock().then(refresh)
                     else if (key === 'generate' || key === 'health') setTools({ mode: key })
                     else if (key === 'tags') setTagModal(true)
+                    else if (key === 'ai') openAiManager()
                     else if (key === 'migration') setMigration(true)
                     else if (key === 'restore') restoreEncrypted()
                     else if (key === 'sync') setSettings({ tab: 'sync' })
@@ -1258,11 +1272,11 @@ export function App() {
                   className="sync-status-indicator"
                   role="button"
                   tabIndex={0}
-                  onClick={() => setSettings(true)}
+                  onClick={() => setSettings({ tab: 'sync' })}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      setSettings(true)
+                      setSettings({ tab: 'sync' })
                     }
                   }}
                   style={{ cursor: 'pointer' }}
@@ -1301,6 +1315,43 @@ export function App() {
           onClose={() => setEditor(null)}
           onSaved={refresh}
         />
+      )}
+      {csvImportOpen && (
+        <ImportCsvModal
+          groups={flatGroupOptions}
+          defaultGroupId={groupId}
+          onClose={() => setCsvImportOpen(false)}
+          onImported={refresh}
+        />
+      )}
+      {exportVerifyOpen && (
+        <Modal
+          open
+          centered
+          width={420}
+          title="验证主密码以导出加密备份"
+          okText="验证并导出"
+          cancelText="取消"
+          confirmLoading={exportBusy}
+          okButtonProps={{ disabled: !exportVerifyPassword }}
+          onCancel={() => {
+            if (!exportBusy) {
+              setExportVerifyOpen(false)
+              setExportVerifyPassword('')
+            }
+          }}
+          onOk={confirmExportEncrypted}
+        >
+          <p className="migration-copy">导出加密备份属于敏感操作，请重新验证您的密码库主密码：</p>
+          <Input.Password
+            autoFocus
+            autoComplete="current-password"
+            value={exportVerifyPassword}
+            onChange={(event) => setExportVerifyPassword(event.target.value)}
+            onPressEnter={confirmExportEncrypted}
+            placeholder="请输入密码库主密码"
+          />
+        </Modal>
       )}
       {settings && (
         <Settings

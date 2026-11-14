@@ -58,6 +58,10 @@ function AccountAvatar({
     icon = 'edit';
     background = '#FEF3C7';
     color = '#B45309';
+  } else if (account.templateType === 'identity') {
+    icon = 'user';
+    background = '#EDE9FE';
+    color = '#5B21B6';
   } else if (
     host === 'github.com' ||
     host.endsWith('.github.com') ||
@@ -335,6 +339,7 @@ export interface VaultHomeProps {
   query: string;
   selectedGroup: string;
   favoritesOnly: boolean;
+  selectedTag?: string;
   syncText: string;
   syncWarning: boolean;
   syncing: boolean;
@@ -342,6 +347,7 @@ export interface VaultHomeProps {
   onQueryChange: (query: string) => void;
   onGroupChange: (groupId: string) => void;
   onFavoritesChange: (value: boolean) => void;
+  onTagChange?: (tag: string) => void;
   onOpenAccount: (account: VaultDoc) => void;
   onToggleFavorite: (account: VaultDoc) => void;
   onAddAccount: () => void;
@@ -370,16 +376,31 @@ export function VaultHome(props: VaultHomeProps) {
     () => props.summaries.filter(account => account.favorite),
     [props.summaries],
   );
+  const availableTags = useMemo(() => {
+    const tagSet = new Set<string>();
+    for (const account of props.summaries) {
+      if (Array.isArray(account.tags)) {
+        for (const tag of account.tags) {
+          const clean = String(tag || '').trim();
+          if (clean) tagSet.add(clean);
+        }
+      }
+    }
+    return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+  }, [props.summaries]);
   const showShortcuts =
     shortcuts.length > 0 &&
     !props.query.trim() &&
     !props.selectedGroup &&
-    !props.favoritesOnly;
+    !props.favoritesOnly &&
+    !props.selectedTag;
 
   const selectedGroup = props.groups.find(
     group => group._id === props.selectedGroup,
   );
-  const heading = props.favoritesOnly
+  const heading = props.selectedTag
+    ? `#${props.selectedTag}`
+    : props.favoritesOnly
     ? '收藏账号'
     : selectedGroup
     ? selectedGroup.name || '未命名分组'
@@ -734,14 +755,15 @@ export function VaultHome(props: VaultHomeProps) {
                         </View>
                         <Text numberOfLines={1} style={styles.shortcutUsername}>
                           {account.templateType === 'card'
-                            ? account.username
-                              ? account.username.replace(
-                                  /(\d{4})(?=\d)/g,
-                                  '$1 ',
-                                )
-                              : '银行卡'
+                            ? account.number
+                              ? account.number.replace(/(\d{4})(?=\d)/g, '$1 ')
+                              : (account as {cardLast4?: string}).cardLast4
+                              ? `•••• ${(account as {cardLast4?: string}).cardLast4}`
+                              : account.cardholder || '银行卡'
                             : account.templateType === 'note'
                             ? '安全便签'
+                            : account.templateType === 'identity'
+                            ? account.fullName || account.phone || account.email || '身份信息'
                             : account.username ||
                               account.link ||
                               '未填写用户名'}
@@ -774,24 +796,41 @@ export function VaultHome(props: VaultHomeProps) {
                 {chip(
                   'all',
                   '全部',
-                  !props.selectedGroup && !props.favoritesOnly,
+                  !props.selectedGroup && !props.favoritesOnly && !props.selectedTag,
                   () => {
                     props.onGroupChange('');
                     props.onFavoritesChange(false);
+                    props.onTagChange?.('');
                   },
                 )}
-                {chip('favorites', '收藏', props.favoritesOnly, () => {
+                {chip('favorites', '收藏', props.favoritesOnly && !props.selectedTag, () => {
                   props.onGroupChange('');
+                  props.onTagChange?.('');
                   props.onFavoritesChange(true);
                 })}
                 {props.groups.map(group =>
                   chip(
                     group._id,
                     group.name || '未命名分组',
-                    props.selectedGroup === group._id && !props.favoritesOnly,
+                    props.selectedGroup === group._id &&
+                      !props.favoritesOnly &&
+                      !props.selectedTag,
                     () => {
                       props.onGroupChange(group._id);
                       props.onFavoritesChange(false);
+                      props.onTagChange?.('');
+                    },
+                  ),
+                )}
+                {availableTags.map(tag =>
+                  chip(
+                    'tag:' + tag,
+                    '#' + tag,
+                    props.selectedTag === tag,
+                    () => {
+                      props.onGroupChange('');
+                      props.onFavoritesChange(false);
+                      props.onTagChange?.(props.selectedTag === tag ? '' : tag);
                     },
                   ),
                 )}
@@ -863,13 +902,22 @@ export function VaultHome(props: VaultHomeProps) {
                 </Text>
                 <Text numberOfLines={1} style={styles.accountUsername}>
                   {item.templateType === 'card'
-                    ? item.username
-                      ? item.username.replace(/(\d{4})(?=\d)/g, '$1 ')
-                      : '银行卡'
+                    ? item.number
+                      ? item.number.replace(/(\d{4})(?=\d)/g, '$1 ')
+                      : (item as {cardLast4?: string}).cardLast4
+                      ? `•••• ${(item as {cardLast4?: string}).cardLast4}`
+                      : item.cardholder || '银行卡'
                     : item.templateType === 'note'
                     ? '安全便签'
+                    : item.templateType === 'identity'
+                    ? item.fullName || item.phone || item.email || '身份信息'
                     : item.username || item.link || '未填写用户名'}
                 </Text>
+                {Array.isArray(item.tags) && item.tags.length > 0 ? (
+                  <Text numberOfLines={1} style={[styles.accountUsername, { marginTop: 2 }]}>
+                    {item.tags.slice(0, 3).map(t => `#${t}`).join('  ')}
+                  </Text>
+                ) : null}
               </View>
             </Pressable>
 

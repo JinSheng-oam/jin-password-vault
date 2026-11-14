@@ -1,4 +1,4 @@
-﻿# 墨匣 / 密码助手 Windows 安装包打包脚本
+﻿# 墨匣 Windows 安装包打包脚本
 # 保存格式：UTF-8 with BOM | CRLF
 
 param(
@@ -12,7 +12,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -Path $RepoRoot
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  正在打包 墨匣 · 密码助手 Windows 安装包" -ForegroundColor Green
+Write-Host "  正在打包 墨匣 Windows 安装包" -ForegroundColor Green
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # 配置国内高速镜像，避免 GitHub 访问超时

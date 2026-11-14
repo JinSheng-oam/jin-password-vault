@@ -1,4 +1,4 @@
-﻿# 墨匣 / 密码助手 Windows 客户端热更新开发启动脚本
+﻿# 墨匣 Windows 客户端热更新开发启动脚本
 # 保存格式：UTF-8 with BOM | CRLF
 
 param(

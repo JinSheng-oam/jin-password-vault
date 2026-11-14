@@ -23,7 +23,14 @@ import WebdavDialog from './WebdavDialog'
 import AutofillSettings from './AutofillSettings'
 import { AccountMark } from './service-icons'
 import { DEFAULT_PREFERENCES, THEME_STYLES } from './preferences'
-import { callVault, copyAccountField, generatePassword, sendUiMessage } from './ui-api'
+import {
+  callVault,
+  clearClipboardIfMatchesDigest,
+  copyAccountField,
+  copySensitiveText,
+  generatePassword,
+  sendUiMessage
+} from './ui-api'
 import {
   ACCOUNT_SORT_STORAGE_KEY,
   emptyAccount,
@@ -36,6 +43,67 @@ import { UnlockPanel } from './ui/UnlockPanel'
 import { ShellHeader } from './ui/ShellHeader'
 import { PendingCapture } from './ui/PendingCapture'
 import { AccountMatchList } from './ui/AccountMatchList'
+
+const areGroupListsEqual = (prev, next) => {
+  if (prev === next) return true
+  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length !== next.length) return false
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]
+    const b = next[i]
+    if (a.id !== b.id || a.rev !== b.rev || a.name !== b.name || a.parentId !== b.parentId || a.icon !== b.icon) {
+      return false
+    }
+  }
+  return true
+}
+
+const areAccountListsEqual = (prev, next) => {
+  if (prev === next) return true
+  if (!Array.isArray(prev) || !Array.isArray(next) || prev.length !== next.length) return false
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]
+    const b = next[i]
+    if (
+      a.id !== b.id ||
+      a.rev !== b.rev ||
+      a.groupId !== b.groupId ||
+      Boolean(a.favorite) !== Boolean(b.favorite) ||
+      (a.lastUsedAt || 0) !== (b.lastUsedAt || 0) ||
+      (a.updateAt || 0) !== (b.updateAt || 0) ||
+      a.title !== b.title ||
+      a.username !== b.username ||
+      a.link !== b.link ||
+      (a.groupPath?.length || 0) !== (b.groupPath?.length || 0)
+    ) {
+      return false
+    }
+    if (a.groupPath && b.groupPath) {
+      for (let j = 0; j < a.groupPath.length; j += 1) {
+        if (a.groupPath[j] !== b.groupPath[j]) return false
+      }
+    }
+  }
+  return true
+}
+
+const mergeUnchangedSnapshot = (current, next) => {
+  if (!current || !next || current === next) return next
+  const groups = areGroupListsEqual(current.groups, next.groups) ? current.groups : next.groups
+  const accounts = areAccountListsEqual(current.accounts, next.accounts) ? current.accounts : next.accounts
+  const matchedAccounts = areAccountListsEqual(current.matchedAccounts, next.matchedAccounts)
+    ? current.matchedAccounts
+    : next.matchedAccounts
+  if (
+    groups === current.groups &&
+    accounts === current.accounts &&
+    matchedAccounts === current.matchedAccounts &&
+    JSON.stringify({ ...current, groups: null, accounts: null, matchedAccounts: null }) ===
+      JSON.stringify({ ...next, groups: null, accounts: null, matchedAccounts: null })
+  ) {
+    return current
+  }
+  return { ...next, groups, accounts, matchedAccounts }
+}
 
 export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const compact = mode === 'popup'
@@ -55,6 +123,8 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const [notice, setNotice] = useState('')
   const [refreshError, setRefreshError] = useState('')
   const [query, setQuery] = useState('')
+  const [deferredQuery, setDeferredQuery] = useState('')
+  const [favoriteOnly, setFavoriteOnly] = useState(false)
   const [popupScope, setPopupScope] = useState('site')
   const [copying, setCopying] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
@@ -97,6 +167,15 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const withTheme = (content) => <ConfigProvider theme={antThemeConfig}>{content}</ConfigProvider>
 
   useEffect(() => {
+    if (!query || snapshot.accounts.length < 150) {
+      setDeferredQuery(query)
+      return undefined
+    }
+    const timer = setTimeout(() => setDeferredQuery(query), 90)
+    return () => clearTimeout(timer)
+  }, [query, snapshot.accounts.length])
+
+  useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)')
     if (!media) return undefined
     const update = (event) => setPrefersDark(event.matches)
@@ -130,7 +209,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   const commitSnapshot = (next) => {
     snapshotRequestRef.current += 1
-    setSnapshot(next)
+    setSnapshot((current) => mergeUnchangedSnapshot(current, next))
     setRefreshError('')
   }
 
@@ -139,7 +218,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     try {
       const next = await sendUiMessage('GET_STATE')
       if (requestId !== snapshotRequestRef.current) return
-      setSnapshot(next)
+      setSnapshot((current) => mergeUnchangedSnapshot(current, next))
       setRefreshError('')
       if (next.groups && next.groups.length) setImportGroupId(current => current || next.groups[0].id)
     } catch (refreshError) {
@@ -185,12 +264,28 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   useEffect(() => {
     const wakeSync = () => {
-      if (document.visibilityState === 'visible') sendUiMessage('SYNC_WAKE').catch(() => {})
+      if (document.visibilityState === 'visible') {
+        sendUiMessage('SYNC_WAKE').catch(() => {})
+        sendUiMessage('CONSUME_CLIPBOARD_CLEAR')
+          .then((pending) => (pending?.digest ? clearClipboardIfMatchesDigest(pending.digest) : false))
+          .catch(() => {})
+      }
     }
+    const onRuntimeMessage = (message, _sender, sendResponse) => {
+      if (message?.source === 'utpm-service' && message.type === 'CLEAR_CLIPBOARD_IF_MATCH') {
+        clearClipboardIfMatchesDigest(message.payload?.digest)
+          .then((cleared) => sendResponse?.({ ok: true, cleared }))
+          .catch(() => sendResponse?.({ ok: false }))
+        return true
+      }
+      return false
+    }
+    chrome?.runtime?.onMessage?.addListener?.(onRuntimeMessage)
     wakeSync()
     document.addEventListener('visibilitychange', wakeSync)
     window.addEventListener('focus', wakeSync)
     return () => {
+      chrome?.runtime?.onMessage?.removeListener?.(onRuntimeMessage)
       document.removeEventListener('visibilitychange', wakeSync)
       window.removeEventListener('focus', wakeSync)
     }
@@ -290,7 +385,16 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const copyCredential = async (account, field) => {
     setCopying(account.id + ':' + field)
     try {
-      await run(() => copyAccountField(account.id, field), field === 'password' ? '密码已复制' : '用户名已复制')
+      await run(async () => {
+        const result = await copyAccountField(account.id, field)
+        if (field === 'totp') {
+          setNotice(`动态验证码已复制（剩余 ${result?.remaining || 30} 秒），30 秒后自动清理`)
+        } else if (field === 'password') {
+          setNotice('密码已复制，30 秒后自动清理剪贴板')
+        } else {
+          setNotice('用户名已复制')
+        }
+      })
     } finally {
       setCopying('')
     }
@@ -337,14 +441,26 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   const descendantGroupIds = useMemo(() => {
     if (!groupFilter) return null
+    const childrenByParent = new Map()
+    for (const g of snapshot.groups) {
+      if (!g.parentId) continue
+      let list = childrenByParent.get(g.parentId)
+      if (!list) {
+        list = []
+        childrenByParent.set(g.parentId, list)
+      }
+      list.push(g.id)
+    }
     const ids = new Set([groupFilter])
-    let added = true
-    while (added) {
-      added = false
-      for (const g of snapshot.groups) {
-        if (g.parentId && ids.has(g.parentId) && !ids.has(g.id)) {
-          ids.add(g.id)
-          added = true
+    const queue = [groupFilter]
+    while (queue.length) {
+      const current = queue.pop()
+      const children = childrenByParent.get(current)
+      if (!children) continue
+      for (const childId of children) {
+        if (!ids.has(childId)) {
+          ids.add(childId)
+          queue.push(childId)
         }
       }
     }
@@ -361,15 +477,24 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     return index
   }, [snapshot.accounts])
 
+  const favoriteCount = useMemo(() => {
+    let count = 0
+    for (const account of snapshot.accounts) {
+      if (account.favorite) count += 1
+    }
+    return count
+  }, [snapshot.accounts])
+
   const filteredAccounts = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase()
+    const normalized = deferredQuery.trim().toLocaleLowerCase()
     const matched = snapshot.accounts.filter((account) => {
+      if (favoriteOnly && !account.favorite) return false
       if (descendantGroupIds && !descendantGroupIds.has(account.groupId)) return false
       if (!normalized) return true
       return accountSearchIndex.get(account.id)?.includes(normalized) || false
     })
     return sortAccountList(matched, accountSort)
-  }, [snapshot.accounts, accountSearchIndex, query, descendantGroupIds, accountSort])
+  }, [snapshot.accounts, accountSearchIndex, deferredQuery, favoriteOnly, descendantGroupIds, accountSort])
 
   const sortedMatchedAccounts = useMemo(
     () =>
@@ -385,6 +510,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const emptyAccountHint = () => {
     if (snapshot.accounts.length === 0) return '密码库还没有账号，可以在侧边栏新建一个'
     if (query.trim()) return '没有找到匹配「' + query.trim() + '」的账号'
+    if (favoriteOnly) return '当前筛选下还没有收藏的账号'
     if (groupFilter) return '这个分组还没有账号'
     return '没有符合条件的账号'
   }
@@ -433,9 +559,9 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     window.requestAnimationFrame(() => titleInputRef.current?.focus())
   }
 
-  const editSelectedAccount = () => {
+  const editSelectedAccount = (overrides = null) => {
     if (!selectedAccount) return
-    setAccountDraft({ ...selectedAccount })
+    setAccountDraft(overrides && typeof overrides === 'object' ? { ...selectedAccount, ...overrides } : { ...selectedAccount })
     setEditorOpen(true)
     window.requestAnimationFrame(() => titleInputRef.current?.focus())
   }
@@ -576,8 +702,8 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   const copyGeneratedPassword = () =>
     run(async () => {
-      await navigator.clipboard.writeText(generatedPassword)
-    }, '随机密码已复制')
+      await copySensitiveText(generatedPassword)
+    }, '随机密码已复制，30 秒后自动清理剪贴板')
 
   const changeGenerator = (patch) => {
     try {
@@ -703,9 +829,19 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     snapshot.connection === 'unpaired' ? (
       snapshot.vaultMode === 'standalone' ? (
         <div className="vault-gate">
-          <h1>创建或连接密码库</h1>
+          <div className="vault-gate-icon">
+            <KeyOutlined />
+          </div>
+          <h1>欢迎使用墨匣</h1>
           <Button type="primary" block onClick={() => setWebdavOpen(true)}>
-            打开同步中心
+            创建本地库 / 配置 WebDAV 同步
+          </Button>
+          <Button
+            type="link"
+            block
+            onClick={() => run(async () => commitSnapshot(await sendUiMessage('USE_VAULT_MODE', { mode: 'utools' })))}
+          >
+            其他连接方式：连接本机 uTools 插件
           </Button>
         </div>
       ) : (
@@ -756,6 +892,9 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           site,
           searchInputRef,
           query,
+          favoriteOnly,
+          favoriteCount,
+          accountSort,
           popupScope,
           filteredAccounts,
           sortedMatchedAccounts,
@@ -775,6 +914,8 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           saveCapture,
           dismissCapture,
           setQuery,
+          setFavoriteOnly,
+          updateAccountSort,
           setPopupScope,
           fill,
           copyCredential,
@@ -805,6 +946,8 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         busyFillId,
         searchInputRef,
         query,
+        favoriteOnly,
+        favoriteCount,
         importInputRef,
         groupFilter,
         currentGroup,
@@ -835,6 +978,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         fill,
         copyCredential,
         setQuery,
+        setFavoriteOnly,
         createAccount,
         openGenerator,
         exportBackup,

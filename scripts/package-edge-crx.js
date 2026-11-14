@@ -16,7 +16,7 @@ const temporary = path.join(root, 'tmp')
 const manifestPath = path.join(dist, 'manifest.json')
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
 const outputPath = path.join(artifacts, `utools-password-manager-edge-v${manifest.version}.crx`)
-const signingRoot = process.env.EDGE_CRX_KEY_DIR || path.join(process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(), '墨闸', 'edge-signing')
+const signingRoot = process.env.EDGE_CRX_KEY_DIR || path.join(process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(), '墨匣', 'edge-signing')
 const keyPath = path.join(signingRoot, 'edge-extension-pkcs8.pem')
 
 const browserCandidates = [

@@ -17,7 +17,7 @@ describe('VaultHome Component', () => {
     {
       _id: 'account/2',
       title: '招商银行信用卡',
-      username: '6225888812345678',
+      number: '6225888812345678',
       templateType: 'card',
       groupId: 'group/finance',
     },
@@ -123,5 +123,31 @@ describe('VaultHome Component', () => {
       copyUserButtons[0].props.onPress();
     });
     expect(defaultProps.onCopyUsername).toHaveBeenCalledWith(mockAccounts[0]);
+  });
+
+  it('renders tag filter chips and triggers onTagChange when pressed', async () => {
+    const taggedAccounts: VaultDoc[] = [
+      { ...mockAccounts[0], tags: ['工作', '常用'] },
+      mockAccounts[1],
+    ];
+    const onTagChange = jest.fn();
+    await act(async () => {
+      renderer = create(
+        <VaultHome
+          {...defaultProps}
+          accounts={taggedAccounts}
+          summaries={taggedAccounts}
+          onTagChange={onTagChange}
+        />,
+      );
+    });
+    const tagChip = renderer.root.findByProps({
+      accessibilityLabel: '筛选#工作',
+    });
+    expect(tagChip).toBeDefined();
+    await act(async () => {
+      tagChip.props.onPress();
+    });
+    expect(onTagChange).toHaveBeenCalledWith('工作');
   });
 });

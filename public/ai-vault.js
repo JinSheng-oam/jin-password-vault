@@ -159,19 +159,16 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     const publicData = {
       groups: groups.filter(g => groupSet.has(g._id)).map(g => ({ id: g._id, name: g.name, parentId: g.parentId || '' })),
       destinations: groups.map(g => ({ id: g._id, name: g.name, parentId: g.parentId || '' })),
-      accounts: selected.map(a => {
-        const remark = readField(a, 'remark', key)
-        return {
-          id: a._id,
-          groupId: a.groupId,
-          title: readField(a, 'title', key),
-          username: readField(a, 'username', key),
-          link: readField(a, 'link', key),
-          remark,
-          tags: entryTags({ ...a, remark }),
-          favorite: Boolean(a.favorite)
-        }
-      })
+      accounts: selected.map(a => ({
+        id: a._id,
+        groupId: a.groupId,
+        title: readField(a, 'title', key),
+        username: readField(a, 'username', key),
+        link: readField(a, 'link', key),
+        remark: readField(a, 'remark', key),
+        tags: entryTags(a),
+        favorite: Boolean(a.favorite)
+      }))
     }
     assert(JSON.stringify(publicData).length <= 120000, '分析范围过大，请选择更小的分组或账号范围')
     contexts.clear(); previews.clear()
@@ -235,13 +232,12 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
       if (op.type === 'update_account') {
         assert(FIELDS.includes(op.field), '不允许修改该账号字段')
         if (op.field === 'tags') {
-          const currentTags = entryTags({ ...doc, remark: readField(doc, 'remark', key) })
+          const currentTags = entryTags(doc)
           const nextTags = parseTagsInput(op.value)
           row.field = 'tags'
           row.before = currentTags.join(', ')
           row.after = nextTags.join(', ')
           doc.tags = nextTags
-          doc.tagsVersion = 1
         } else if (op.field === 'favorite') {
           const nextFavorite = parseFavoriteInput(op.value)
           row.field = 'favorite'
@@ -249,7 +245,6 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
           row.after = nextFavorite ? '已收藏' : '未收藏'
           doc.favorite = nextFavorite
         } else {
-          if (op.field === 'remark' && !Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: readField(doc, 'remark', key) }); doc.tagsVersion = 1 }
           row.field = op.field; row.before = readField(doc, op.field, key); row.after = op.value
           doc[op.field] = op.value ? encrypt(key, op.value) : ''
         }

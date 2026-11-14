@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Input, Radio, message } from 'antd'
 import { CloudSyncOutlined, KeyOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { desk } from './desktop'
 import { GateShell } from './GateShell'
+import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 
 export function Gate({ refresh, themeStyle }) {
   const [mode, setMode] = useState('local')
@@ -219,7 +220,7 @@ export function Gate({ refresh, themeStyle }) {
               disabled={!utoolsFile || !utoolsPassword || (!useSamePassword && (!master || !confirm))}
               onClick={runUtoolsImport}
             >
-              开始同步并初始化
+              从备份导入并初始化
             </Button>
             <div className="gate-note">
               <SafetyCertificateOutlined /> 备份会导入到本机，之后不会自动与 uTools 同步。
@@ -260,6 +261,13 @@ export function Gate({ refresh, themeStyle }) {
               ]}
             />
             <label className="field-label" htmlFor="setup-url">WebDAV 目录</label>
+            <WebdavPresetBar
+              url={url}
+              onSelect={(preset) => {
+                setUrl(preset.url)
+                setAllowHttp(Boolean(preset.allowHttp))
+              }}
+            />
             <Input
               id="setup-url"
               size="large"

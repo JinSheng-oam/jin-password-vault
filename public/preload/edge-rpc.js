@@ -75,7 +75,7 @@ function createEdgeRpc({
       username: read('username'),
       link: read('link'),
       remark: read('remark'),
-      tags: entryTags({ ...account, remark: read('remark') })
+      tags: entryTags(account)
     }
     if (account.favorite) result.favorite = true
     const lastUsedAt = Number(account.lastUsedAt || 0)
@@ -94,7 +94,7 @@ function createEdgeRpc({
   }
 
   const encryptEdgeAccountFields = (target, values, keyIV) => {
-    if (!Array.isArray(target.tags)) { target.tags = entryTags({ ...target, remark: target.remark ? decryptValue(keyIV, target.remark) : '' }); target.tagsVersion = 1 }
+    target.tags = Array.isArray(target.tags) ? entryTags(target) : []
     ENCRYPTED_ACCOUNT_FIELDS.forEach((field) => {
       if (!Object.prototype.hasOwnProperty.call(values, field)) return
       const maxLength = field === 'remark' ? 20000 : 4096

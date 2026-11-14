@@ -82,7 +82,7 @@
   },
   "build": {
     "appId": "com.passwordvault.desktop",
-    "productName": "密码助手",
+    "productName": "墨匣",
     "directories": {
       "output": "artifacts/windows"
     },

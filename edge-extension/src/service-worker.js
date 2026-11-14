@@ -28,6 +28,22 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   await startupRecovery
+  if (alarm.name === 'clear-clipboard') {
+    const { pendingClipboardClear } = await chrome.storage.session.get('pendingClipboardClear')
+    if (pendingClipboardClear?.digest) {
+      await chrome.runtime
+        .sendMessage({
+          source: 'utpm-service',
+          type: 'CLEAR_CLIPBOARD_IF_MATCH',
+          payload: { digest: pendingClipboardClear.digest }
+        })
+        .then(async () => {
+          await chrome.storage.session.remove('pendingClipboardClear')
+        })
+        .catch(() => {})
+    }
+    return
+  }
   if (alarm.name !== 'standalone-webdav-sync') return
   await expirePendingLogins()
   if ((await getVaultMode()) !== 'standalone') return

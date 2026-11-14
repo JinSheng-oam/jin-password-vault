@@ -37,6 +37,16 @@ export const activeLoginElement = (root = document) => {
   return active
 }
 
+const TOTP_FIELD_PATTERN = /(\botp\b|totp|2fa|mfa|passcode|auth[-_ ]?code|verif(?:ication)?[-_ ]?code|two[-_ ]?factor|动态口令|动态码|验证码|安全码)/i
+const CAPTCHA_PATTERN = /(captcha|图形|滑动|pin码图片|图片验证码)/i
+
+export const isTotpInput = (input) => {
+  if (!input || !['text', 'tel', 'number'].includes(input.type)) return false
+  if (input.autocomplete === 'one-time-code') return true
+  const hints = [input.id, input.name, input.placeholder, input.getAttribute?.('aria-label')].filter(Boolean).join(' ')
+  return TOTP_FIELD_PATTERN.test(hints) && !CAPTCHA_PATTERN.test(hints)
+}
+
 export const findLoginFields = (root = document, preferred = activeLoginElement(root), indexedInputs = null) => {
   const rawInputs = indexedInputs
     ? [...indexedInputs].filter(input => input.isConnected && (
@@ -52,20 +62,32 @@ export const findLoginFields = (root = document, preferred = activeLoginElement(
     passwordInputs.find(input => input.autocomplete === 'new-password') ||
     passwordInputs[0] || null
   if (!password) {
+    const totpCandidates = inputs.filter(isTotpInput)
+    const activeTotp = totpCandidates.find(input => input === active)
+    if (activeTotp || totpCandidates.length) {
+      return {
+        username: null,
+        password: null,
+        totp: activeTotp || totpCandidates[0] || null,
+        passwordCount: 0,
+        usernameOnly: false,
+        totpOnly: true
+      }
+    }
     const candidates = inputs.filter(input => ['text', 'email', 'tel'].includes(input.type) &&
       !rawInputs.some(other => other.type === 'password' && (input.form ? other.form === input.form : !other.form && other.getRootNode() === input.getRootNode())) && (
       input.autocomplete === 'username' ||
       /user|login|email|account/i.test([input.id, input.name].join(' ')) && /登录|登入|sign\s*in|log\s*in|继续|next|continue/i.test(input.form?.textContent || input.getRootNode().textContent || input.ownerDocument.body?.textContent || '')
     ))
     const username = candidates.find(input => input === active) || candidates.find(input => input.autocomplete === 'username') || candidates[0] || null
-    return { username, password: null, passwordCount: 0, usernameOnly: Boolean(username) }
+    return { username, password: null, totp: null, passwordCount: 0, usernameOnly: Boolean(username), totpOnly: false }
   }
   const formInputs = inputs.filter(input => password.form ? input.form === password.form : !input.form && input.getRootNode() === password.getRootNode())
   const passwordIndex = formInputs.indexOf(password)
   const username = formInputs.find(input => USERNAME_AUTOCOMPLETE.has(input.autocomplete)) ||
     [...formInputs].slice(0, passwordIndex < 0 ? formInputs.length : passwordIndex).reverse().find(input => ['text', 'email', 'tel'].includes(input.type)) ||
     formInputs.find(input => ['text', 'email', 'tel'].includes(input.type)) || null
-  return { username, password, passwordCount: formInputs.filter(input => input.type === 'password').length, usernameOnly: false }
+  return { username, password, totp: null, passwordCount: formInputs.filter(input => input.type === 'password').length, usernameOnly: false, totpOnly: false }
 }
 
 const setNativeValue = (input, value) => {
@@ -99,6 +121,14 @@ export const fillGeneratedPassword = (password, root = document, preferred, inde
   for (const target of targets) setNativeValue(target, password)
   targets[0].focus()
   return { passwordFilled: true, count: targets.length }
+}
+
+export const fillTotpCode = (code, root = document, preferred, indexedInputs = null) => {
+  const fields = findLoginFields(root, preferred, indexedInputs)
+  if (!fields.totp || !fields.totp.isConnected) throw new Error('当前页面未识别到动态验证码输入框')
+  setNativeValue(fields.totp, code)
+  fields.totp.focus()
+  return { totpFilled: true }
 }
 
 export const extractCaptureDraft = (formOrRoot = document) => {

@@ -110,6 +110,11 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     }
   }
   private val prefs = ctx.getSharedPreferences("vault-security", Context.MODE_PRIVATE)
+  private val bgDelayOptions = setOf(0L, 30000L, 60000L, 300000L, -1L)
+  @Volatile private var pausedAt = 0L
+  private val bgLockTask = Runnable { clearSession() }
+  private fun bgLockDelay(): Long = prefs.getLong("bg-lock-delay-ms", 30000L)
+  private fun autofillCopyTotp(): Boolean = prefs.getBoolean("autofill-copy-totp", false)
   private val expiryTask = Runnable { synchronized(this) { if (sessionKey != null && SystemClock.elapsedRealtime() >= expires) clearSession() } }
   private val store = object : SQLiteOpenHelper(ctx, "password-vault.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE vault (id TEXT PRIMARY KEY, envelope TEXT NOT NULL)") }
@@ -150,6 +155,8 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   }
   private fun clearSession(notify: Boolean = true) {
     handler.removeCallbacks(expiryTask)
+    handler.removeCallbacks(bgLockTask)
+    pausedAt = 0L
     synchronized(this) {
       sessionKey?.fill(0); sessionKey = null; sessionHeader = null; expires = 0; sessionGeneration++
     }
@@ -252,6 +259,31 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @ReactMethod fun unlock(envelopeJson: String, password: String, promise: Promise) = task(promise) {
     openWithPassword(envelopeJson, password, true)
   }
+  @ReactMethod fun createSession(password: String, vaultId: String, epoch: String, protocol: Int, promise: Promise) = task(promise) {
+    require(password.length >= 8)
+    require(vaultId.matches(Regex("[a-zA-Z0-9-]{8,100}")) && epoch.matches(Regex("[a-zA-Z0-9-]{8,100}")))
+    require(protocol in 1..3)
+    val saltBytes = ByteArray(16).also { random.nextBytes(it) }
+    val passwordHash = org.mindrot.jbcrypt.BCrypt.hashpw(password, org.mindrot.jbcrypt.BCrypt.gensalt(10, random))
+    val meta = JSONObject()
+      .put("app", "utpm-mobile-sync")
+      .put("protocol", protocol)
+      .put("vaultId", vaultId)
+      .put("epoch", epoch)
+      .put("salt", hex(saltBytes))
+      .put("passwordHash", passwordHash)
+    header(meta)
+    val derived = SCrypt.generate(password.toByteArray(Charsets.UTF_8), saltBytes, 16384, 8, 1, 32)
+    try {
+      prefs.edit().remove("bio-key").remove("bio-header").apply()
+      setSession(derived, meta)
+      failures = 0
+      cooldown = 0L
+      meta.toString()
+    } finally {
+      derived.fill(0)
+    }
+  }
   @ReactMethod fun previewBackup(envelopeJson: String, password: String, promise: Promise) = task(promise) {
     openWithPassword(envelopeJson, password, false)
   }
@@ -284,6 +316,9 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val activeHeader = synchronized(this) { sessionHeader ?: throw IllegalStateException() }
     val comparable = JSONObject(remoteHeader.toString()).put("protocol", activeHeader.getInt("protocol"))
     if (canonical(comparable) != canonical(activeHeader)) {
+      if (remoteHeader.optString("vaultId") == activeHeader.getString("vaultId") && remoteHeader.optString("epoch") != activeHeader.getString("epoch")) {
+        throw VaultFailure("SYNC_EPOCH_TAKEOVER", "云端密码库已更换主密码与同步代次，请输入新主密码自动接管")
+      }
       throw VaultFailure("SYNC_GENERATION_CHANGED", "电脑端已重新建立同步代次，请在手机点击“重新连接 WebDAV”后再同步")
     }
     val current = key()
@@ -320,23 +355,45 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       true
     } finally { current.fill(0) }
   }
+  private fun transformEntryFields(doc: JSONObject, field: (String) -> String) {
+    listOf(
+      "title", "username", "password", "remark", "link", "totp",
+      "cardholder", "number", "expMonth", "expYear", "cvv", "pin",
+      "content", "fullName", "idNumber", "phone", "email", "address"
+    ).forEach { name -> if (doc.has(name)) doc.put(name, field(doc.optString(name))) }
+    doc.optJSONArray("passwordHistory")?.let { list ->
+      for (i in 0 until list.length()) {
+        val item = list.getJSONObject(i)
+        item.put("value", field(item.optString("value")))
+      }
+    }
+    doc.optJSONArray("uris")?.let { list ->
+      for (i in 0 until list.length()) {
+        val item = list.optJSONObject(i) ?: continue
+        if (item.has("uri")) item.put("uri", field(item.optString("uri")))
+      }
+    }
+    doc.optJSONArray("customFields")?.let { list ->
+      for (i in 0 until list.length()) {
+        val item = list.optJSONObject(i) ?: continue
+        if (item.has("name")) item.put("name", field(item.optString("name")))
+        if (item.has("value")) item.put("value", field(item.optString("value")))
+      }
+    }
+  }
   @ReactMethod fun decryptFields(docJson: String, promise: Promise) = task(promise) {
     val doc = JSONObject(docJson)
     val current = key()
-    fun field(value: String) = VaultCrypto.decryptField(value, current)
     try {
-      listOf("title", "username", "password", "remark", "link", "totp").forEach { name -> if (doc.has(name)) doc.put(name, field(doc.optString(name))) }
-      doc.optJSONArray("passwordHistory")?.let { list -> for (i in 0 until list.length()) { val item = list.getJSONObject(i); item.put("value", field(item.optString("value"))) } }
+      transformEntryFields(doc) { value -> VaultCrypto.decryptField(value, current) }
       key().fill(0); doc.toString()
     } finally { current.fill(0) }
   }
   @ReactMethod fun encryptFields(docJson: String, promise: Promise) = task(promise) {
     val doc = JSONObject(docJson)
     val current = key()
-    fun field(value: String) = VaultCrypto.encryptField(value, current)
     try {
-      listOf("title", "username", "password", "remark", "link", "totp").forEach { name -> if (doc.has(name)) doc.put(name, field(doc.optString(name))) }
-      doc.optJSONArray("passwordHistory")?.let { list -> for (i in 0 until list.length()) { val item = list.getJSONObject(i); item.put("value", field(item.optString("value"))) } }
+      transformEntryFields(doc) { value -> VaultCrypto.encryptField(value, current) }
       key().fill(0); doc.toString()
     } finally { current.fill(0) }
   }
@@ -408,9 +465,38 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     do { value = (1..length).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("") } while (!value.any { it.isUpperCase() } || !value.any { it.isLowerCase() } || !value.any { it.isDigit() } || !value.any { !it.isLetterOrDigit() })
     value
   }
+  @ReactMethod fun generatePasswordWithOptions(length: Int, upper: Boolean, lower: Boolean, digits: Boolean, symbols: Boolean, avoidAmbiguous: Boolean, promise: Promise) = task(promise) {
+    require(length in 8..128)
+    val ambiguous = setOf('I', 'l', '1', 'O', '0', 'o')
+    fun filterPool(raw: String): String = if (avoidAmbiguous) raw.filterNot { it in ambiguous } else raw
+    val pools = buildList {
+      if (upper) add(filterPool("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+      if (lower) add(filterPool("abcdefghijklmnopqrstuvwxyz"))
+      if (digits) add(filterPool("0123456789"))
+      if (symbols) add("!@#\$%&*-_+=")
+    }.filter { it.isNotEmpty() }
+    val activePools = if (pools.isEmpty()) listOf(filterPool("abcdefghijklmnopqrstuvwxyz")) else pools
+    val merged = activePools.joinToString("")
+    val chars = ArrayList<Char>(length)
+    for (pool in activePools) {
+      if (chars.size < length) chars.add(pool[random.nextInt(pool.length)])
+    }
+    while (chars.size < length) {
+      chars.add(merged[random.nextInt(merged.length)])
+    }
+    for (i in chars.lastIndex downTo 1) {
+      val j = random.nextInt(i + 1)
+      val tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp
+    }
+    chars.joinToString("")
+  }
   @ReactMethod fun totp(secretText: String, promise: Promise) = task(promise) {
     key().fill(0)
     VaultCrypto.totp(secretText, System.currentTimeMillis() / 1000).toString()
+  }
+  @ReactMethod fun totpWithConfig(secretText: String, algorithm: String, digits: Int, period: Int, promise: Promise) = task(promise) {
+    key().fill(0)
+    VaultCrypto.totp(secretText, System.currentTimeMillis() / 1000, algorithm, digits, period).toString()
   }
   @ReactMethod fun copy(value: String, promise: Promise) {
     try {
@@ -576,6 +662,31 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       } catch (_: Exception) { wrappingKey?.fill(0); biometricActive = false; promise.reject("BIO_UNAVAILABLE", "设备不支持安全生物识别，请使用主密码") }
     }
   }
+  @ReactMethod fun getSecurityPreferences(promise: Promise) {
+    promise.resolve(
+      JSONObject()
+        .put("backgroundLockDelayMs", bgLockDelay())
+        .put("autofillCopyTotp", autofillCopyTotp())
+        .toString()
+    )
+  }
+  @ReactMethod fun setBackgroundLockDelay(delayMs: Double, promise: Promise) {
+    val ms = delayMs.toLong()
+    if (ms !in bgDelayOptions) {
+      promise.reject("INVALID_OPTION", "不支持的后台锁定延迟设置")
+      return
+    }
+    prefs.edit().putLong("bg-lock-delay-ms", ms).apply()
+    promise.resolve(true)
+  }
+  @ReactMethod fun setAutofillCopyTotp(enabled: Boolean, promise: Promise) {
+    prefs.edit().putBoolean("autofill-copy-totp", enabled).apply()
+    promise.resolve(true)
+  }
+  @ReactMethod fun isSessionUnlocked(promise: Promise) {
+    val unlocked = synchronized(this) { sessionKey != null && SystemClock.elapsedRealtime() < expires }
+    promise.resolve(unlocked)
+  }
   @ReactMethod fun lock(promise: Promise) { biometricPrompt?.cancelAuthentication(); clearSession(false); pendingConnection = null; promise.resolve(true) }
   @ReactMethod fun touch(promise: Promise) {
     synchronized(this) { if (sessionKey != null && SystemClock.elapsedRealtime() < expires) expires = SystemClock.elapsedRealtime() + 300000 }
@@ -583,10 +694,53 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     handler.postDelayed(expiryTask, 300000)
     promise.resolve(true)
   }
+  @ReactMethod fun getDeviceLabel(promise: Promise) {
+    try {
+      val brand = android.os.Build.BRAND?.trim() ?: ""
+      val model = android.os.Build.MODEL?.trim() ?: ""
+      val deviceName = try {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N_MR1) {
+          android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.trim() ?: ""
+        } else {
+          ""
+        }
+      } catch (_: Exception) {
+        ""
+      }
+      val payload = JSONObject()
+        .put("brand", brand)
+        .put("model", model)
+        .put("host", deviceName)
+      promise.resolve(payload.toString())
+    } catch (_: Exception) {
+      promise.resolve(JSONObject().put("brand", "").put("model", "").put("host", "").toString())
+    }
+  }
   @ReactMethod fun addListener(eventName: String) {}
   @ReactMethod fun removeListeners(count: Int) {}
-  override fun onHostResume() {}
-  override fun onHostPause() { biometricPrompt?.cancelAuthentication(); clearSession() }
+  override fun onHostResume() {
+    handler.removeCallbacks(bgLockTask)
+    val paused = pausedAt
+    pausedAt = 0L
+    val delay = bgLockDelay()
+    if (paused > 0L && delay >= 0L && SystemClock.elapsedRealtime() - paused >= delay) {
+      clearSession()
+    }
+  }
+  override fun onHostPause() {
+    biometricPrompt?.cancelAuthentication()
+    val delay = bgLockDelay()
+    handler.removeCallbacks(bgLockTask)
+    if (delay == 0L) {
+      pausedAt = 0L
+      clearSession()
+    } else if (delay > 0L) {
+      pausedAt = SystemClock.elapsedRealtime()
+      handler.postDelayed(bgLockTask, delay)
+    } else {
+      pausedAt = 0L
+    }
+  }
   override fun onHostDestroy() { clearSession() }
   override fun invalidate() { clearSession(); connectivity.unregisterNetworkCallback(networkCallback); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
 }

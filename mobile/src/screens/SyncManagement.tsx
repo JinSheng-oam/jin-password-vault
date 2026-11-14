@@ -1,6 +1,6 @@
 import { peerPullStatus, SYNC_CONFIRM_COPY } from '../../../public/save-status';
 import React, {useState} from 'react';
-import {Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
 import {s} from '../ui/appStyles';
@@ -64,11 +64,11 @@ export function SyncManagement({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [showDiagnostics, setShowDiagnostics] = useState(
+    Boolean(status.error || status.warning),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [upgradeBackup, setUpgradeBackup] = useState(false);
-  const [upgradeDevices, setUpgradeDevices] = useState(false);
-  const upgradeBlocked = Boolean(status.pending || status.conflicts.length || status.syncing);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -101,8 +101,6 @@ export function SyncManagement({
       setPreview(null);
       setSelected([]);
       setNames({});
-      setUpgradeBackup(false);
-      setUpgradeDevices(false);
       setError('');
     }
   };
@@ -184,12 +182,20 @@ export function SyncManagement({
                 ? '最近成功：' + new Date(status.lastSuccess).toLocaleString()
                 : '尚无成功同步记录'}
             </Text>
-            <Text style={s.muted}>
-              同步协议 {status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
-            </Text>
             {status.lastRemoteDevice ? (
               <Text style={s.muted}>
                 最近其他设备：{status.lastRemoteDevice.platform ? status.lastRemoteDevice.platform + ' · ' : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString()}{' · ' + peerPullStatus(status.lastRemoteDevice)}
+              </Text>
+            ) : null}
+            <Button
+              secondary
+              title={showDiagnostics ? '收起连接诊断详情' : '查看连接诊断详情'}
+              onPress={() => setShowDiagnostics(prev => !prev)}
+            />
+            {showDiagnostics ? (
+              <Text style={s.muted}>
+                同步协议 {status.protocol || '—'} ·{' '}
+                {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}
               </Text>
             ) : null}
             {status.action ? (
@@ -316,36 +322,6 @@ export function SyncManagement({
                   <Text style={styles.warningText}>
                     状态文件正在增大。请先导出加密备份，再到电脑维护同步代次，避免直接清除标记。
                   </Text>
-                </View>
-              ) : null}
-
-              {data.protocol < 3 ? (
-                <View style={styles.upgradeCard}>
-                  <Text style={styles.upgradeTitle}>可升级到协议 3</Text>
-                  <Text style={styles.upgradeDesc}>
-                    升级作用于共享密码库，旧客户端将无法读写。这里无法确认其他设备的版本。
-                  </Text>
-                  <View style={s.switchRow}>
-                    <Text style={s.body}>已导出最新加密备份</Text>
-                    <Switch accessibilityLabel="已导出最新加密备份" value={upgradeBackup} onValueChange={setUpgradeBackup} />
-                  </View>
-                  <View style={s.switchRow}>
-                    <Text style={s.body}>已核对并更新在用设备</Text>
-                    <Switch accessibilityLabel="已核对并更新在用设备" value={upgradeDevices} onValueChange={setUpgradeDevices} />
-                  </View>
-                  {upgradeBlocked ? <Text style={s.muted}>请先完成同步并处理待上传修改与冲突。</Text> : null}
-                  <Button
-                    secondary
-                    title="升级同步协议"
-                    disabled={busy || upgradeBlocked || !upgradeBackup || !upgradeDevices}
-                    onPress={() =>
-                      change(
-                        {action: 'upgrade', protocol: 3},
-                        '升级到协议 3？',
-                        '请先导出加密备份并更新所有设备。旧客户端将不能读写此库；待上传和冲突须先处理。'
-                      )
-                    }
-                  />
                 </View>
               ) : null}
 
@@ -494,11 +470,6 @@ export function SyncManagement({
               {/* 设备记录 */}
               <View style={styles.sectionWrap}>
                 <SectionHeading title="设备记录" icon="cloud" />
-                {data.protocol < 3 ? (
-                  <Text style={s.muted}>
-                    退役与删除保护需要协议 3，请先更新所有客户端并升级同步库。
-                  </Text>
-                ) : null}
 
                 {!data.devices.length ? (
                   <View style={styles.emptyCard}>
@@ -542,7 +513,7 @@ export function SyncManagement({
                           <Button
                             secondary
                             title={row.retired ? '重新启用' : '退役设备'}
-                            disabled={busy || data.protocol < 3}
+                            disabled={busy}
                             onPress={() =>
                               change(
                                 {action: row.retired ? 'device.reactivate' : 'device.retire', id: row._id},
@@ -558,7 +529,7 @@ export function SyncManagement({
                             secondary
                             danger
                             title="删除记录"
-                            disabled={busy || data.protocol < 3}
+                            disabled={busy}
                             onPress={() =>
                               change(
                                 {action: 'device.delete', id: row._id},

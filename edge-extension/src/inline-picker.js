@@ -198,14 +198,15 @@ export const createInlinePicker = (onSelect, onOpenVault = async () => {}, onRet
     }
     formToken = nextFormToken
     matchSignature = signature
-    trigger.textContent = matches.length ? `${matches.length} 账号` : state?.state === 'locked' ? '解锁' : '账号'
-    trigger.setAttribute('aria-label', matches.length ? `选择匹配账号，${matches.length} 个` : '打开账号选择')
+    const isTotpPrompt = Boolean(state?.totpOnly)
+    trigger.textContent = matches.length ? (isTotpPrompt ? `${matches.length} 验证码` : `${matches.length} 账号`) : state?.state === 'locked' ? '解锁' : isTotpPrompt ? '验证码' : '账号'
+    trigger.setAttribute('aria-label', matches.length ? (isTotpPrompt ? `选择填充动态验证码，${matches.length} 个` : `选择匹配账号，${matches.length} 个`) : '打开账号选择')
     trigger.setAttribute('aria-expanded', 'false')
-    trigger.title = matches.length ? '点击选择此网站账号' : state?.message || '点击查看账号选择'
+    trigger.title = matches.length ? (isTotpPrompt ? '点击填入动态验证码' : '点击选择此网站账号') : state?.message || '点击查看账号选择'
     menu.replaceChildren()
     const heading = document.createElement('div')
     heading.className = 'menu-title'
-    heading.textContent = '此网站的账号'
+    heading.textContent = isTotpPrompt ? '选择要填入的动态验证码' : '此网站的账号'
     menu.appendChild(heading)
     for (const account of matches) {
       const item = document.createElement('button')

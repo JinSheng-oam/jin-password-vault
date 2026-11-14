@@ -17,23 +17,6 @@ const HealthCheckDialog = lazy(() => import('./HealthCheckDialog'))
 
 import { readThemeStyle } from './themeStyle'
 
-const getSavedWebdavSyncStatus = () => {
-  const status = window.localStorage.getItem('webdavBackup.lastStatus') || 'idle'
-  const lastSyncAt = window.localStorage.getItem('webdavBackup.lastSyncAt') || ''
-  const lastError = window.localStorage.getItem('webdavBackup.lastError') || ''
-  if (status === 'success' && lastSyncAt) return { status, text: '已同步 ' + lastSyncAt }
-  if (status === 'error' && lastError) return { status, text: '同步失败' }
-  return { status: 'idle', text: '' }
-}
-
-const getSecureSetting = (key) => {
-  try {
-    return window.services.getSecureSetting(key) || ''
-  } catch (error) {
-    return ''
-  }
-}
-
 class Home extends React.Component {
   state = {
     selectedGroupId: '',
@@ -49,7 +32,6 @@ class Home extends React.Component {
     settingTab: 'security',
     healthCheckOpen: false,
     focusAccountId: '',
-    webdavSyncStatus: getSavedWebdavSyncStatus(),
     themeStyle: readThemeStyle()
   }
 
@@ -157,7 +139,6 @@ class Home extends React.Component {
       this.setState({ searchKey: text || '' })
     }, '搜索账号或分组')
     window.addEventListener('keydown', this.handleSearchShortcut)
-    this.startWebdavAutoSync()
     window.addEventListener('mobile-sync-changed', this.reloadAfterMobileSync)
     window.addEventListener('mobile-sync-before', this.flushBeforeMobileSync)
     window.addEventListener('focus', this.runMobileSync)
@@ -187,7 +168,6 @@ class Home extends React.Component {
       }
     }
     this.handleClearDetectLiveTimeout()
-    this.stopWebdavAutoSync()
     window.removeEventListener('blur', this.handleDetectLive)
     window.removeEventListener('vault-locked', this.props.onOut)
     window.removeEventListener('focus', this.handleClearDetectLiveTimeout)
@@ -208,74 +188,6 @@ class Home extends React.Component {
 
   alertDbError = (message = '数据写入错误，保存失败') => {
     this.showMessage(message, 'error')
-  }
-
-  getWebdavAutoSyncConfig = () => {
-    const enabled = window.localStorage.getItem('webdavBackup.autoSync') === '1'
-    const url = window.localStorage.getItem('webdavBackup.url') || ''
-    const username = getSecureSetting('webdavUsername')
-    const password = getSecureSetting('webdavPassword')
-    const rawInterval = parseInt(window.localStorage.getItem('webdavBackup.intervalMinutes') || '30', 10)
-    const rawRetentionCount = parseInt(window.localStorage.getItem('webdavBackup.retentionCount') || '10', 10)
-    const intervalMinutes = Number.isNaN(rawInterval) ? 30 : Math.max(5, rawInterval)
-    const retentionCount = Number.isNaN(rawRetentionCount) ? 10 : Math.max(1, Math.min(100, rawRetentionCount))
-    return { enabled, url, username, password, intervalMinutes, retentionCount }
-  }
-
-  startWebdavAutoSync = () => {
-    const config = this.getWebdavAutoSyncConfig()
-    if (!config.enabled || !config.url) return
-    this.webdavAutoSyncDelayTimer = setTimeout(this.runWebdavAutoSync, 5000)
-    this.webdavAutoSyncTimer = setInterval(this.runWebdavAutoSync, config.intervalMinutes * 60 * 1000)
-  }
-
-  stopWebdavAutoSync = () => {
-    if (this.webdavAutoSyncDelayTimer) {
-      clearTimeout(this.webdavAutoSyncDelayTimer)
-      this.webdavAutoSyncDelayTimer = null
-    }
-    if (this.webdavAutoSyncTimer) {
-      clearInterval(this.webdavAutoSyncTimer)
-      this.webdavAutoSyncTimer = null
-    }
-  }
-
-  runWebdavAutoSync = async () => {
-    const config = this.getWebdavAutoSyncConfig()
-    if (!config.enabled || !config.url || this.webdavAutoSyncing) return
-    this.webdavAutoSyncing = true
-    try {
-      await window.services.backupToWebdav({
-        url: config.url,
-        username: config.username,
-        password: config.password,
-        retentionCount: config.retentionCount
-      })
-      this.markWebdavSyncSuccess()
-      this.webdavAutoSyncErrorShown = false
-    } catch (error) {
-      this.markWebdavSyncError(error)
-      if (!this.webdavAutoSyncErrorShown) {
-        this.webdavAutoSyncErrorShown = true
-        this.showMessage('云备份自动同步失败：' + (error.message || '未知错误'), 'error')
-      }
-    } finally {
-      this.webdavAutoSyncing = false
-    }
-  }
-
-  markWebdavSyncSuccess = () => {
-    const lastSyncAt = new Date().toLocaleString('zh-CN')
-    window.localStorage.setItem('webdavBackup.lastStatus', 'success')
-    window.localStorage.setItem('webdavBackup.lastSyncAt', lastSyncAt)
-    window.localStorage.removeItem('webdavBackup.lastError')
-    this.setState({ webdavSyncStatus: { status: 'success', text: '已同步 ' + lastSyncAt } })
-  }
-
-  markWebdavSyncError = (error) => {
-    window.localStorage.setItem('webdavBackup.lastStatus', 'error')
-    window.localStorage.setItem('webdavBackup.lastError', error.message || '未知错误')
-    this.setState({ webdavSyncStatus: { status: 'error', text: '同步失败' } })
   }
 
   handleGroupUpdate = (node) => {
@@ -389,7 +301,6 @@ class Home extends React.Component {
     const focusedAccount = decryptAccountDic[selectedAccountId]?.account
     const selectedGroupId = focusedAccount?.groupId || (groupDic[this.state.selectedGroupId] ? this.state.selectedGroupId : groupTree[0]?._id || '')
     this.setState({ groupTree, groupIds: groups.map(g => g._id), group2Accounts, decryptAccountDic, selectedGroupId, focusAccountId: focusedAccount?._id || '', sortedGroup: [], vaultRevision: this.state.vaultRevision + 1 })
-    this.runWebdavAutoSync()
   }
 
   handleAccountCreate = () => {
@@ -574,8 +485,7 @@ class Home extends React.Component {
   }
 
   handleCloseSettings = () => {
-    this.stopWebdavAutoSync()
-    this.setState({ settingOpen: false }, this.startWebdavAutoSync)
+    this.setState({ settingOpen: false })
   }
 
   handleOpenHealthCheck = () => {
@@ -588,13 +498,12 @@ class Home extends React.Component {
 
   handleLocateAccount = (groupId, accountId) => {
     if (!groupId) return
-    this.stopWebdavAutoSync()
     this.setState({
       healthCheckOpen: false,
       settingOpen: false,
       selectedGroupId: groupId,
       focusAccountId: accountId || ''
-    }, this.startWebdavAutoSync)
+    })
   }
 
   handleSearchShortcut = (event) => {
@@ -738,7 +647,8 @@ class Home extends React.Component {
     if (!isLoginEntry(doc)) throw new Error('AI 导入只能更新登录账号')
     updatedDocs.push({ id: doc._id, snapshot: { ...doc } })
     const keyIV = this.props.keyIV
-    if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: doc.remark ? window.services.decryptValue(keyIV, doc.remark) : '' }); doc.tagsVersion = 1 }
+    if (!Array.isArray(doc.tags)) doc.tags = []
+    delete doc.tagsVersion
     const title = (accountDraft.title || '').trim()
     const username = accountDraft.username || ''
     const password = accountDraft.password || ''
@@ -911,8 +821,6 @@ class Home extends React.Component {
               onPasswordChanged={this.props.onOut}
               onClearData={this.props.onClearData}
               onRestoreData={this.props.onRestoreData}
-              onWebdavSyncSuccess={this.markWebdavSyncSuccess}
-              onWebdavSyncError={this.markWebdavSyncError}
               onOpenHealthCheck={this.handleOpenHealthCheck}
               onOpenAiImport={() => this.setState({ settingOpen: false }, () => this.handleOpenAiImport())}
             />
@@ -956,7 +864,6 @@ class Home extends React.Component {
                         <Tree
                           key={this.state.vaultRevision}
                           restoreGroupId={selectedGroupId}
-                          webdavSyncStatus={this.state.webdavSyncStatus}
                           onUpdate={this.handleGroupUpdate}
                           onDelete={this.handleGroupDelete}
                           onCreate={this.handleGroupCreate}

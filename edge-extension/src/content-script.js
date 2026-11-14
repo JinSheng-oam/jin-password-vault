@@ -1,4 +1,4 @@
-import { collectLoginRoots, extractCaptureDraft, fillCredential, fillGeneratedPassword, findLoginFields } from './content-core'
+import { collectLoginRoots, extractCaptureDraft, fillCredential, fillGeneratedPassword, fillTotpCode, findLoginFields } from './content-core'
 import { createInlinePicker } from './inline-picker'
 import { createSavePrompt } from './save-prompt'
 
@@ -34,8 +34,8 @@ const installContent = () => {
   const loginInputs = new Set()
   let lastFocusedField = null
   const loginFields = () => findLoginFields(document, lastFocusedField?.isConnected ? lastFocusedField : undefined, loginInputs)
-  const anchorFor = fields => fields.password || fields.username
-  const pickerField = fields => lastFocusedField === fields.username ? fields.username : anchorFor(fields)
+  const anchorFor = fields => fields.password || fields.username || fields.totp
+  const pickerField = fields => fields.totpOnly ? fields.totp : (lastFocusedField === fields.username ? fields.username : anchorFor(fields))
   const observedRoots = new Set()
   let structureObserver = null
   let fieldObserver = null
@@ -82,7 +82,7 @@ const installContent = () => {
     if (!response || !response.ok) throw new Error(response && response.error && response.error.message || '填充失败，请重试')
   }, async () => {
     const response = await sendRuntimeMessage({ source: 'utpm-content', type: 'OPEN_INLINE_VAULT', payload: { pageUrl: location.href } })
-    if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的墨闸打开密码库')
+    if (!response?.ok) throw new Error(response?.error?.message || '请点击工具栏中的墨匣打开密码库')
   }, () => scheduleFormStateReport(true))
   let pickerRepositionTimer = null
   const schedulePickerReposition = () => {
@@ -103,7 +103,7 @@ const installContent = () => {
     if (!force && signature === lastFormSignature) return picker.reposition()
     lastFormSignature = signature
     const serial = ++reportSerial
-    const loginForm = Boolean(isVisibleField(anchor) && (fields.usernameOnly || fields.passwordCount === 1 && fields.password.autocomplete !== 'new-password'))
+    const loginForm = Boolean(isVisibleField(anchor) && (fields.totpOnly || fields.usernameOnly || fields.passwordCount === 1 && fields.password.autocomplete !== 'new-password'))
     try {
       const response = await sendRuntimeMessage({
         source: 'utpm-content',
@@ -114,9 +114,10 @@ const installContent = () => {
           hasPassword: Boolean(fields.password),
           hasUsername: Boolean(fields.username),
           usernameOnly: fields.usernameOnly,
+          totpOnly: Boolean(fields.totpOnly),
           passwordCount: fields.passwordCount,
           loginForm,
-          autoFillEligible: Boolean(loginForm && !anchor.value && !autoAttemptedFields.has(anchor))
+          autoFillEligible: Boolean(loginForm && !fields.totpOnly && !anchor.value && !autoAttemptedFields.has(anchor))
         }
       })
       if (!isExtensionContextValid() || serial !== reportSerial || pageUrl !== location.href || tokenFor(anchorFor(loginFields())) !== formToken) return
@@ -292,7 +293,7 @@ const installContent = () => {
       if (!message || message.source !== 'utpm-service') return false
       if (message.type === 'DESCRIBE_FORM') {
         const fields = loginFields()
-        sendResponse({ ok: true, result: { url: location.href, formToken: tokenFor(anchorFor(fields)), hasPassword: Boolean(fields.password), hasUsername: Boolean(fields.username), usernameOnly: fields.usernameOnly } })
+        sendResponse({ ok: true, result: { url: location.href, formToken: tokenFor(anchorFor(fields)), hasPassword: Boolean(fields.password), hasUsername: Boolean(fields.username), usernameOnly: fields.usernameOnly, totpOnly: Boolean(fields.totpOnly) } })
         return false
       }
       if (message.type === 'AUTOFILL_STATUS') {
@@ -311,7 +312,7 @@ const installContent = () => {
         sendResponse({ ok: true })
         return false
       }
-      if (!['FILL_CREDENTIAL', 'FILL_GENERATED_PASSWORD'].includes(message.type)) return false
+      if (!['FILL_CREDENTIAL', 'FILL_GENERATED_PASSWORD', 'FILL_TOTP'].includes(message.type)) return false
       try {
         if (!message.payload || message.payload.expectedFrameUrl !== location.href) {
           throw new Error('登录页面已变化，请刷新扩展后重试')
@@ -321,6 +322,8 @@ const installContent = () => {
         }
         const result = message.type === 'FILL_GENERATED_PASSWORD'
           ? fillGeneratedPassword(message.payload.password, document, anchorFor(loginFields()), loginInputs)
+          : message.type === 'FILL_TOTP'
+          ? fillTotpCode(message.payload.code, document, anchorFor(loginFields()), loginInputs)
           : message.payload.automatic
           ? automaticFill(message.payload, message.payload.formToken)
           : fillCredential(message.payload, document, anchorFor(loginFields()), loginInputs)
@@ -374,7 +377,7 @@ const installContent = () => {
 
   document.addEventListener('focusin', event => {
     const field = event.composedPath()[0]
-    if (field instanceof HTMLInputElement && ['text', 'email', 'tel', 'password'].includes(field.type)) {
+    if (field instanceof HTMLInputElement && ['text', 'email', 'tel', 'number', 'password'].includes(field.type)) {
       lastFocusedField = field
       const root = field.getRootNode()
       if (root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && root.host) discoverRoot(root)

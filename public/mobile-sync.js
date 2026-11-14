@@ -11,6 +11,7 @@ const outbox = require('./mobile-sync-outbox')
 const journal = require('./mobile-sync-journal')
 const maintenance = require('./mobile-sync-maintenance')
 const { createPairing } = require('./mobile-pairing')
+const { getDesktopDeviceName, primeDesktopHardwareModel } = require('./preload/device-info')
 
 const sealPayload = (value, keyIV, header) => {
   const iv = crypto.randomBytes(12)
@@ -65,6 +66,8 @@ function equivalentAccount (entries, keyIV) {
         else if (value[field] !== undefined && value[field] !== null) value[field] = decrypt(value[field])
       }
       if (Array.isArray(value.passwordHistory)) value.passwordHistory = value.passwordHistory.map(item => ({ ...item, ...(item.value ? { value: decrypt(item.value) } : {}) }))
+      if (Array.isArray(value.uris)) value.uris = value.uris.map(item => ({ ...item, uri: item.uri ? decrypt(item.uri) : '' }))
+      if (Array.isArray(value.customFields)) value.customFields = value.customFields.map(item => ({ ...item, name: item.name ? decrypt(item.name) : '', value: item.value ? decrypt(item.value) : '' }))
       return core.stable(value)
     }
     const first = normalize(entries[0].doc)
@@ -79,6 +82,7 @@ function equivalentAccount (entries, keyIV) {
 }
 
 function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, getHash, deriveKey = (passphrase, salt) => ({ version: 2, keyV2: crypto.scryptSync(String(passphrase || ''), Buffer.from(salt, 'hex'), 32).toString('hex') }), verifyPassword, adoptCredentials, storageDirectory, settings, onChanged = () => {}, beforeSync = () => {} }) {
+  primeDesktopHardwareModel()
   const randomId = () => crypto.randomBytes(16).toString('hex')
   let memory = null
   const statePath = storageDirectory ? path.join(storageDirectory, 'mobile-sync-state.json') : null
@@ -126,7 +130,11 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     }
     const next = value ? { ...value, snapshots: (value.snapshots || []).map(row => {
       const { state, ...meta } = row
-      return { ...meta, envelope: row.envelope || seal(state, requireSnapshotKey(), getConfig(), getHash()) }
+      return {
+        ...meta,
+        ...(state ? { accounts: maintenance.stats(state).accounts, epoch: state.epoch } : {}),
+        envelope: row.envelope || seal(state, requireSnapshotKey(), getConfig(), getHash())
+      }
     }) } : value
     if (statePath) writeFile(statePath, next)
     memory = core.clone(next)
@@ -213,22 +221,23 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     suppressed = true
     try { replace(journal.docs); save(journal.previous); fs.unlinkSync(journalPath) } finally { suppressed = false }
   }
-  const transaction = (next, docs, operation, preserveOutbox = false) => {
+  const transaction = (next, docs, operation, preserveOutbox = false, skipDbSync = false) => {
     const previous = load()
-    const original = currentDocs()
+    const original = skipDbSync ? null : currentDocs()
     if (previous?.state && core.stable(previous.state) !== core.stable(next.state)) next = { ...next, managementRevision: (previous.managementRevision || 0) + 1, snapshots: maintenance.changed(previous.state, next.state) ? maintenance.snapshot(snapshotHistory(next), previous.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || previous.snapshots }
     if (!preserveOutbox) next = attachOutbox(previous, next)
-    if (journalPath) writeFile(journalPath, { previous, docs: original })
+    if (journalPath && !skipDbSync) writeFile(journalPath, { previous, docs: original })
     suppressed = true
     try {
-      const result = operation ? operation() : replace(docs)
-      if (operation) Array.isArray(result) ? result.forEach(assertResult) : assertResult(result)
+      const result = skipDbSync ? null : (operation ? operation() : replace(docs))
+      if (!skipDbSync && operation) Array.isArray(result) ? result.forEach(assertResult) : assertResult(result)
       save(next)
-      if (journalPath && fs.existsSync(journalPath)) fs.unlinkSync(journalPath)
+      if (journalPath && !skipDbSync && fs.existsSync(journalPath)) fs.unlinkSync(journalPath)
       return result
     } catch (error) {
-      replace(original); save(previous)
-      if (journalPath && fs.existsSync(journalPath)) fs.unlinkSync(journalPath)
+      if (!skipDbSync) replace(original)
+      save(previous)
+      if (journalPath && !skipDbSync && fs.existsSync(journalPath)) fs.unlinkSync(journalPath)
       throw error
     } finally { suppressed = false }
   }
@@ -309,22 +318,19 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           const current = load()
           const state = core.reconcile(current.state, deviceId, currentDocs())
           const remoteState = remote.state
-          if (remoteState.protocol < state.protocol && !current.protocolUpgradePending) throw syncError('SYNC_GENERATION_CHANGED', '云端协议已回退，请保留本机数据并核对备份')
-          const merged = maintenance.recordSyncCursor(resolveEquivalent(core.merge(state, remoteState), key), remoteState, deviceId, 'uTools', getStatus().syncMode)
+          if (remoteState.protocol < state.protocol) throw syncError('SYNC_GENERATION_CHANGED', '云端协议已回退，请保留本机数据并核对备份')
+          const merged = maintenance.recordSyncCursor(resolveEquivalent(core.merge(state, remoteState), key), remoteState, deviceId, getDesktopDeviceName('uTools'), getStatus().syncMode, undefined, { platform: 'uTools' })
           // Persist merged versions before network I/O, so local edits can build on them.
           transaction({ ...current, state: merged, pending: current.pending || 0 }, core.materialize(merged))
           onChanged()
           const saved = load()
           const queued = readOutbox(saved)
-          return { merged, remoteState, remoteJournal: remote, changed: remote.manifest ? queued.entries.length > 0 : core.stable(merged) !== core.stable(remoteState), outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
+          return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
         },
         writeRemote: async (prepared, remote) => {
-          if (prepared.merged.protocol === core.JOURNAL_PROTOCOL) {
-            const published = await journal.publishJournal({remote, transport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encodeJournal(value, state, key), randomId})
-            if (published.ok) prepared.remoteCursor = published.cursor
-            return published.ok
-          }
-          return !prepared.changed || transport.put(seal(prepared.merged, key, getConfig(), getHash()), remote.etag)
+          const published = await journal.publishJournal({remote, transport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encodeJournal(value, state, key), randomId})
+          if (published.ok) prepared.remoteCursor = published.cursor
+          return published.ok
         },
         getWriteMode: () => transport.getCapabilities().writeMode,
         assertCurrent: () => assertSession(key, generation),
@@ -335,7 +341,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           const queued = readOutbox(latest)
           const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
           const unchanged = core.stable(latest.state) === core.stable(prepared.merged)
-          save({ ...latest, outboxEnvelope: sealOutbox(latest, remaining), remoteCursor: prepared.remoteCursor || remote.cursor || latest.remoteCursor, protocolUpgradePending: false, pending: remaining.entries.length, lastSuccess: Date.now() })
+          save({ ...latest, outboxEnvelope: sealOutbox(latest, remaining), remoteCursor: prepared.remoteCursor || remote.cursor || latest.remoteCursor, pending: remaining.entries.length, lastSuccess: Date.now() })
           if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
           return getStatus()
         },
@@ -387,9 +393,9 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         const remoteData = await journal.readJournalRemote({remote, transport, decrypt: envelope => decodeJournal(envelope, key), cursor: previous.remoteCursor})
         const remoteHeader = core.envelopeHeader(remote.envelope)
         if (remoteHeader.vaultId !== previous.state.vaultId || remoteHeader.epoch !== previous.state.epoch) throw new Error('目标不是此密码库的当前同步代次；未覆盖任何数据')
-        if (remoteData.state.protocol < previous.state.protocol && !previous.protocolUpgradePending) throw new Error('云端协议已回退，请保留本机数据并核对备份')
+        if (remoteData.state.protocol < previous.state.protocol) throw new Error('云端协议已回退，请保留本机数据并核对备份')
         const localState = core.reconcile(previous.state, deviceId, currentDocs())
-        const merged = maintenance.recordSyncCursor(core.merge(localState, remoteData.state), remoteData.state, deviceId, 'uTools', previous.syncMode || 'bidirectional')
+        const merged = maintenance.recordSyncCursor(core.merge(localState, remoteData.state), remoteData.state, deviceId, getDesktopDeviceName('uTools'), previous.syncMode || 'bidirectional', undefined, { platform: 'uTools' })
         transaction({...previous, state: merged, remoteCursor: remoteData.cursor, pending: previous.pending || 0}, core.materialize(merged))
         const connected = {...load(), enabled: true, url, allowHttp, writeMode: capabilities.writeMode, remoteCursor: remoteData.cursor, lastSuccess: previous.lastSuccess || 0}
         settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
@@ -400,13 +406,14 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         schedule()
         return getStatus()
       }
-      const state = previous?.state?.protocol >= 2 ? maintenance.checkpoint({ ...previous.state, records: core.reconcile(previous.state, deviceId, currentDocs()).records }, deviceId, randomId()) : core.createState(previous?.state?.vaultId || randomId(), randomId(), deviceId, currentDocs())
+      const state = previous?.state ? maintenance.checkpoint({ ...previous.state, records: core.reconcile(previous.state, deviceId, currentDocs()).records }, deviceId, randomId()) : core.createState(randomId(), randomId(), deviceId, currentDocs())
       const snapshots = previous?.state && previous.state.epoch !== state.epoch ? maintenance.snapshot(snapshotHistory(previous), previous.state, '重建代次前', randomId(), Date.now(), { nextState: state }) : previous?.snapshots
-      if (!await transport.put(seal(state, key, getConfig(), getHash()), remote?.etag)) throw new Error('云端版本已变化，请重试初始化')
+      const published = await journal.publishJournal({remote: {etag: remote?.etag}, transport, state, encode: (value, nextState) => encodeJournal(value, nextState, key), randomId})
+      if (!published.ok) throw new Error('云端版本已变化，请重试初始化')
       assertSession(key, generation)
       // Credentials are written to encrypted settings, never to this local state file.
       settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
-      save({ ...previous, snapshots, maintenanceRequiresNewDirectory: false, enabled: true, url, allowHttp, writeMode: capabilities.writeMode, state, pending: 0, lastSuccess: Date.now() })
+      save({ ...previous, snapshots, maintenanceRequiresNewDirectory: false, enabled: true, url, allowHttp, writeMode: capabilities.writeMode, state, remoteCursor: published.cursor, pending: 0, lastSuccess: Date.now() })
       remoteCache = {}; schedule()
       return getStatus()
     } finally { busy = false }
@@ -438,7 +445,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       const localConfig = getConfig()
       const localHash = getHash()
       const credentialsChanged = !localConfig || localConfig.salt !== remoteHeader.salt || localHash !== remoteHeader.passwordHash
-      const merged = maintenance.recordSyncCursor(remoteData.state, remoteData.state, deviceId, 'uTools', 'bidirectional')
+      const merged = maintenance.recordSyncCursor(remoteData.state, remoteData.state, deviceId, getDesktopDeviceName('uTools'), 'bidirectional', undefined, { platform: 'uTools' })
       const connected = {
         ...(previous || {}),
         maintenanceRequiresNewDirectory: false,
@@ -505,7 +512,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         }
       }
       const connected = { ...previous, enabled: true, url, allowHttp, state: next.state, writeMode: next.writeMode,
-        remoteCursor: next.cursor, protocolUpgradePending: false, outboxDeferred: false,
+        remoteCursor: next.cursor, outboxDeferred: false,
         pending: same ? previous.pending : queue.entries.length || Number(next.needsUpload),
         lastSuccess: same ? previous.lastSuccess : seed ? Date.now() : 0 }
       if (!same) connected.outboxEnvelope = sealOutbox(connected, queue)
@@ -574,12 +581,17 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     if (busy) throw new Error('请等待同步结束后维护')
     let value = load()
     if (!value) throw new Error('请先启用同步')
-    const reconciled = core.reconcile(value.state, deviceId, currentDocs())
-    if (core.stable(reconciled) !== core.stable(value.state)) {
-      transaction({ ...value, state: reconciled, pending: value.pending + 1 }, core.materialize(reconciled))
-      value = load()
+    const isDeviceAction = typeof params?.action === 'string' && params.action.startsWith('device.')
+    if (!isDeviceAction) {
+      const reconciled = core.reconcile(value.state, deviceId, currentDocs())
+      if (core.stable(reconciled) !== core.stable(value.state)) {
+        transaction({ ...value, state: reconciled, pending: value.pending + 1 }, core.materialize(reconciled))
+        value = load()
+      }
     }
-    const local = { ...value, snapshots: snapshotHistory(value) }
+    const snapshotsMissingMeta = localValue => (localValue?.snapshots || []).some(row => !Number.isFinite(row.accounts))
+    const needsDecryptedSnapshots = ['export', 'file.preview', 'file.import', 'preview', 'restore'].includes(params.action) || (params.action === 'status' && snapshotsMissingMeta(value))
+    const local = { ...value, snapshots: needsDecryptedSnapshots ? snapshotHistory(value) : (value.snapshots || []) }
     const title = doc => {
       if (doc.name) return doc.name
       if (!doc.title) return ''
@@ -615,10 +627,10 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       const { rows, ...meta } = maintenance.preview(local, params)
       return { ...meta, items: rows.map(row => ({ id: row.id, title: title(row.doc), type: row.doc.templateType || 'login' })) }
     }
-    if (params.action === 'upgrade' && (local.pending || core.conflicts(local.state).length)) throw new Error('请先同步并处理冲突后升级协议')
     const next = maintenance.apply(local, deviceId, params)
-    transaction(next, core.materialize(next.state)); onChanged(); schedule()
-    return maintenance.inspect({ ...load(), snapshots: snapshotHistory(load()) }, deviceId)
+    transaction(next, isDeviceAction ? null : core.materialize(next.state), null, false, isDeviceAction); onChanged(); schedule()
+    const saved = load()
+    return maintenance.inspect({ ...saved, snapshots: snapshotsMissingMeta(saved) ? snapshotHistory(saved) : (saved.snapshots || []) }, deviceId)
   }
   const prepareMasterPasswordChange = ({ oldKey, newKey, newHash, migrateDoc, backup }) => {
     const previous = load()
@@ -633,7 +645,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     const epoch = randomId()
     const rewrite = doc => {
       if (!doc || !doc._id.startsWith('account/')) return doc
-      const unknown = Object.fromEntries(Object.entries(doc).filter(([name]) => !core.FIELDS.includes(name) && name !== 'passwordHistory'))
+      const unknown = Object.fromEntries(Object.entries(doc).filter(([name]) => !core.FIELDS.includes(name) && !['passwordHistory', 'uris', 'customFields'].includes(name)))
       if (JSON.stringify(unknown).includes('v2:')) throw new Error('条目含未知加密字段，请使用支持此字段的版本维护')
       return core.cleanDoc(migrateDoc(doc, oldKey, newKey))
     }

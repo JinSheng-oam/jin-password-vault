@@ -1,4 +1,4 @@
-# 墨闸 · Edge 密码管理助手安装与使用
+# 墨匣 · 浏览器扩展安装与使用
 
 ## 产物
 
@@ -8,7 +8,7 @@
 - Edge CRX3 包：运行 `npm run package:edge:crx` 后生成到 `artifacts/`
 
 ZIP 用于传输和归档；Edge 开发者模式需要先解压，然后选择解压后的目录。
-CRX 使用 Microsoft Edge 或 Google Chrome 的 CRX3 打包器生成。首次运行会在仓库外的 `%LOCALAPPDATA%\墨闸\edge-signing\` 创建签名私钥；请备份该目录，后续必须继续使用同一私钥才能保持扩展 ID 不变。私钥不会写入仓库或 CRX 文件。CRX 适合分发或企业部署，开发者模式仍建议直接加载 `dist-edge/`。
+CRX 使用 Microsoft Edge 或 Google Chrome 的 CRX3 打包器生成。首次运行会在仓库外的 `%LOCALAPPDATA%\墨匣\edge-signing\` 创建签名私钥；请备份该目录，后续必须继续使用同一私钥才能保持扩展 ID 不变。私钥不会写入仓库或 CRX 文件。CRX 适合分发或企业部署，开发者模式仍建议直接加载 `dist-edge/`。
 
 端到端测试默认使用 Playwright Chromium；设置 `UTPM_TEST_BROWSER_EXECUTABLE` 可使用本机 Edge 可执行文件，测试仍使用独立配置目录和虚构数据，不代表日常浏览器或实际 WebDAV 已验收。
 
@@ -40,8 +40,8 @@ CRX 使用 Microsoft Edge 或 Google Chrome 的 CRX3 打包器生成。首次运
 1. 运行 `npm run check` 和 `npm run check:edge`，确认 uTools 与 Edge 两套产物均通过检查。
 2. 在 uTools 开发者工具中加载 `dist/plugin.json`，打开一次“密码管理”。测试桥接后台时不要启用“退出到后台立即结束运行”。
 3. 打开 Edge 的 `edge://extensions/`，启用“开发人员模式”，选择“加载解压缩的扩展”，指向 `dist-edge/`。
-4. 在 uTools 密码管理器中进入“设置”，找到“连接墨闸（Edge 助手）”，点击“生成配对信息”并复制。
-5. 点击 Edge 工具栏中的“墨闸”，粘贴配对信息，输入开门密码完成解锁。
+4. 在 uTools 密码管理器中进入“设置”，找到“连接墨匣（浏览器助手）”，点击“生成配对信息”并复制。
+5. 点击浏览器工具栏中的“墨匣”，粘贴配对信息，输入开门密码完成解锁。
 
 配对信息等同于当前电脑上的扩展访问凭证。不要通过聊天、邮件或网盘分享；怀疑泄露时立即在 uTools 设置中撤销并重新生成。
 

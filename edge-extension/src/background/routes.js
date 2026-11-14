@@ -38,7 +38,6 @@ export const UI_RPC_METHODS = new Set([
   'trash.list',
   'trash.restore',
   'trash.purge',
-  'trash.importLegacy',
   'imports.begin',
   'imports.commitDraft',
   'imports.previewBrowserCsv',
@@ -56,7 +55,9 @@ export const UI_RPC_METHODS = new Set([
   'sync.configure',
   'sync.disconnect',
   'sync.conflicts',
+  'sync.conflictDetails',
   'sync.resolve',
+  'sync.takeoverEpoch',
   'maintenance.changePassword',
   'migration.importUtools'
 ])
@@ -130,6 +131,34 @@ export const handleUiMessage = async (message, sender) => {
       }
       await standalone.connect(message.payload || {})
       return getSnapshot()
+    case 'CREATE_LOCAL_VAULT':
+      {
+        const preferences = await getPreferences()
+        await standalone.setAutoLockPolicy(
+          preferences.autoLockMode,
+          preferences.autoLockMinutes,
+          preferences.autoLockAction
+        )
+      }
+      await standalone.createLocal(String(message.payload?.masterPassword || ''))
+      return getSnapshot()
+    case 'SCHEDULE_CLIPBOARD_CLEAR': {
+      const digest = String(message.payload?.digest || '')
+      const clearAt = Number(message.payload?.clearAt || 0)
+      if (!digest || !Number.isFinite(clearAt) || clearAt <= Date.now()) return { scheduled: false }
+      await chrome.storage.session.set({ pendingClipboardClear: { digest, clearAt } })
+      await chrome.alarms.create('clear-clipboard', { when: clearAt })
+      return { scheduled: true }
+    }
+    case 'CONSUME_CLIPBOARD_CLEAR': {
+      const { pendingClipboardClear } = await chrome.storage.session.get('pendingClipboardClear')
+      if (!pendingClipboardClear) return null
+      if (Date.now() >= Number(pendingClipboardClear.clearAt || 0)) {
+        await chrome.storage.session.remove('pendingClipboardClear')
+        return pendingClipboardClear
+      }
+      return null
+    }
     case 'USE_VAULT_MODE':
       await callBridge('session.lock').catch(() => {})
       await standalone.lock()
@@ -190,7 +219,7 @@ export const handleUiMessage = async (message, sender) => {
       return withSessionMutation(() => dismissPendingLogin(message.payload || {}))
     case 'OPEN_SIDEPANEL': {
       const tab = await activeTab()
-      if (!tab) throw new Error('没有可用的 Edge 窗口')
+      if (!tab) throw new Error('没有可用的浏览器窗口')
       await chrome.sidePanel.open({ windowId: tab.windowId })
       return { opened: true }
     }
@@ -260,6 +289,7 @@ export const handleContentMessage = async (message, sender) => {
         hasPassword: Boolean(payload.hasPassword),
         hasUsername: Boolean(payload.hasUsername),
         usernameOnly: Boolean(payload.usernameOnly),
+        totpOnly: Boolean(payload.totpOnly),
         passwordCount: Math.max(0, Math.min(20, Number(payload.passwordCount || 0))),
         updatedAt: Date.now()
       }

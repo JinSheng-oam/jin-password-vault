@@ -2,6 +2,8 @@ package com.passwordvault
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Color
@@ -12,6 +14,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
+import java.security.SecureRandom
 import android.service.autofill.Dataset
 import android.text.Editable
 import android.text.InputType
@@ -177,15 +181,29 @@ class VaultFillActivity : FragmentActivity() {
               val title = VaultCrypto.decryptField(doc.optString("title"), derived).ifBlank { "未命名账号" }
               val username = VaultCrypto.decryptField(doc.optString("username"), derived)
               val link = VaultCrypto.decryptField(doc.optString("link"), derived)
-              val host = VaultFillMatching.extractHost(link)
-              val matched = VaultFillMatching.isSmartMatch(title, host, reportedDomain, targetPackage, appLabel)
+              val extraUris = ArrayList<String>()
+              doc.optJSONArray("uris")?.let { uris ->
+                for (i in 0 until uris.length()) {
+                  val item = uris.optJSONObject(i) ?: continue
+                  if (item.optString("match") == "never") continue
+                  val rawUri = item.optString("uri")
+                  if (rawUri.isNotEmpty()) extraUris.add(VaultCrypto.decryptField(rawUri, derived))
+                }
+              }
+              val candidateLinks = (listOf(link) + extraUris).filter { it.isNotBlank() }
+              val primaryLink = candidateLinks.firstOrNull() ?: ""
+              val host = candidateLinks.map { VaultFillMatching.extractHost(it) }.firstOrNull { it.isNotEmpty() } ?: ""
+              val matched = candidateLinks.any {
+                val candidateHost = VaultFillMatching.extractHost(it)
+                VaultFillMatching.isSmartMatch(title, candidateHost, reportedDomain, targetPackage, appLabel)
+              } || VaultFillMatching.isSmartMatch(title, "", reportedDomain, targetPackage, appLabel)
               rawAccounts.add(
                 VaultFillAccount(
                   doc = doc,
                   title = title,
                   username = username,
                   host = host,
-                  searchKey = "$title $username $link $host",
+                  searchKey = "$title $username $primaryLink ${candidateLinks.joinToString(" ")} $host",
                   matched = matched
                 )
               )
@@ -275,9 +293,41 @@ class VaultFillActivity : FragmentActivity() {
       require(readEnvelope().toString() == envelope?.toString())
       val passId = intent.getParcelableExtra<AutofillId>("password-id") ?: throw IllegalStateException()
       val userId = intent.getParcelableExtra<AutofillId>("username-id")
+      var copiedTotp = false
+      if (getSharedPreferences("vault-security", MODE_PRIVATE).getBoolean("autofill-copy-totp", false)) {
+        val secret = VaultCrypto.decryptField(doc.optString("totp"), current)
+        if (secret.isNotEmpty()) {
+          val cfg = doc.optJSONObject("totpConfig")
+          val code = VaultCrypto.totp(
+            secret,
+            System.currentTimeMillis() / 1000,
+            cfg?.optString("algorithm", "SHA1") ?: "SHA1",
+            cfg?.optInt("digits", 6) ?: 6,
+            cfg?.optInt("period", 30) ?: 30
+          ).optString("code")
+          if (code.isNotEmpty()) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            val copyToken = "密码库-autofill-" + VaultCrypto.hex(ByteArray(6).also { SecureRandom().nextBytes(it) })
+            val clip = ClipData.newPlainText(copyToken, code)
+            if (Build.VERSION.SDK_INT >= 33) {
+              clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            }
+            clipboard.setPrimaryClip(clip)
+            Handler(Looper.getMainLooper()).postDelayed({
+              try {
+                val active = clipboard.primaryClip
+                if (active != null && active.description.label?.toString() == copyToken && active.itemCount == 1 && active.getItemAt(0).text?.toString() == code) {
+                  if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+              } catch (_: SecurityException) {}
+            }, 30000)
+            copiedTotp = true
+          }
+        }
+      }
       val presentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
         setTextViewText(R.id.autofill_title, "已授权填充")
-        setTextViewText(R.id.autofill_subtitle, "凭据已安全填入当前表单")
+        setTextViewText(R.id.autofill_subtitle, if (copiedTotp) "凭据已填入，验证码已复制（30秒后清理）" else "凭据已安全填入当前表单")
       }
       val result = Dataset.Builder(presentation)
         .setValue(passId, AutofillValue.forText(VaultCrypto.decryptField(doc.getString("password"), current)))

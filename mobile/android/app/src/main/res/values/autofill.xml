@@ -1,1 +1,1 @@
-<resources><bool name="autofill_enabled">false</bool><string name="autofill_service_name">密码库（认证后手动选账号）</string></resources>
+<resources><bool name="autofill_enabled">false</bool><string name="autofill_service_name">墨匣（认证后手动选账号）</string></resources>

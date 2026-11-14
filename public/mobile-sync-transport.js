@@ -87,7 +87,10 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
     if (url === file) { delete cache.etag; delete cache.envelope }
     if (writeMode === 'lock') {
       const token = await acquire(url)
-      if (!token) return false
+      if (!token) {
+        if (url !== file) throw syncError('SYNC_BUSY', '其他设备正在同步，请稍后重试')
+        return false
+      }
       try {
         const current = await send('GET', url, {}, '')
         if (![200, 404].includes(current.status)) throw new Error('读取锁定的同步文件失败（HTTP ' + current.status + '）')
@@ -164,6 +167,19 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
       if (etag) await request('DELETE', url, { 'If-Match': etag }, '').catch(() => {})
     }
   }
-  return { read, put, readObject, putObject, probe, invalidateCache: () => { delete cache.etag; delete cache.envelope }, getCapabilities: () => ({ writeMode, warning: warning() }) }
+  const archiveManifest = async (oldEpoch, envelope) => {
+    const safeEpoch = String(oldEpoch || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 100)
+    if (!safeEpoch || !envelope) return false
+    const archiveDir = directory + 'archive-' + safeEpoch + '/'
+    try {
+      const col = await send('MKCOL', archiveDir, {}, '')
+      if (![200, 201, 204, 405].includes(col.status)) return false
+      const res = await send('PUT', archiveDir + 'vault-' + Date.now() + '.json', { 'Content-Type': 'application/json' }, JSON.stringify(envelope))
+      return [200, 201, 204].includes(res.status)
+    } catch (_) {
+      return false
+    }
+  }
+  return { read, put, readObject, putObject, archiveManifest, probe, invalidateCache: () => { delete cache.etag; delete cache.envelope }, getCapabilities: () => ({ writeMode, warning: warning() }) }
 }
 module.exports = { createTransport }

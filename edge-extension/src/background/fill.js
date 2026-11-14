@@ -36,6 +36,26 @@ export const fillAccount = async (payload, forcedTarget = null) => {
   )
   if (!described?.ok || described.result.url !== target.url || !described.result.formToken)
     throw new Error('登录表单已变化，请重新核对')
+  if (described.result.totpOnly) {
+    const totp = await callBridge('accounts.totp', { id: account.id })
+    if (!totp?.configured || !totp.code) throw new Error('该账号尚未配置动态验证码')
+    await assertCurrentFillTab(payload)
+    const totpResponse = await chrome.tabs.sendMessage(
+      tab.id,
+      {
+        source: 'utpm-service',
+        type: 'FILL_TOTP',
+        payload: {
+          code: totp.code,
+          expectedFrameUrl: target.url,
+          formToken: described.result.formToken
+        }
+      },
+      { frameId: target.frameId }
+    )
+    if (!totpResponse || !totpResponse.ok) throw new Error((totpResponse && totpResponse.error) || '动态验证码填入失败')
+    return { filled: true, matchRank, frameId: target.frameId, result: totpResponse.result }
+  }
   const credential = await callBridge('accounts.get', {
     id: payload.accountId,
     includePassword: !described.result.usernameOnly
@@ -85,6 +105,26 @@ export const fillContentAccount = async (sender, payload, automatic = false, kno
   )
   if (!described?.ok || described.result.url !== payload.pageUrl || described.result.formToken !== payload.formToken)
     throw new Error('登录表单已变化，请重试')
+  if (described.result.totpOnly) {
+    const totp = await callBridge('accounts.totp', { id: account.id })
+    if (!totp?.configured || !totp.code) throw new Error('该账号尚未配置动态验证码')
+    await currentContentTab(sender, payload.pageUrl, automatic)
+    const totpResponse = await chrome.tabs.sendMessage(
+      sender.tab.id,
+      {
+        source: 'utpm-service',
+        type: 'FILL_TOTP',
+        payload: {
+          code: totp.code,
+          expectedFrameUrl: payload.pageUrl,
+          formToken: payload.formToken
+        }
+      },
+      { frameId: sender.frameId }
+    )
+    if (!totpResponse || !totpResponse.ok) throw new Error((totpResponse && totpResponse.error) || '动态验证码填入失败')
+    return { filled: true }
+  }
   const credential = await callBridge('accounts.get', {
     id: account.id,
     includePassword: !described.result.usernameOnly
@@ -157,7 +197,7 @@ export const discoverPageAccounts = async (sender, payload) => {
     await chrome.action.setBadgeText({ text: '', tabId: sender.tab.id })
   }
   if (
-    (!payload.hasPassword && !payload.hasUsername) ||
+    (!payload.hasPassword && !payload.hasUsername && !payload.totpOnly) ||
     !payload.loginForm ||
     payload.url !== sender.url ||
     !/^https:\/\//i.test(sender.url || '')
@@ -177,10 +217,15 @@ export const discoverPageAccounts = async (sender, payload) => {
     if (!session.unlocked) return resultFor('locked', '密码库已锁定，请先解锁。')
     const accounts = await callBridge('accounts.search', { query: '' })
     const exactMatches = sortAccountsForUrl(accounts, sender.url, preferences.matchDetection).filter(
-      (account) => account.matchRank === 3
+      (account) => account.matchRank === 3 && (!payload.totpOnly || account.hasTotp)
     )
     const matches = preferences.showInlineMenu
-      ? exactMatches.map((account) => ({ id: account.id, title: account.title, username: account.username }))
+      ? exactMatches.map((account) => ({
+          id: account.id,
+          title: account.title,
+          username: account.username,
+          hasTotp: Boolean(account.hasTotp)
+        }))
       : []
     if (sender.frameId === 0 && !(await getSessionMaps()).pendingLogins[String(sender.tab.id)]) {
       await chrome.action.setBadgeBackgroundColor({ color: '#1e3a5f', tabId: sender.tab.id })
@@ -201,6 +246,7 @@ export const discoverPageAccounts = async (sender, payload) => {
     if (
       preferences.autoFillOnLoad &&
       eligibleAccounts.length === 1 &&
+      !payload.totpOnly &&
       (payload.hasUsername || stage) &&
       payload.autoFillEligible &&
       sender.frameId === 0 &&
@@ -227,8 +273,13 @@ export const discoverPageAccounts = async (sender, payload) => {
       inline: preferences.showInlineMenu
         ? {
             state: matches.length ? 'ready' : 'no-match',
+            totpOnly: Boolean(payload.totpOnly),
             origin: new URL(sender.url).origin,
-            message: matches.length ? '' : '没有同源账号，请在密码库中核对保存的登录地址。'
+            message: matches.length
+              ? ''
+              : payload.totpOnly
+              ? '当前网站暂无配置动态验证码的账号，请在密码库中添加 TOTP 密钥。'
+              : '没有同源账号，请在密码库中核对保存的登录地址。'
           }
         : null
     }

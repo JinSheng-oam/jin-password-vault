@@ -1,7 +1,7 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, ToastAndroid, View } from 'react-native';
-import { native, vault } from "../vault";
+import { computeTotp, native, parseTotpInput, vault } from "../vault";
 import { colors as C, radius, spacing } from "../ui/theme";
 import { Button, Field, SectionHeading } from "../ui/controls";
 import { ModalScreen } from "../ui/ScreenLayout";
@@ -10,9 +10,15 @@ import { Report } from '../vaultPresentation';
 import { s } from '../ui/appStyles';
 import { GroupPicker } from './GroupPicker';
 import { feedback } from '../ui/feedback';
-import { entryTags } from '../../../public/entry-tags';
+import { entryTags, normalizeTags } from '../../../public/entry-tags';
 import { savedLocally } from '../../../public/save-status';
-import { typeLabel } from '../../../public/entry-policy';
+import { entryType, normalizeTotpConfig, typeLabel } from '../../../public/entry-policy';
+import { evaluatePasswordStrength } from '../../../public/password-health';
+import {
+  DEFAULT_GENERATOR_OPTIONS,
+  PasswordGeneratorControls,
+  generateConfiguredPassword,
+} from '../ui/PasswordGeneratorControls';
 
 export function AccountEditor({
   doc,
@@ -33,6 +39,10 @@ export function AccountEditor({
   const [saving, setSaving] = useState(false);
   const [otp, setOtp] = useState({ code: '', remaining: 0 });
   const [otpError, setOtpError] = useState('');
+  const [tagsText, setTagsText] = useState(() => entryTags(doc).join(', '));
+  const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [genOptions, setGenOptions] = useState(DEFAULT_GENERATOR_OPTIONS);
+  const strength = draft.password ? evaluatePasswordStrength(draft.password) : null;
   const update = (field: string, value: unknown) =>
     setDraft(current => ({ ...current, [field]: value }));
   useEffect(() => {
@@ -44,7 +54,7 @@ export function AccountEditor({
     let cancelled = false;
     const refresh = async () => {
       try {
-        const next = JSON.parse(await native.totp(draft.totp || ''));
+        const next = await computeTotp(draft.totp || '', draft.totpConfig);
         if (!cancelled) {
           setOtp(prev =>
             prev.code === next.code && prev.remaining === next.remaining
@@ -65,24 +75,20 @@ export function AccountEditor({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [draft.totp]);
+  }, [draft.totp, draft.totpConfig]);
   const save = () =>
     report(async () => {
       setSaving(true);
       try {
-        let next = draft;
-        if (next.totp?.startsWith('otpauth://')) {
-          const uri = new URL(next.totp);
-          if (
-            uri.hostname !== 'totp' ||
-            (uri.searchParams.get('algorithm') || 'SHA1').toUpperCase() !==
-              'SHA1' ||
-            Number(uri.searchParams.get('digits') || 6) !== 6 ||
-            Number(uri.searchParams.get('period') || 30) !== 30
-          ) {
-            throw new Error('首版支持 SHA1、6 位、30 秒 TOTP');
-          }
-          next = { ...next, totp: uri.searchParams.get('secret') || '' };
+        let next: VaultDoc = {
+          ...draft,
+          tags: normalizeTags(tagsText.split(/[,，]/).map(item => item.trim()).filter(Boolean)),
+        };
+        if (next.totp?.trim()) {
+          const parsed = parseTotpInput(next.totp, next.totpConfig);
+          next = { ...next, totp: parsed.secret, totpConfig: parsed.totpConfig };
+        } else if (next.totpConfig) {
+          next = { ...next, totpConfig: normalizeTotpConfig(next.totpConfig) };
         }
         await vault.saveAccount(next);
         ToastAndroid.show(savedLocally(vault.coordinator.getStatus()), ToastAndroid.SHORT);
@@ -91,7 +97,7 @@ export function AccountEditor({
         setSaving(false);
       }
     });
-  const templateType = Object.prototype.hasOwnProperty.call(draft, 'templateType') ? draft.templateType : 'login';
+  const templateType = entryType(draft);
   return (
     <ModalScreen
       title={original ? '账号详情' : '新增账号'}
@@ -114,10 +120,11 @@ export function AccountEditor({
           <Text style={s.label}>记录模板</Text>
           <View style={s.templateChips}>
             {[
-              { id: 'login', label: '账号密码' },
+              { id: 'login', label: '登录凭证' },
               { id: 'card', label: '银行卡' },
-              { id: 'note', label: '安全便签' },
-            ].filter(t => original ? t.id === templateType : t.id === 'login').map(t => {
+              { id: 'note', label: '安全笔记' },
+              { id: 'identity', label: '身份信息' },
+            ].filter(t => !original || t.id === templateType).map(t => {
               const isSelected = templateType === t.id;
               return (
                 <Pressable
@@ -151,19 +158,51 @@ export function AccountEditor({
               onChange={v => update('title', v)}
             />
             <Field
+              label="持卡人姓名"
+              value={draft.cardholder || ''}
+              onChange={v => update('cardholder', v)}
+            />
+            <Field
               label="银行卡号"
-              value={draft.username || ''}
-              onChange={v => update('username', v)}
+              value={draft.number || ''}
+              onChange={v => update('number', v)}
+              secret={!shown}
+              keyboardType="number-pad"
             />
             <Button
               secondary
               title="复制银行卡号"
-              onPress={() => report(() => native.copy(draft.username || ''))}
+              onPress={() => report(() => native.copy(draft.number || ''))}
             />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Field
+                  label="有效期月 (MM)"
+                  value={draft.expMonth || ''}
+                  onChange={v => update('expMonth', v)}
+                  keyboardType="number-pad"
+                />
+              </View>
+              <View style={s.grow}>
+                <Field
+                  label="有效期年 (YYYY)"
+                  value={draft.expYear || ''}
+                  onChange={v => update('expYear', v)}
+                  keyboardType="number-pad"
+                />
+              </View>
+            </View>
             <Field
               label="CVV / 安全码 (3-4位)"
-              value={draft.password || ''}
-              onChange={v => update('password', v)}
+              value={draft.cvv || ''}
+              onChange={v => update('cvv', v)}
+              secret={!shown}
+              keyboardType="number-pad"
+            />
+            <Field
+              label="取款 / 支付 PIN"
+              value={draft.pin || ''}
+              onChange={v => update('pin', v)}
               secret={!shown}
               keyboardType="number-pad"
             />
@@ -171,7 +210,7 @@ export function AccountEditor({
               <View style={s.grow}>
                 <Button
                   secondary
-                  title={shown ? '隐藏 CVV' : '显示 CVV'}
+                  title={shown ? '隐藏敏感信息' : '显示卡号与安全码'}
                   onPress={() => setShown(!shown)}
                 />
               </View>
@@ -179,20 +218,12 @@ export function AccountEditor({
                 <Button
                   secondary
                   title="复制 CVV"
-                  onPress={() =>
-                    report(() => native.copy(draft.password || ''))
-                  }
+                  onPress={() => report(() => native.copy(draft.cvv || ''))}
                 />
               </View>
             </View>
             <Field
-              label="发卡机构 / 网银地址"
-              value={draft.link || ''}
-              onChange={v => update('link', v)}
-              keyboardType="url"
-            />
-            <Field
-              label="有效期 / 持卡人姓名 / 备注"
+              label="备注"
               value={draft.remark || ''}
               onChange={v => update('remark', v)}
               multiline
@@ -201,14 +232,14 @@ export function AccountEditor({
         ) : templateType === 'note' ? (
           <>
             <Field
-              label="便签标题"
+              label="笔记标题"
               value={draft.title || ''}
               onChange={v => update('title', v)}
             />
             <Field
-              label="保密便签正文"
-              value={draft.remark || ''}
-              onChange={v => update('remark', v)}
+              label="安全笔记正文"
+              value={draft.content || ''}
+              onChange={v => update('content', v)}
               multiline
               secret={!shown}
             />
@@ -216,29 +247,82 @@ export function AccountEditor({
               <View style={s.grow}>
                 <Button
                   secondary
-                  title={shown ? '遮罩便签正文' : '明文查看正文'}
+                  title={shown ? '遮罩笔记正文' : '明文查看正文'}
                   onPress={() => setShown(!shown)}
                 />
               </View>
               <View style={s.grow}>
                 <Button
                   secondary
-                  title="复制便签正文"
-                  onPress={() => report(() => native.copy(draft.remark || ''))}
+                  title="复制笔记正文"
+                  onPress={() => report(() => native.copy(draft.content || ''))}
                 />
               </View>
             </View>
             <Field
-              label="关联网址 / 来源说明 (可选)"
-              value={draft.link || ''}
-              onChange={v => update('link', v)}
-              keyboardType="url"
+              label="备注"
+              value={draft.remark || ''}
+              onChange={v => update('remark', v)}
+              multiline
+            />
+          </>
+        ) : templateType === 'identity' ? (
+          <>
+            <Field
+              label="身份条目标题"
+              value={draft.title || ''}
+              onChange={v => update('title', v)}
             />
             <Field
-              label="关联口令 / 密码 (可选)"
-              value={draft.password || ''}
-              onChange={v => update('password', v)}
-              secret
+              label="真实姓名"
+              value={draft.fullName || ''}
+              onChange={v => update('fullName', v)}
+            />
+            <Field
+              label="证件号码"
+              value={draft.idNumber || ''}
+              onChange={v => update('idNumber', v)}
+              secret={!shown}
+            />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={shown ? '隐藏证件号' : '显示证件号'}
+                  onPress={() => setShown(!shown)}
+                />
+              </View>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title="复制证件号"
+                  onPress={() => report(() => native.copy(draft.idNumber || ''))}
+                />
+              </View>
+            </View>
+            <Field
+              label="手机号码"
+              value={draft.phone || ''}
+              onChange={v => update('phone', v)}
+              keyboardType="phone-pad"
+            />
+            <Field
+              label="电子邮箱"
+              value={draft.email || ''}
+              onChange={v => update('email', v)}
+              keyboardType="email-address"
+            />
+            <Field
+              label="常用地址"
+              value={draft.address || ''}
+              onChange={v => update('address', v)}
+              multiline
+            />
+            <Field
+              label="备注"
+              value={draft.remark || ''}
+              onChange={v => update('remark', v)}
+              multiline
             />
           </>
         ) : (
@@ -264,6 +348,23 @@ export function AccountEditor({
               onChange={v => update('password', v)}
               secret={!shown}
             />
+            {strength ? (
+              <Text
+                style={[
+                  s.muted,
+                  {
+                    color:
+                      strength.score >= 3
+                        ? C.accent
+                        : strength.score === 2
+                        ? C.primary
+                        : C.danger,
+                  },
+                ]}
+              >
+                强度：{['极弱', '较弱', '一般', '强', '极强'][strength.score] || '一般'} · {strength.feedback}
+              </Text>
+            ) : null}
             <View style={s.row}>
               <View style={s.grow}>
                 <Button
@@ -282,15 +383,35 @@ export function AccountEditor({
                 />
               </View>
             </View>
-            <Button
-              secondary
-              title="生成 20 位随机密码"
-              onPress={() =>
-                report(async () =>
-                  update('password', await native.generatePassword(20)),
-                )
-              }
-            />
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={`生成 ${genOptions.length} 位随机密码`}
+                  onPress={() =>
+                    report(async () => {
+                      update('password', await generateConfiguredPassword(genOptions));
+                      feedback.light();
+                    })
+                  }
+                />
+              </View>
+              <View style={s.grow}>
+                <Button
+                  secondary
+                  title={generatorOpen ? '收起生成规则' : '生成规则'}
+                  onPress={() => setGeneratorOpen(prev => !prev)}
+                />
+              </View>
+            </View>
+            {generatorOpen ? (
+              <View style={s.history}>
+                <PasswordGeneratorControls
+                  options={genOptions}
+                  onChange={setGenOptions}
+                />
+              </View>
+            ) : null}
             <Field
               label="网址"
               value={draft.link || ''}
@@ -313,6 +434,11 @@ export function AccountEditor({
           docs={docs}
           value={draft.groupId || ''}
           onChange={v => update('groupId', v)}
+        />
+        <Field
+          label="标签（逗号分隔）"
+          value={tagsText}
+          onChange={setTagsText}
         />
         <View style={s.switchRow}>
           <Text style={s.label}>设为常用收藏</Text>

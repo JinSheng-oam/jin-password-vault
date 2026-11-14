@@ -35,6 +35,22 @@ function createMigration({
         return { ...history, value: encryptValue(newKeyIV, decryptValue(oldKeyIV, history.value)) }
       })
     }
+    if (Array.isArray(migrated.uris)) {
+      migrated.uris = migrated.uris.map((item) => {
+        if (!item || !item.uri) return item
+        return { ...item, uri: encryptValue(newKeyIV, decryptValue(oldKeyIV, item.uri)) }
+      })
+    }
+    if (Array.isArray(migrated.customFields)) {
+      migrated.customFields = migrated.customFields.map((item) => {
+        if (!item) return item
+        return {
+          ...item,
+          name: item.name ? encryptValue(newKeyIV, decryptValue(oldKeyIV, item.name)) : '',
+          value: item.value ? encryptValue(newKeyIV, decryptValue(oldKeyIV, item.value)) : ''
+        }
+      })
+    }
     return migrated
   }
 

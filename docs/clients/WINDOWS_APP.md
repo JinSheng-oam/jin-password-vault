@@ -45,7 +45,7 @@ npm run windows:package
 - Windows DPAPI 安全存储可用时，密码库文件和 WebDAV 凭据额外使用当前 Windows 用户加密。不可用时密码库仍使用主密码加密，WebDAV 密码只保留在当前进程内存，下次启动需重新输入。
 - agy CLI 通过 `agy models` 读取实际模型，可用 `UTPM_AGY_PATH` 指定程序位置；旧版不能列出模型时可手动填写。按实际支持情况选择参数，新版使用流式输入，旧版长文本会提示分批导入或升级，不传入不支持的 `--disable-slash-commands`。切换 CLI 会隔离模型缓存并忽略旧请求的迟到结果。
 - WebDAV 设置显示待上传、冲突、最近成功和独占锁兼容提示；使用兼容模式时需确认所有客户端均支持，并按服务要求串行上传。
-- Chromium 会话缓存依次尝试 Electron 用户数据目录下的 `session-data`、`%LOCALAPPDATA%\密码助手\SessionData` 和系统临时目录；开发模式使用 `密码助手-dev` 名称。全部不可写时保留 Electron 默认目录并记录警告。密码库文件仍使用用户数据目录。
+- Chromium 会话缓存依次尝试 Electron 用户数据目录下的 `session-data`、`%LOCALAPPDATA%\墨匣\SessionData` 和系统临时目录；开发模式使用 `墨匣-dev` 名称。全部不可写时保留 Electron 默认目录并记录警告。密码库文件仍使用用户数据目录。
 - 默认按无操作 5 分钟锁定。设置可选择立即、计时、系统锁定时或从不；自动策略始终只锁定，旧登出设置按锁定处理；Windows 系统锁屏事件在“系统锁定时”和“立即”策略下触发对应锁定行为。托盘或侧栏也可主动锁定。
 - 主窗口使用上下文隔离、禁用 Node 集成和 sandbox preload。外部链接仅允许通过系统浏览器打开 HTTP/HTTPS 地址。
 

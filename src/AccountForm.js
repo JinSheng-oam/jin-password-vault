@@ -219,7 +219,8 @@ export default class AccountForm extends React.Component {
     if (Object.prototype.hasOwnProperty.call(changes, 'password')) {
       this.appendPasswordHistory(doc, changes.password)
     }
-    if (!Array.isArray(doc.tags)) { doc.tags = entryTags({ ...doc, remark: doc.remark ? window.services.decryptValue(keyIV, doc.remark) : '' }); doc.tagsVersion = 1 }
+    if (!Array.isArray(doc.tags)) doc.tags = []
+    delete doc.tagsVersion
     Object.keys(changes).forEach(field => {
       const value = changes[field]
       if (value) {
@@ -596,7 +597,7 @@ export default class AccountForm extends React.Component {
         {autofillError && <div className='account-form-error'>{autofillError}</div>}
         <div className='account-form-meta-bar'>
           <span className='account-form-meta-type'>{typeLabel(this.props.data)}</span>
-          {entryTags({ ...this.props.data, remark: this.state.remarkValue }).map(tag => (
+          {entryTags(this.props.data).map(tag => (
             <span key={tag} className='account-form-meta-tag'>#{tag}</span>
           ))}
         </div>

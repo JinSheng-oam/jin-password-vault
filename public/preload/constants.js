@@ -10,9 +10,11 @@ const WEBDAV_RESTORE_JOURNAL_ID = 'system/webdav-restore-journal'
 
 const WEBDAV_RESTORE_BACKUP_PREFIX = 'system/webdav-restore-backup/'
 
+const { ENCRYPTED_SCALAR_FIELDS, LOGIN_ENCRYPTED_FIELDS } = require('../entry-policy')
+
 const ENCRYPTED_ACCOUNT_FIELDS = ['title', 'username', 'password', 'remark', 'link']
 
-const ENCRYPTED_ACCOUNT_MIGRATION_FIELDS = [...ENCRYPTED_ACCOUNT_FIELDS, 'totp']
+const ENCRYPTED_ACCOUNT_MIGRATION_FIELDS = [...new Set([...ENCRYPTED_SCALAR_FIELDS, ...LOGIN_ENCRYPTED_FIELDS])]
 
 const AES_GCM_PREFIX = 'v2:'
 

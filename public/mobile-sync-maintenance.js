@@ -7,7 +7,39 @@ const rows = (state, prefix) => Object.entries(state.records).filter(([id]) => i
 const relevant = state => Object.fromEntries(Object.entries(state.records).filter(([id]) => !id.startsWith('device/')))
 const changed = (a, b) => a.epoch !== b.epoch || a.protocol !== b.protocol || core.stable(relevant(a)) !== core.stable(relevant(b))
 const DEVICE_RECENT_WINDOW = 30 * 24 * 60 * 60 * 1000
-const knownPlatforms = new Set(['uTools', 'Windows', 'Edge', 'Android'])
+const knownPlatforms = new Set(['uTools', 'Windows', 'Edge', 'Chrome', 'Android'])
+const genericDeviceNames = new Set(['uTools', 'Windows', 'Edge', 'Chrome', 'Android', '当前设备', 'Desktop', 'Edge 浏览器', 'Chrome 浏览器', '未命名设备'])
+const OEM_NOISE_PATTERN = /^(to be filled by o\.e\.m\.|system product name|system manufacturer|default string|not specified|none|unknown|oem)$/i
+
+function cleanDeviceToken (value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim()
+  if (!text || OEM_NOISE_PATTERN.test(text)) return ''
+  return text
+}
+
+function formatDeviceLabel ({ fallback = '当前设备', brand = '', model = '', host = '', os = '' } = {}) {
+  const cleanBrand = cleanDeviceToken(brand)
+  const cleanModel = cleanDeviceToken(model)
+  const cleanHost = cleanDeviceToken(host)
+  const cleanOs = cleanDeviceToken(os)
+  let hardware = cleanModel
+  if (cleanBrand && cleanModel) {
+    hardware = cleanModel.toLowerCase().startsWith(cleanBrand.toLowerCase()) ? cleanModel : `${cleanBrand} ${cleanModel}`
+  } else if (cleanBrand && !cleanModel) {
+    hardware = cleanBrand
+  }
+  let label = ''
+  if (hardware && cleanHost) {
+    const lowHardware = hardware.toLowerCase()
+    const lowHost = cleanHost.toLowerCase()
+    if (lowHardware === lowHost || lowHardware.includes(lowHost)) label = hardware
+    else if (lowHost.includes(lowHardware)) label = cleanHost
+    else label = `${hardware} (${cleanHost})`
+  } else {
+    label = hardware || cleanHost || (cleanOs ? `${fallback} (${cleanOs})` : fallback)
+  }
+  return label.slice(0, 80)
+}
 function isDeviceRetired (state, deviceId) {
   return (state?.records?.['device/' + deviceId] || []).some(entry => entry.doc?.retired === true || entry.doc?.deleted === true)
 }
@@ -48,14 +80,7 @@ function deviceList (state, currentDeviceId = '', now = Date.now()) {
 }
 function stats (state) {
   const entries = Object.values(state.records).flat()
-  return { protocol: state.protocol, minWriter: state.minWriter || 1, records: Object.keys(state.records).length, accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, tombstones: entries.filter(entry => entry.doc === null).length, devices: deviceList(state), recovery: rows(state, 'recovery/').length, bytes: core.byteLength(JSON.stringify(state)), conflicts: core.conflicts(state).length }
-}
-function upgrade (state, protocol = 2) {
-  if (protocol !== 2 && protocol !== core.JOURNAL_PROTOCOL) throw new Error('不支持的同步协议升级')
-  const minWriter = protocol === core.JOURNAL_PROTOCOL
-    ? Math.max(core.JOURNAL_WRITER, state.protocol === core.JOURNAL_PROTOCOL ? state.minWriter || core.JOURNAL_WRITER : core.JOURNAL_WRITER)
-    : core.WRITER
-  return core.validateState({ ...core.clone(state), protocol, minWriter })
+  return { protocol: state.protocol, minWriter: state.minWriter || core.JOURNAL_WRITER, records: Object.keys(state.records).length, accounts: core.materialize(state).filter(doc => doc._id.startsWith('account/')).length, tombstones: entries.filter(entry => entry.doc === null).length, devices: deviceList(state), recovery: rows(state, 'recovery/').length, bytes: core.byteLength(JSON.stringify(state)), conflicts: core.conflicts(state).length }
 }
 function contentClock (state) {
   const clock = {}
@@ -65,7 +90,6 @@ function contentClock (state) {
   return clock
 }
 function heartbeat (state, deviceId, name, now = Date.now(), options = {}) {
-  if (state.protocol < 2) return state
   const id = 'device/' + deviceId
   if (isDeviceRetired(state, deviceId)) return state
   const oldDocs = (state.records[id] || []).filter(entry => entry.doc).map(entry => entry.doc)
@@ -75,20 +99,23 @@ function heartbeat (state, deviceId, name, now = Date.now(), options = {}) {
   const heartbeatDue = !old || now - old.lastSeen >= 15 * 60000
   const syncDue = Boolean(options.cursor && (!old?.lastSyncedAt || now - old.lastSyncedAt >= 15 * 60000))
   const platformChanged = Boolean(options.platform && old?.platform !== options.platform)
-  if (old && !cursorChanged && !heartbeatDue && !syncDue && !platformChanged) return state
+  const candidateName = String(name || options.platform || '当前设备').trim().slice(0, 80)
+  const shouldUpgradeName = !old?.name || (genericDeviceNames.has(old.name) && candidateName && !genericDeviceNames.has(candidateName) && candidateName !== old.name)
+  const resolvedName = shouldUpgradeName ? candidateName : String(old.name).slice(0, 80)
+  const nameChanged = Boolean(old && resolvedName !== old.name)
+  if (old && !cursorChanged && !heartbeatDue && !syncDue && !platformChanged && !nameChanged) return state
   return core.write(state, deviceId, id, {
     _id: id,
-    name: String(old?.name || name).slice(0, 80),
+    name: resolvedName,
     ...(options.platform || old?.platform ? { platform: options.platform || old?.platform } : {}),
-    writer: state.protocol === core.JOURNAL_PROTOCOL ? Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER) : core.WRITER,
+    writer: Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER),
     lastSeen: heartbeatDue || cursorChanged ? now : old.lastSeen,
     retired: false,
     ...(cursor ? {cursor} : {}),
     ...(cursorChanged || syncDue ? {lastSyncedAt: now} : old?.lastSyncedAt ? {lastSyncedAt: old.lastSyncedAt} : {})
   })
 }
-function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.now()) {
-  if (state.protocol < 2 || remoteState.protocol < 2) return state
+function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.now(), options = {}) {
   if (isDeviceRetired(state, deviceId)) {
     throw Object.assign(new Error('此设备已退役，不能继续同步。请在另一台活动设备上重新启用本机记录'), { code: 'SYNC_DEVICE_RETIRED' })
   }
@@ -98,7 +125,8 @@ function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.
     uploaded: mode === 'bidirectional' ? contentClock(state) : core.clone(old?.cursor?.uploaded || {}),
     pulled: core.joinClocks([old?.cursor?.pulled || {}, contentClock(remoteState)])
   }
-  return heartbeat(state, deviceId, name, now, {cursor, platform: name})
+  const platform = options.platform || (knownPlatforms.has(name) ? name : old?.platform || '')
+  return heartbeat(state, deviceId, name, now, { cursor, ...(platform ? { platform } : {}) })
 }
 function snapshot (history, state, reason, id, now = Date.now(), options = {}) {
   if (!state || !Object.keys(state.records).length) return history || []
@@ -167,11 +195,9 @@ function restore (state, deviceId, source, ids) {
 function checkpoint (state, deviceId, epoch) {
   if (core.conflicts(state).length) throw new Error('请先处理全部冲突')
   const next = core.createState(state.vaultId, epoch, deviceId, core.materialize(state))
-  next.protocol = state.protocol
-  if (state.protocol >= 2) {
-    next.minWriter = state.protocol === core.JOURNAL_PROTOCOL ? Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER) : core.WRITER
-    for (const doc of rows(state, 'recovery/')) next.records[doc._id] = [{ clock: { [deviceId]: 1 }, doc }]
-  }
+  next.protocol = core.JOURNAL_PROTOCOL
+  next.minWriter = Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER)
+  for (const doc of rows(state, 'recovery/')) next.records[doc._id] = [{ clock: { [deviceId]: 1 }, doc }]
   return core.validateState(next)
 }
 function recoveryRestore (state, deviceId, id, groupId) {
@@ -184,10 +210,51 @@ function recoveryRestore (state, deviceId, id, groupId) {
   return core.write(core.write(state, deviceId, doc._id, doc), deviceId, id, null)
 }
 function inspect (local, deviceId = local.deviceId || '') {
-  return { ...stats(local.state), devices: deviceList(local.state, deviceId), revision: local.managementRevision || 0, snapshots: (local.snapshots || []).map(({ id, createdAt, reason, state }) => ({ id, createdAt, reason, accounts: stats(state).accounts, epoch: state.epoch })), recovery: rows(local.state, 'recovery/').slice(0, 100).map(doc => ({ id: doc._id, sourceId: doc.sourceId, deletedAt: doc.deletedAt, type: doc.original.templateType || (doc.sourceId.startsWith('group/') ? 'group' : 'login') })) }
+  return {
+    ...stats(local.state),
+    devices: deviceList(local.state, deviceId),
+    revision: local.managementRevision || 0,
+    snapshots: (local.snapshots || []).map(({ id, createdAt, reason, state, accounts, epoch, envelope }) => ({
+      id,
+      createdAt,
+      reason,
+      accounts: Number.isFinite(accounts) ? accounts : stats(state).accounts,
+      epoch: epoch || state?.epoch || envelope?.epoch || ''
+    })),
+    recovery: rows(local.state, 'recovery/').slice(0, 100).map(doc => ({ id: doc._id, sourceId: doc.sourceId, deletedAt: doc.deletedAt, type: doc.original.templateType || (doc.sourceId.startsWith('group/') ? 'group' : 'login') }))
+  }
 }
 function differences (entries) {
-  const labels = { title: '名称', name: '分组或设备名称', username: '用户名', password: '密码', passwordHistory: '密码历史', totp: 'TOTP', link: '网址', remark: '备注', groupId: '分组', parentId: '上级分组', favorite: '收藏', templateType: '类型', tags: '标签' }
+  const labels = {
+    title: '名称',
+    name: '分组或设备名称',
+    username: '用户名',
+    password: '密码',
+    passwordHistory: '密码历史',
+    totp: 'TOTP 密钥',
+    totpConfig: 'TOTP 参数',
+    link: '主网址',
+    uris: '网址列表',
+    remark: '备注',
+    groupId: '分组',
+    parentId: '上级分组',
+    favorite: '收藏',
+    templateType: '类型',
+    tags: '标签',
+    cardholder: '持卡人',
+    number: '卡号',
+    expMonth: '有效期月',
+    expYear: '有效期年',
+    cvv: '安全码',
+    pin: 'PIN 码',
+    content: '便签正文',
+    fullName: '姓名',
+    idNumber: '证件号',
+    phone: '手机号',
+    email: '邮箱',
+    address: '地址',
+    customFields: '自定义字段'
+  }
   const result = Object.entries(labels).filter(([key]) => new Set(entries.map(entry => core.stable(entry.doc?.[key]))).size > 1).map(([, label]) => label)
   if (entries.some(entry => !entry.doc)) result.unshift('删除状态')
   return result
@@ -204,8 +271,7 @@ function apply (local, deviceId, params) {
   if (params.confirmed !== true) throw new Error('请先预览并明确确认此操作')
   if (params.revision !== (local.managementRevision || 0)) throw new Error('密码库已变化，请刷新后重新确认')
   let state = local.state
-  if (params.action === 'upgrade') state = heartbeat(upgrade(state, params.protocol || 2), deviceId, params.name || '当前设备')
-  else if (params.action === 'restore') {
+  if (params.action === 'restore') {
     const item = (local.snapshots || []).find(row => row.id === params.snapshotId)
     if (!item) throw new Error('快照已变化，请刷新')
     state = restore(state, deviceId, item.state, params.ids)
@@ -218,7 +284,6 @@ function apply (local, deviceId, params) {
     if (typeof params.id !== 'string' || !params.id.startsWith('device/') || !docs.length) throw new Error('设备记录已变化，请刷新')
     const protectedAction = ['device.retire', 'device.reactivate', 'device.delete'].includes(params.action)
     if (protectedAction && params.id === 'device/' + deviceId) throw new Error('不能退役、重新启用或删除当前设备记录')
-    if (protectedAction && state.protocol !== core.JOURNAL_PROTOCOL) throw new Error('设备退役保护需要协议 3，请先更新所有客户端并升级同步库')
     if (docs.some(doc => doc.deleted === true)) throw new Error('此设备记录已删除，不能继续操作')
     if (params.action === 'device.rename' && (typeof params.name !== 'string' || !params.name.trim() || params.name.length > 80)) throw new Error('设备名称需为 1 至 80 个字符')
     if (params.action === 'device.delete') {
@@ -235,6 +300,6 @@ function apply (local, deviceId, params) {
     if (params.action === 'device.delete') state = core.validateState({ ...state, minWriter: core.DEVICE_DELETE_WRITER })
     state = core.write(state, deviceId, params.id, next)
   } else throw new Error('不支持的同步维护操作')
-  return { ...local, state, pending: (local.pending || 0) + 1, ...(params.action === 'upgrade' ? { protocolUpgradePending: true } : {}) }
+  return { ...local, state, pending: (local.pending || 0) + 1 }
 }
-module.exports = { stats, upgrade, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, deviceList, isDeviceRetired, changed, inspect, apply, differences, selectable, preview }
+module.exports = { stats, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, deviceList, isDeviceRetired, changed, inspect, apply, differences, selectable, preview, formatDeviceLabel }

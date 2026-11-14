@@ -1,5 +1,5 @@
 import { OneTimeCode } from '../../src/OneTimeCode'
-import { isLoginEntry, typeLabel } from '../../public/entry-policy'
+import { entryType, isLoginEntry, typeLabel } from '../../public/entry-policy'
 import React from 'react'
 import { AccountMark } from './AccountMark'
 import { Button, Dropdown, Empty, Select, Tag, Tooltip, message } from 'antd'
@@ -88,78 +88,147 @@ export function AccountInspector({ model, actions }) {
             </div>
           </header>
 
-          {/* 字段区：用户名 */}
-          <div className="inspector-field">
-            <label>用户名</label>
-            <div className="inspector-value">
-              <span className="inspector-text">{selectedAccount.username || '未填写'}</span>
-              <Tooltip title="复制用户名">
-                <Button
-                  type="text"
-                  aria-label="复制用户名"
-                  icon={<CopyOutlined />}
-                  disabled={!selectedAccount.username}
-                  onClick={() => handleCopyUsername(selectedAccount)}
-                />
-              </Tooltip>
-            </div>
-          </div>
-
-          {/* 字段区：密码（支持明文切换 + 复制） */}
-          <div className="inspector-field">
-            <label>密码</label>
-            <div className="inspector-value">
-              <span className={'inspector-text ' + (revealedPassword ? 'plain-password' : 'masked-password')}>
-                {revealedPassword ? revealedPassword : '••••••••••••'}
-              </span>
-              <div className="inspector-value-tools">
-                <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
-                  <Button
-                    type="text"
-                    aria-label={revealedPassword ? '隐藏明文' : '查看密码明文'}
-                    loading={revealing}
-                    icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-                    onClick={toggleRevealPassword}
-                  />
-                </Tooltip>
-                <Tooltip title="复制密码">
-                  <Button type="text" aria-label="复制密码" icon={<CopyOutlined />} onClick={() => handleCopyPassword(selectedAccount)} />
-                </Tooltip>
+          {entryType(selectedAccount) === 'login' && (
+            <>
+              {/* 字段区：用户名 */}
+              <div className="inspector-field">
+                <label>用户名</label>
+                <div className="inspector-value">
+                  <span className="inspector-text">{selectedAccount.username || '未填写'}</span>
+                  <Tooltip title="复制用户名">
+                    <Button
+                      type="text"
+                      aria-label="复制用户名"
+                      icon={<CopyOutlined />}
+                      disabled={!selectedAccount.username}
+                      onClick={() => handleCopyUsername(selectedAccount)}
+                    />
+                  </Tooltip>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* 字段区：网站 / 地址 */}
-          <div className="inspector-field">
-            <label>网站 / 地址</label>
-            <div className="inspector-value">
-              <a
-                className="inspector-url"
-                href="#"
-                title={selectedAccount.link}
-                onClick={(e) => handleOpenLink(selectedAccount.link, e)}
-              >
-                {selectedAccount.link || '未填写'}
-              </a>
-              {selectedAccount.link && (
-                <Tooltip title="复制网址">
-                  <Button
-                    type="text"
-                    aria-label="复制网址"
-                    icon={<CopyOutlined />}
-                    onClick={async () => {
-                      try {
-                        await desk.copyText(selectedAccount.link)
-                        message.success('网址已复制')
-                      } catch (f) {
-                        message.error(f.message)
-                      }
-                    }}
-                  />
-                </Tooltip>
+              {/* 字段区：密码（支持明文切换 + 复制） */}
+              <div className="inspector-field">
+                <label>密码</label>
+                <div className="inspector-value">
+                  <span className={'inspector-text ' + (revealedPassword ? 'plain-password' : 'masked-password')}>
+                    {revealedPassword ? revealedPassword : '••••••••••••'}
+                  </span>
+                  <div className="inspector-value-tools">
+                    <Tooltip title={revealedPassword ? '隐藏明文' : '查看密码明文'}>
+                      <Button
+                        type="text"
+                        aria-label={revealedPassword ? '隐藏明文' : '查看密码明文'}
+                        loading={revealing}
+                        icon={revealedPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                        onClick={toggleRevealPassword}
+                      />
+                    </Tooltip>
+                    <Tooltip title="复制密码">
+                      <Button type="text" aria-label="复制密码" icon={<CopyOutlined />} onClick={() => handleCopyPassword(selectedAccount)} />
+                    </Tooltip>
+                  </div>
+                </div>
+              </div>
+
+              {/* 字段区：网站 / 地址 */}
+              <div className="inspector-field">
+                <label>网站 / 地址</label>
+                <div className="inspector-value">
+                  <a
+                    className="inspector-url"
+                    href="#"
+                    title={selectedAccount.link}
+                    onClick={(e) => handleOpenLink(selectedAccount.link, e)}
+                  >
+                    {selectedAccount.link || '未填写'}
+                  </a>
+                  {selectedAccount.link && (
+                    <Tooltip title="复制网址">
+                      <Button
+                        type="text"
+                        aria-label="复制网址"
+                        icon={<CopyOutlined />}
+                        onClick={async () => {
+                          try {
+                            await desk.copyText(selectedAccount.link)
+                            message.success('网址已复制')
+                          } catch (f) {
+                            message.error(f.message)
+                          }
+                        }}
+                      />
+                    </Tooltip>
+                  )}
+                </div>
+              </div>
+              {Array.isArray(selectedAccount.uris) && selectedAccount.uris.length > 1 && (
+                <div className="inspector-field">
+                  <label>附加网址</label>
+                  <div className="inspector-value">
+                    <span className="inspector-text">{selectedAccount.uris.map((item) => `${item.uri} (${item.match})`).join(' · ')}</span>
+                  </div>
+                </div>
               )}
+            </>
+          )}
+
+          {entryType(selectedAccount) === 'card' && (
+            <>
+              <div className="inspector-field">
+                <label>持卡人</label>
+                <div className="inspector-value"><span className="inspector-text">{selectedAccount.cardholder || '未填写'}</span></div>
+              </div>
+              <div className="inspector-field">
+                <label>卡号</label>
+                <div className="inspector-value">
+                  <span className="inspector-text">{selectedAccount.cardLast4 ? `•••• ${selectedAccount.cardLast4}` : '未填写'}</span>
+                  <Tooltip title="复制卡号">
+                    <Button
+                      type="text"
+                      icon={<CopyOutlined />}
+                      disabled={!selectedAccount.cardLast4}
+                      onClick={async () => {
+                        const full = await desk.call('accounts.get', { id: selectedAccount.id })
+                        await desk.copyText(full.number || '')
+                        message.success('卡号已复制')
+                      }}
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+              <div className="inspector-field">
+                <label>有效期</label>
+                <div className="inspector-value">
+                  <span className="inspector-text">{[selectedAccount.expMonth, selectedAccount.expYear].filter(Boolean).join(' / ') || '未填写'}</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {entryType(selectedAccount) === 'note' && (
+            <div className="inspector-field note-field">
+              <label>笔记正文</label>
+              <p className="inspector-note">{selectedAccount.content || selectedAccount.remark || '暂无内容'}</p>
             </div>
-          </div>
+          )}
+
+          {entryType(selectedAccount) === 'identity' && (
+            <>
+              <div className="inspector-field">
+                <label>姓名</label>
+                <div className="inspector-value"><span className="inspector-text">{selectedAccount.fullName || '未填写'}</span></div>
+              </div>
+              <div className="inspector-field">
+                <label>电话 / 邮箱</label>
+                <div className="inspector-value"><span className="inspector-text">{[selectedAccount.phone, selectedAccount.email].filter(Boolean).join(' · ') || '未填写'}</span></div>
+              </div>
+              <div className="inspector-field">
+                <label>地址</label>
+                <div className="inspector-value"><span className="inspector-text">{selectedAccount.address || '未填写'}</span></div>
+              </div>
+            </>
+          )}
 
           {/* 字段区：分组下拉框 */}
           <div className="inspector-field">

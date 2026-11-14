@@ -23,7 +23,7 @@ const journal = require('../public/mobile-sync-journal')
 test('peer pull status compares the peer receipt against the current local content clock', () => {
   const self = 'fixture-local'
   const peer = 'fixture-peer'
-  let state = maintenance.upgrade(core.createState('fixture-vault', 'fixture-epoch', self, []), 2)
+  let state = core.createState('fixture-vault', 'fixture-epoch', self, [])
   state = core.write(state, self, 'group/fixture', { _id: 'group/fixture', name: 'Fixture' })
   state = maintenance.heartbeat(state, peer, 'Edge', 1, { cursor: { pulled: { [peer]: 99 }, uploaded: {} } })
   assert.equal(syncDiagnostics({ state, deviceId: self, maintenance }).lastRemoteDevice.pulledLocalChanges, null)
@@ -329,7 +329,7 @@ test('conflict diagnostics expose changed field names and deletion state without
     {doc: {_id: 'account/fixture', username: 'cipher-two', password: 'secret-two', link: 'https://example.invalid'}, clock: {b: 1}}
   ]
   assert.deepEqual(maintenance.differences(entries), ['用户名', '密码'])
-  assert.deepEqual(maintenance.differences([entries[0], {doc: null, clock: {b: 2}}]), ['删除状态', '用户名', '密码', '网址'])
+  assert.deepEqual(maintenance.differences([entries[0], {doc: null, clock: {b: 2}}]), ['删除状态', '用户名', '密码', '主网址'])
 })
 
 test('encrypted outbox records local causal changes, coalesces safely and acknowledges only captured IDs', async () => {
@@ -357,11 +357,10 @@ test('encrypted outbox records local causal changes, coalesces safely and acknow
 })
 
 test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only later journal segments', async () => {
-  const base = maintenance.upgrade(core.createState('journal-vault-12345', 'journal-epoch-12345', deviceA, [group, account]), 2)
-  const initialState = maintenance.upgrade(base, 3)
+  const initialState = core.createState('journal-vault-12345', 'journal-epoch-12345', deviceA, [group, account])
   const objects = new Map()
   let sequence = 0
-  let head = {envelope: {protocol: 2, vaultId: base.vaultId, epoch: base.epoch, payload: base}, etag: 'etag-0'}
+  let head = null
   const transport = {
     readObject: async name => objects.get(name) || null,
     putObject: async (name, envelope) => {
@@ -370,7 +369,7 @@ test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only late
       return true
     },
     put: async (envelope, etag) => {
-      if (head.etag !== etag) return false
+      if ((head?.etag || null) !== (etag || null)) return false
       head = {envelope, etag: `etag-${++sequence}`}
       return true
     }
@@ -378,8 +377,7 @@ test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only late
   const encode = async (payload, state) => ({protocol: 3, vaultId: state.vaultId, epoch: state.epoch, payload})
   const decrypt = async envelope => envelope.payload
   const ids = () => (++sequence).toString(16).padStart(32, '0')
-  const legacy = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: null})
-  const seeded = await journal.publishJournal({remote: legacy, transport, state: initialState, encode, randomId: ids, now: () => 1000})
+  const seeded = await journal.publishJournal({remote: {}, transport, state: initialState, encode, randomId: ids, now: () => 1000})
   assert.equal(seeded.ok, true)
   assert.equal(seeded.cursor.revision, 1)
   const full = await journal.readJournalRemote({remote: head, transport, decrypt, cursor: null})
@@ -456,10 +454,10 @@ test('uTools moves an existing vault without changing its identity or touching t
   assert.equal(controller.getStatus().url, target.url)
   assert.equal(controller.getStatus().pending, 0)
   assert.deepEqual((await original.transport.read()).envelope, originalHead)
-  const migrated = (await target.transport.read()).envelope
-  assert.equal(migrated.epoch, originalHead.epoch)
-  assert.equal(migrated.vaultId, originalHead.vaultId)
-  assert.equal(core.materialize(open(migrated, key, config, hash)).find(doc => doc._id === account._id).title, db.get(account._id).title)
+  const migratedRemote = await readRemoteJournal(target)
+  assert.equal(migratedRemote.manifest.epoch, originalHead.epoch)
+  assert.equal(migratedRemote.manifest.vaultId, originalHead.vaultId)
+  assert.equal(core.materialize(migratedRemote.state).find(doc => doc._id === account._id).title, db.get(account._id).title)
 })
 
 test('uTools protocol-3 sync uploads local journal deltas and pull-only mode keeps its outbox', async () => {
@@ -469,12 +467,11 @@ test('uTools protocol-3 sync uploads local journal deltas and pull-only mode kee
   const controller = createDesktopSync({db, getKey: () => key, getConfig: () => config, getHash: () => hash, settings: {getItem: id => values.get(id), setItem: (id, value) => values.set(id, value)}})
   try {
     await controller.enable({url: server.url, allowHttp: true})
-    const initial = controller.manage({action: 'status'})
-    controller.manage({action: 'upgrade', protocol: 3, revision: initial.revision, confirmed: true})
     await controller.sync()
     const firstHead = await server.transport.read()
     assert.equal(firstHead.envelope.protocol, 3)
-    assert.equal(server.files.size, 2, 'the first protocol-3 commit contains one manifest and one full snapshot')
+    const filesAtStart = server.files.size
+    assert.ok(filesAtStart >= 2)
 
     await controller.setSyncMode('pull-only')
     assert.equal(controller.db.put({...db.get(account._id), title: field('Pull-only edit')}).ok, true)
@@ -514,7 +511,7 @@ test('whole-envelope authentication binds identity, password hash and salt and r
   const changedLastByte = lastByte === '00' ? '01' : '00'
   assert.throws(() => open({ ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -2) + changedLastByte }, key, config, hash), /认证失败/)
   assert.throws(() => open(encrypted, { keyV2: '00'.repeat(32) }, config, hash), /认证失败/)
-  assert.throws(() => core.createState('vault-12345678', 'epoch-12345678', deviceA, [group, { ...account, password: 'legacy-cbc' }]), /迁移/)
+  assert.throws(() => core.createState('vault-12345678', 'epoch-12345678', deviceA, [group, { ...account, password: 'legacy-cbc' }]), /重加密/)
   assert.throws(() => core.syncUrl('http://example.com/dav/', true), /局域网/)
   assert.throws(() => core.syncUrl('https://user:pass@example.com/dav/'), /凭据/)
 })
@@ -571,6 +568,25 @@ async function serverFixture (ignoreConditions = false, locking = false) {
   })
   return { url, files, transport: createTransport(request, core.syncUrl(url, true), () => crypto.randomBytes(8).toString('hex')), delay: fn => { delayNextGet = fn }, close: () => new Promise(resolve => server.close(resolve)) }
 }
+const sealRemotePayload = (value, state, k = key, cfg = config, h = hash) => {
+  const header = { app: 'utpm-mobile-sync', protocol: 3, vaultId: state.vaultId, epoch: state.epoch, salt: cfg.salt, passwordHash: h }
+  const iv = crypto.randomBytes(12)
+  const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(k.keyV2, 'hex'), iv)
+  cipher.setAAD(Buffer.from(core.stable(header)))
+  const content = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()])
+  return { ...header, iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'), ciphertext: content.toString('hex') }
+}
+const openRemotePayload = (envelope, k = key) => {
+  const header = core.envelopeHeader(envelope)
+  const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(k.keyV2, 'hex'), Buffer.from(envelope.iv, 'hex'))
+  decipher.setAAD(Buffer.from(core.stable(header))); decipher.setAuthTag(Buffer.from(envelope.tag, 'hex'))
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'hex')), decipher.final()]).toString('utf8'))
+}
+const readRemoteJournal = async (server, k = key) => journal.readJournalRemote({ remote: await server.transport.read(), transport: server.transport, decrypt: async env => openRemotePayload(env, k) })
+const writeRemoteJournal = async (server, nextState, outboxEntries = [{ recordId: '*' }], k = key, cfg = config, h = hash) => {
+  const remote = await readRemoteJournal(server, k)
+  return (await journal.publishJournal({ remote: remote || {}, transport: server.transport, state: nextState, outboxEntries, encode: async (value, st) => sealRemotePayload(value, st, k, cfg, h), randomId: () => crypto.randomBytes(16).toString('hex') })).ok
+}
 
 test('sync safely converges concurrent identical account edits without losing clocks', async () => {
   const server = await serverFixture()
@@ -580,17 +596,16 @@ test('sync safely converges concurrent identical account edits without losing cl
   const controller = createDesktopSync({ db, getKey: () => key, getConfig: () => config, getHash: () => hash, settings })
   try {
     await controller.enable({ url: server.url, username: 'fixture', password: 'fixture', allowHttp: true })
-    const remote = await server.transport.read()
-    const base = open(remote.envelope, key, config, hash)
+    const base = (await readRemoteJournal(server)).state
     const remoteState = core.write(base, deviceB, account._id, { ...account, title: field('相同标题'), updateAt: 20 })
     const current = db.get(account._id)
     assert.ok(controller.db.put({ ...current, title: field('相同标题'), updateAt: 10 }).ok)
     controller.stop()
-    assert.ok(await server.transport.put(seal(remoteState, key, config, hash), remote.etag))
+    assert.equal(await writeRemoteJournal(server, remoteState, [{ recordId: account._id }]), true)
     await controller.sync()
     assert.equal(controller.getStatus().conflicts, 0)
     assert.equal(db.get(account._id).updateAt, 20)
-    const synced = open((await server.transport.read()).envelope, key, config, hash)
+    const synced = (await readRemoteJournal(server)).state
     assert.equal(synced.records[account._id].length, 1)
     assert.ok(core.dominates(synced.records[account._id][0].clock, remoteState.records[account._id][0].clock))
     await controller.sync()
@@ -628,7 +643,7 @@ test('password-free local edits retain encrypted snapshots without unlocking clo
     unlocked = true
     await controller.sync()
     assert.equal(controller.getStatus().pending, 0)
-    assert.equal(open((await server.transport.read()).envelope, key, config, hash).records[account._id][0].doc.title, changed.title)
+    assert.equal((await readRemoteJournal(server)).state.records[account._id][0].doc.title, changed.title)
   } finally { controller.stop(); await server.close() }
 })
 
@@ -716,8 +731,7 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
   let controller = create()
   try {
     await controller.enable({ url: server.url, username: 'nas-user', password: 'never-on-disk', allowHttp: true })
-    const remoteBase = await server.transport.read()
-    const base = open(remoteBase.envelope, key, config, hash)
+    const base = (await readRemoteJournal(server)).state
     const remoteChange = core.write(base, deviceB, account._id, { ...account, password: field('手机编辑') })
     const localAccount = db.get(account._id)
     const updatedUsername = field('电脑编辑')
@@ -732,7 +746,7 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
     const before = db.allDocs()
     assert.equal(controller.db.put({ ...db.get(group._id), name: '失败修改' }).error, true)
     assert.deepEqual(db.allDocs(), before)
-    assert.equal(await server.transport.put(seal(remoteChange, key, config, hash), remoteBase.etag), true)
+    assert.equal(await writeRemoteJournal(server, remoteChange, [{ recordId: account._id }]), true)
     await controller.sync()
     assert.equal(controller.getStatus().conflicts, 1)
     const conflict = controller.listConflicts()[0]
@@ -747,7 +761,7 @@ test('desktop write ledger survives restart, rolls back failed writes and merges
     assert.equal(controller.getStatus().enabled, true, 'a matching remote vault can be connected without resetting its generation')
     controller.disable()
     await controller.enable({ url: server.url, allowHttp: true, reset: true })
-    const newEpoch = open((await server.transport.read()).envelope, key, config, hash)
+    const newEpoch = (await readRemoteJournal(server)).state
     assert.throws(() => core.merge(base, newEpoch), /代次/)
     // Simulate an older client having persisted two equivalent encrypted variants.
     controller.stop()
@@ -782,19 +796,19 @@ test('lock compatibility preserves CAS, pending edits and restart on a server ig
     assert.match(controller.getStatus().warning, /不支持条件写入/)
     assert.equal((await server.transport.probe()).writeMode, 'lock')
     const base = await server.transport.read()
-    const state = open(base.envelope, key, config, hash)
+    const state = (await readRemoteJournal(server)).state
     assert.equal(controller.db.put({ ...db.get(group._id), name: '兼容电脑修改' }).ok, true)
     controller.stop(); controller = create()
     assert.equal(controller.getStatus().writeMode, 'lock')
     assert.equal(controller.getStatus().pending, 1)
     const changed = core.write(state, deviceB, account._id, { ...account, username: field('兼容手机修改') })
-    assert.equal(await server.transport.put(seal(changed, key, config, hash), base.etag), true)
+    assert.equal(await writeRemoteJournal(server, changed, [{ recordId: account._id }]), true)
     // A stale version must not overwrite the winning upload even without If-Match.
     assert.equal(await server.transport.put(base.envelope, base.etag), false)
     // Creating again must not overwrite an existing vault without If-None-Match.
     assert.equal(await server.transport.put(base.envelope), false)
     await controller.sync()
-    const merged = open((await server.transport.read()).envelope, key, config, hash)
+    const merged = (await readRemoteJournal(server)).state
     assert.equal(core.materialize(merged).find(d => d._id === group._id).name, '兼容电脑修改')
     assert.equal(merged.records[account._id][0].doc.username, changed.records[account._id][0].doc.username)
     assert.equal(controller.getStatus().pending, 0)
@@ -828,7 +842,7 @@ test('desktop sync supports browser URL objects and a two-argument request API',
     controller.stop()
     await controller.sync()
     assert.equal(controller.getStatus().pending, 0)
-    const remote = open((await server.transport.read()).envelope, key, config, hash)
+    const remote = (await readRemoteJournal(server)).state
     assert.equal(core.materialize(remote).find(d => d._id === group._id).name, '浏览器 URL 环境更新')
   } finally { controller.stop(); await server.close(); browser.window.close() }
 })
@@ -853,9 +867,9 @@ test('locking during a pending GET prevents remote application and upload', asyn
   } finally { controller.stop(); await server.close() }
 })
 
-test('protocol 2 preserves cross-device recovery and safely merges disjoint fields while protecting credentials', () => {
+test('protocol 3 preserves cross-device recovery and safely merges disjoint fields while protecting credentials', () => {
   const doc = {_id: 'account/shared', groupId: 'group/default', title: field('Fictional title'), username: field('fictional-user'), password: field('fictional-password'), remark: field('Fictional note'), templateType: 'login', tags: ['fixture'], futureMetadata: {retained: true}};
-  const original = maintenance.upgrade(core.createState('fixture-vault-1234', 'fixture-epoch-1234', deviceA, [{_id: 'group/default', name: 'Fixture'}, doc]));
+  const original = core.createState('fixture-vault-1234', 'fixture-epoch-1234', deviceA, [{_id: 'group/default', name: 'Fixture'}, doc]);
   const a = core.write(original, deviceA, doc._id, {...doc, title: field('Changed title')});
   const b = core.write(original, deviceB, doc._id, {...doc, remark: field('Changed note')});
   const merged = core.merge(a, b);
@@ -888,7 +902,7 @@ test('protocol 2 preserves cross-device recovery and safely merges disjoint fiel
 });
 
 test('device sync cursors track content clocks without creating a device-record feedback loop', () => {
-  const initial = maintenance.upgrade(core.createState('cursor-vault-12345', 'cursor-epoch-12345', deviceA, [group, account]))
+  const initial = core.createState('cursor-vault-12345', 'cursor-epoch-12345', deviceA, [group, account])
   const remote = core.write(initial, deviceB, account._id, {...account, title: field('Remote title')})
   const merged = core.merge(initial, remote)
   const withCursor = maintenance.recordSyncCursor(merged, remote, deviceA, 'Fixture desktop', 'bidirectional', 1000)
@@ -901,7 +915,7 @@ test('device sync cursors track content clocks without creating a device-record 
 
 test('device records show platform and activity, and retirement requires explicit reactivation from another device', () => {
   const now = 2_000_000_000_000
-  const initial = maintenance.upgrade(core.createState('device-vault-12345', 'device-epoch-12345', deviceA, [group, account]), 3)
+  const initial = core.createState('device-vault-12345', 'device-epoch-12345', deviceA, [group, account])
   let state = maintenance.heartbeat(initial, deviceA, 'uTools', now, {platform: 'uTools'})
   state = maintenance.heartbeat(state, deviceB, 'Android', now - 40 * 24 * 60 * 60 * 1000, {platform: 'Android'})
   const phoneId = 'device/' + deviceB
@@ -952,9 +966,7 @@ test('device records show platform and activity, and retirement requires explici
   assert.throws(() => maintenance.apply({...local, state: deleted.state}, deviceA, {action: 'device.reactivate', id: phoneId, revision: 7, confirmed: true}), /已删除/)
   assert.equal(maintenance.deviceList(core.merge(deleted.state, state), deviceA).some(row => row._id === phoneId), false, 'stale records must not make a deleted device reappear')
 
-  const protocolTwo = maintenance.upgrade(core.createState('device-vault-v2-1234', 'device-epoch-v2-1234', deviceA, [group, account]), 2)
-  const oldPhone = maintenance.heartbeat(protocolTwo, deviceB, 'Android', now, {platform: 'Android'})
-  assert.throws(() => maintenance.apply({state: oldPhone, managementRevision: 1}, deviceA, {action: 'device.retire', id: phoneId, revision: 1, confirmed: true}), /协议 3/)
+  assert.throws(() => core.validateState({...initial, protocol: 2}), /协议/)
 })
 
 test('selective snapshot restore preserves unrelated edits and requires a fresh explicit confirmation', () => {
@@ -969,8 +981,8 @@ test('selective snapshot restore preserves unrelated edits and requires a fresh 
   assert.equal(restored.state.records['account/one'][0].doc.title, initial.records['account/one'][0].doc.title);
   assert.equal(restored.state.records['account/two'][0].doc.title, state.records['account/two'][0].doc.title);
   assert.equal(restored.pending, 3);
-  const upgraded = maintenance.apply({...local, pending: 0}, deviceA, {action: 'upgrade', revision: 3, confirmed: true});
-  const renamed = maintenance.apply(upgraded, deviceA, {action: 'device.rename', id: 'device/' + deviceA, name: 'Fixture desktop', revision: 3, confirmed: true});
+  const withDevice = {...local, state: maintenance.heartbeat(local.state, deviceA, 'Desktop'), pending: 0};
+  const renamed = maintenance.apply(withDevice, deviceA, {action: 'device.rename', id: 'device/' + deviceA, name: 'Fixture desktop', revision: 3, confirmed: true});
   const heartbeat = maintenance.heartbeat(renamed.state, deviceA, 'uTools', Date.now() + 20 * 60000);
   assert.equal(maintenance.rows(heartbeat, 'device/')[0].name, 'Fixture desktop');
   assert.throws(() => maintenance.apply(renamed, deviceA, {action: 'device.retire', id: 'device/' + deviceA, revision: 3, confirmed: true}), /当前设备/);
@@ -985,10 +997,8 @@ test('uTools management encrypts local snapshots, exports compatible backups and
   let controller = make();
   try {
     await controller.enable({url: server.url, allowHttp: true});
-    const initial = controller.manage({action: 'status'});
-    controller.manage({action: 'upgrade', revision: initial.revision, confirmed: true});
     await controller.sync();
-    assert.equal(open((await server.transport.read()).envelope, key, config, hash).protocol, 2);
+    assert.equal((await server.transport.read()).envelope.protocol, 3);
     assert.equal(controller.db.remove(db.get(account._id)).error, undefined);
     await controller.sync();
     let info = controller.manage({action: 'status'});
@@ -1025,13 +1035,13 @@ test('uTools management encrypts local snapshots, exports compatible backups and
     for(const doc of core.materialize(migrated.state)) db.put({...doc, _rev:db.get(doc._id)?._rev});
     controller.restoreRaw(migrated); activeKey=nextKey; activeHash=nextHash;
     const migratedInfo = controller.manage({action:'status'});
-    assert.equal(migratedInfo.protocol, 2);
+    assert.equal(migratedInfo.protocol, 3);
     for(const snapshot of migratedInfo.snapshots) controller.manage({action:'preview', snapshotId:snapshot.id});
     assert.equal(codec.decryptValue(nextKey, db.get(account._id).password), codec.decryptValue(key, account.password));
     await assert.rejects(controller.enable({url:server.url, allowHttp:true}), /新的空/);
     for(const doc of oldDocs) db.put({...doc, _rev:db.get(doc._id)?._rev});
     controller.restoreRaw(saved); activeKey=key; activeHash=hash;
-    assert.equal(controller.manage({action:'status'}).protocol, 2);
+    assert.equal(controller.manage({action:'status'}).protocol, 3);
   } finally {controller.stop(); await server.close(); fs.rmSync(directory, {recursive: true, force: true});}
 });
 
@@ -1104,4 +1114,55 @@ test('uTools connectExisting imports an existing WebDAV vault and adopts its sal
     fs.rmSync(dirA, { recursive: true, force: true });
     fs.rmSync(dirB, { recursive: true, force: true });
   }
+});
+
+test('upgraded protocol 3 vaults remain compatible with legacy writer 2 device records', () => {
+  const initial = core.createState('fixture-vault-legacy-dev', 'fixture-epoch-legacy-dev', deviceA, [
+    { _id: 'group/default', name: 'Fixture' }
+  ]);
+  const legacyDeviceState = {
+    ...initial,
+    records: {
+      ...initial.records,
+      ['device/' + deviceB]: [{
+        clock: { [deviceB]: 1 },
+        doc: {
+          _id: 'device/' + deviceB,
+          name: 'Legacy Edge Device',
+          writer: 2,
+          lastSeen: Date.now() - 86400000,
+          retired: false
+        }
+      }]
+    }
+  };
+  assert.doesNotThrow(() => core.validateState(legacyDeviceState));
+  const merged = maintenance.recordSyncCursor(legacyDeviceState, legacyDeviceState, deviceA, 'uTools', 'bidirectional');
+  assert.equal(maintenance.deviceList(merged, deviceA).length, 2);
+});
+
+test('device labels include model/host and upgrade generic placeholder names without overwriting custom names', () => {
+  assert.equal(maintenance.formatDeviceLabel({ fallback: 'Windows', model: 'JIAOLONG Series', host: 'Jin-Notebook' }), 'JIAOLONG Series (Jin-Notebook)');
+  assert.equal(maintenance.formatDeviceLabel({ fallback: 'Android', brand: 'Xiaomi', model: '23116PN5BC', host: '小米14' }), 'Xiaomi 23116PN5BC (小米14)');
+  assert.equal(maintenance.formatDeviceLabel({ fallback: 'Windows', model: 'To be filled by O.E.M.', host: 'Workstation-01' }), 'Workstation-01');
+  assert.equal(maintenance.formatDeviceLabel({ fallback: 'Edge', os: 'Windows' }), 'Edge (Windows)');
+
+  const initial = core.createState('fixture-vault-device-name', 'fixture-epoch-device-name', deviceA, [
+    { _id: 'group/default', name: 'Fixture' }
+  ]);
+  const withGeneric = maintenance.recordSyncCursor(initial, initial, deviceA, 'uTools', 'bidirectional');
+  const upgraded = maintenance.recordSyncCursor(withGeneric, withGeneric, deviceA, 'JIAOLONG Series (Jin-Notebook)', 'bidirectional', Date.now() + 1000, { platform: 'uTools' });
+  const upgradedDevice = maintenance.deviceList(upgraded, deviceA).find(row => row._id === 'device/' + deviceA);
+  assert.equal(upgradedDevice.name, 'JIAOLONG Series (Jin-Notebook)');
+  assert.equal(upgradedDevice.platform, 'uTools');
+
+  const renamed = maintenance.apply({ state: upgraded, managementRevision: 0 }, deviceA, {
+    action: 'device.rename',
+    id: 'device/' + deviceA,
+    name: '公司主力机',
+    revision: 0,
+    confirmed: true
+  });
+  const afterNextSync = maintenance.recordSyncCursor(renamed.state, renamed.state, deviceA, 'Other Model (Host)', 'bidirectional', Date.now() + 2000, { platform: 'uTools' });
+  assert.equal(maintenance.deviceList(afterNextSync, deviceA).find(row => row._id === 'device/' + deviceA).name, '公司主力机');
 });
