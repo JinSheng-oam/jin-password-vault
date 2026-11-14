@@ -38,6 +38,55 @@ jobs:
           export UTPM_TEST_BROWSER_EXECUTABLE="$(node -p "require('@playwright/test').chromium.executablePath()")"
           npm run ci
 
+  windows:
+    name: Windows client tests and build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test and build Windows client
+        run: |
+          npm run test:windows
+          npm run windows:build
+
+  mobile:
+    name: Android JS typecheck, lint and Jest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: Run mobile checks
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test -- --runInBand --modulePaths "$PWD/node_modules"
+
   preload-node16:
     name: Preload syntax on Node.js 16
     runs-on: ubuntu-latest

@@ -21,10 +21,11 @@ for (const field of ['main', 'logo', 'preload']) {
 }
 
 assert.ok(Array.isArray(builtPlugin.features) && builtPlugin.features.length > 0, 'plugin.json 缺少功能入口')
-assert.equal(sha256(path.join(publicDir, 'preload.js')), sha256(path.join(distDir, 'preload.js')), 'preload.js 在构建时被改写')
-assert.equal(sha256(path.join(publicDir, 'edge-bridge.js')), sha256(path.join(distDir, 'edge-bridge.js')), 'edge-bridge.js 在构建时被改写')
-assert.equal(sha256(path.join(publicDir, 'ai-vault.js')), sha256(path.join(distDir, 'ai-vault.js')), 'ai-vault.js 在构建时被改写')
-for (const file of ['browser-import-plan.js', 'codex-models.js', 'mobile-sync.js', 'mobile-sync-core.js', 'mobile-sync-transport.js', 'mobile-sync-runtime.js', 'mobile-sync-maintenance.js', 'mobile-sync-outbox.js', 'mobile-sync-coordinator.js', 'mobile-sync-journal.js', 'mobile-pairing.js']) {
+const sharedModules = fs
+  .readdirSync(publicDir)
+  .filter(file => file.endsWith('.js'))
+  .sort()
+for (const file of sharedModules) {
   assert.equal(sha256(path.join(publicDir, file)), sha256(path.join(distDir, file)), file + ' 在构建时被改写或缺失')
 }
 

@@ -6,53 +6,55 @@
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
-| 第一次用，只想在电脑上保存密码 | 用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用)创建本机库；已经使用 uTools，也可在插件里建库。 |
-| 把已有的 uTools 密码搬到 Windows | 选择「从 uTools 备份迁移」导入副本；要持续共享修改，请让两端连接同一个 WebDAV 库。 |
-| 让另一台电脑或手机加入已有密码库 | 电脑连接已有 WebDAV 库；[Android](docs/clients/MOBILE_APP.md#安装与首次连接)可扫描电脑生成的配对码。 |
-| 在 Edge 网页中填充 | [安装 Edge 扩展](docs/clients/EDGE_EXTENSION.md)，可连接本机 uTools，也可独立连接 WebDAV。Windows 客户端负责查找和复制凭据。 |
+| 第一次用，只想在电脑上保存密码 | 使用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用) 创建本机或 WebDAV 密码库；已安装 uTools 也可在衍生端插件内建库。 |
+| 把已有的 uTools 密码搬到 Windows | 在 Windows 客户端选择「从 uTools 备份迁移」导入副本；如需持续共享修改，两端接入同一 WebDAV 目录即可。 |
+| 让另一台电脑或手机加入已有密码库 | 新端选择连接已有 WebDAV 密码库；[Android](docs/clients/MOBILE_APP.md#安装与首次连接) 支持扫描电脑生成的 3 分钟加密配对码，也可直接在手机独立新建。 |
+| 在浏览器中自动填充与保存 | 安装 [墨匣浏览器扩展（Edge / Chrome 通用）](docs/clients/EDGE_EXTENSION.md)，默认以 WebDAV 独立模式接入，也可折叠切换至 uTools 桥接模式。 |
 
 安装说明见各客户端指南。发行包可从项目 [Releases](https://github.com/JinSheng-oam/jin-password-vault/releases) 获取。
 
 ## 功能特性
 
-客户端共享三种本机同步模式：双向同步、只拉取、暂停。协议 3 需 uTools、Windows、Edge 和 Android 全部更新后，在同步管理中明确升级；旧客户端不能读写已升级的库。
+主力三端为 **墨匣 Windows 独立客户端**、**墨匣浏览器扩展（Edge / Chrome 通用）** 与 **墨匣 Android**，辅以进入维护态的 uTools 插件。各端共享本机同步模式（双向同步、只拉取、暂停），统一使用协议 3 增量同步。
 
-- 分组管理：支持嵌套分组、拖动排序、批量选择和批量移动
-- 安全存储：开门密码使用 BCrypt；账号字段使用带认证的 AES-256-GCM 加密
-- 密码工具：安全随机密码生成、密码历史记录、重复密码检查与免密快速进入模式
-- 自动填充：uTools 支持用户主动触发的桌面填充；模拟回车仅在高级设置中按本次会话显式开启；Edge 按设置识别网页并填充，不提交表单；Windows 独立客户端仅复制凭据
-- 智能导入：分析文字、文本文件或浏览器 CSV，生成分组和账号记录草案
-- 隐私控制：浏览器 CSV 的密码列不会发送到 AI，只在本地按记录 ID 回填
-- 云备份：支持 WebDAV 自动同步、手动备份、固定恢复文件和历史版本保留
-- 多端同步：本地加密待同步队列、设备游标、冲突差异说明；协议 3 通过加密清单和日志分段增量同步，并周期生成完整快照
-- 数据恢复：恢复前预览备份内容和数量；确认时说明是合并、恢复所选记录，还是替换本机库
+- 统一条目模型：原生支持登录凭证（含多 URI 匹配规则与独立 TOTP 参数）、银行卡、安全笔记与身份信息，并支持独立结构化 `tags` 标签与收藏
+- 分组管理：支持嵌套分组、拖动排序、批量选择、批量移动与批量标签
+- 安全存储：主密码使用 BCrypt 校验，scrypt 派生密钥，条目与同步载体均采用带认证的 AES-256-GCM 加密
+- 桌面快速取密：Windows 支持全局热键（默认 `Ctrl+Shift+Space`）唤起独立 Spotlight 悬浮选择器（未解锁可直接快速解锁，支持 `Enter` / `Ctrl+Enter` / `Alt+Enter` 复制密码、用户名或 TOTP 并自动归还窗口焦点），并支持 Windows Hello / 6 位本机 PIN 快速解锁
+- 网页填充与快捷操作：Edge / Chrome 扩展支持同源表单识别、单账号自动填充（不自动提交）、网页内选择器、TOTP 一键复制/2FA 自动填码、密码历史恢复，以及 30 秒剪贴板自动清理
+- 移动与系统填充：Android 支持本地独立建库、可配置后台锁定宽限期（默认 30 秒）、生物识别解锁与 Android 8+ 系统自动填充（含可选填后自动复制 TOTP 并 30 秒清理）
+- 智能与标准导入：支持独立的 Chrome / Edge 浏览器 CSV 导入向导（密码列仅在本地回填、不送入 AI），以及 AI 自然语言整理与外部文本/JSON 导入预览确认
+- 云同步与恢复：基于 `utpm-sync-v1/vault.json` 加密清单、`segment-*.json` 增量日志与周期 `snapshot-*.json` 快照；内置坚果云 / 群晖 / Alist / Nextcloud 预设；冲突支持按需明文展开对比；设备列表自动识别设备硬件型号与主机名
+- 原地修改主密码：更换主密码前先自动校验并生成加密快照，随后在同一 WebDAV 目录原地切换新同步代次并归档旧清单，其余设备下次同步输入新主密码即可自动重新接管
 
-更换 WebDAV 时，先让在用设备完成同步并导出加密备份。在一台数据完整的 Windows、uTools 或 Edge 独立客户端中选择「更换 WebDAV 服务器 → 迁移到空目录」，再让其余设备连接新地址。保留原主密码与同步代次；不要在两边继续同时写入。Edge 桥接模式使用 uTools 的连接，Android 在同步中心验证同一个库后切换。
+更换 WebDAV 服务器时，先让在用设备完成同步并导出加密备份，在完整数据端执行「更换 WebDAV 服务器 → 迁移到空目录」后再连接新地址。
 
 ## 安全设计
 
-- 新写入的账号数据使用随机 IV 的 AES-256-GCM 认证加密，防止密文被静默篡改
-- 旧版本 AES-CBC 数据在成功解锁后自动迁移，不要求用户手动导出再导入
-- WebDAV 账号密码和免密密钥使用 uTools 加密存储，不放在普通浏览器存储中
-- 修改开门密码和云端恢复均带操作快照，写入失败时自动回滚
-- 忘记开门密码无法找回；请在 uTools 的插件数据管理中格式化数据后重新初始化
+- 所有新写入及同步数据均使用随机 IV 的 AES-256-GCM 认证加密，防止密文被静默篡改
+- Windows 本地凭据与快速解锁会话受 DPAPI 保护；Android 凭据使用 Android Keystore 加密存储；浏览器扩展会话密钥仅保存在内存型 `chrome.storage.session`
+- 修改主密码与云端恢复均执行事务校验与操作快照，失败时自动回滚并保留旧版本归档
+- 主密码不落盘且无法找回；忘记主密码时无法解密已有密文，只能重建本地库或导入之前导出的可读加密备份
 
 ## 开发与构建
 
-根工程完整开发与测试使用 Node.js 22.x 的 22.22.2+ 或 24.x 的 24.15+；engines 也允许 Node.js 26+。版本范围由当前 jsdom、Electron 等开发依赖共同决定。Windows 终端使用 `C:\Program Files\PowerShell\7\pwsh.exe`；手机工程的 Node.js 和 Android 工具链要求见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Node 16 的 CI 任务仅检查 uTools preload 语法，不是开发工具链的最低版本。
+根工程完整开发与测试使用 Node.js 22.x（`>=22.22.2`）或 24.x（`>=24.15.0`，engines 亦允许 26+）。Windows 终端使用 PowerShell 7（`pwsh`）；手机工程的 Node.js 与 Android 工具链要求见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。Node 16 的 CI 任务仅验证 `public/` 下的 CommonJS 运行时语法，不是开发工具链版本。
+
+Windows 独立客户端开发与打包：
 
 ```powershell
 npm install
-npm run dev
+npm run windows:dev      # 启动实时构建的 Electron 桌面端
+npm run windows:package  # 生成 Windows x64 NSIS 安装程序到 artifacts/windows/
 ```
 
-或者构建生产版本：
+uTools 插件（维护端）与扩展构建：
 
 ```powershell
-npm run build
+npm run dev              # 监听编译 uTools dist/
+npm run build            # 构建 uTools dist/plugin.json
+npm run check:edge       # 检查、构建并 E2E 验证 Edge/Chrome 扩展 dist-edge/
 ```
-
-在 uTools 开发者工具中加载 `dist/plugin.json`，然后搜索“密码管理”进入插件。
 
 ### 本地 AI CLI
 
@@ -67,6 +69,8 @@ Windows 会识别 PATH、常见用户安装目录，以及应用启动后新增�
 ```powershell
 npm run lint
 npm test
+npm run test:windows
+npm run windows:build
 npm run check
 npm run check:edge
 npm run package:edge
@@ -83,13 +87,12 @@ Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients
 
 ## 使用提示
 
-- `Ctrl/Cmd + U`：复制当前账号用户名
-- `Ctrl/Cmd + P`：复制当前账号密码
-- `Ctrl/Cmd + N`：新增账号
+- `Ctrl+Shift+Space`：在 Windows 客户端全局唤起 Spotlight 悬浮快捷取密窗
+- `Ctrl/Cmd + U` / `Ctrl/Cmd + P` / `Ctrl/Cmd + N`：在桌面端主界面复制用户名、复制密码、新增账号
 - 账号可以拖动排序，也可以拖到分组上快速移动
 - AI 导入会先生成草案，确认后才写入本地数据库
-- WebDAV 恢复会先预览备份统计，确认后才覆盖本地数据
-- 协议 3 的 WebDAV 目录包含 `vault.json`、`snapshot-*.json` 和 `segment-*.json`；清理时须保留清单引用的所有文件
+- 浏览器扩展与客户端剪贴板敏感复制默认在 30 秒后条件清理
+- WebDAV 目录中的协议 3 文件（`vault.json`、`snapshot-*.json`、`segment-*.json`）与 `archive/` 归档由客户端维护，切勿手动删除清单引用文件
 
 ## 依赖
 

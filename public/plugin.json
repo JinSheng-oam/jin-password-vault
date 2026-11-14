@@ -5,8 +5,9 @@
   "features": [
     {
       "code": "passwords",
-      "explain": "本地优先、安全简洁的密码管理器",
+      "explain": "墨匣（本地优先、安全简洁的密码管理器）",
       "cmds": [
+        "墨匣",
         "Passwords",
         "密码管理"
       ]

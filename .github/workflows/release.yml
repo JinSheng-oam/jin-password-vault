@@ -60,7 +60,7 @@ jobs:
           npm run lint
           npm test
           npm run test:windows
-          node --test scripts/edge-standalone.test.js
+          npm run test:edge
 
       - name: Package uTools and Edge
         run: |
@@ -160,6 +160,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          npm run lint
           # Shared modules under ../public resolve dependencies from the mobile install.
           npm test -- --runInBand --modulePaths "$PWD/node_modules"
 
