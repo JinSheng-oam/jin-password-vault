@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨匣",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "墨匣浏览器助手：独立 WebDAV 加密同步或连接本地密码库，在浏览器中安全管理和填充账号。",
   "icons": {
     "16": "brand-mark.png",
