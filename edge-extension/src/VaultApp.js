@@ -2,26 +2,11 @@ import { FullVault } from './ui/FullVault'
 import { PopupVault } from './ui/PopupVault'
 import { savedLocally } from '../../public/save-status'
 import { GeneratorDialog } from './ui/GeneratorDialog'
-import { AccountInspector } from './ui/AccountInspector'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, ConfigProvider, Dropdown, Empty, Input, Modal, Radio, Select, Spin } from 'antd'
-import { theme as antdTheme } from 'antd'
-import {
-  AppstoreOutlined,
-  DownOutlined,
-  MoreOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  ExportOutlined,
-  KeyOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  StarFilled,
-  UploadOutlined
-} from '@ant-design/icons'
+import { Alert, Button, ConfigProvider, Modal, Spin, theme as antdTheme } from 'antd'
+import { KeyOutlined } from '@ant-design/icons'
 import WebdavDialog from './WebdavDialog'
 import AutofillSettings from './AutofillSettings'
-import { AccountMark } from './service-icons'
 import { DEFAULT_PREFERENCES, THEME_STYLES } from './preferences'
 import {
   callVault,
@@ -35,14 +20,11 @@ import {
   ACCOUNT_SORT_STORAGE_KEY,
   emptyAccount,
   EDGE_THEME_TOKENS,
-  sortAccountList,
-  ACCOUNT_SORT_OPTIONS
+  sortAccountList
 } from './ui/vaultPresentation'
 import { PairPanel } from './ui/PairPanel'
 import { UnlockPanel } from './ui/UnlockPanel'
 import { ShellHeader } from './ui/ShellHeader'
-import { PendingCapture } from './ui/PendingCapture'
-import { AccountMatchList } from './ui/AccountMatchList'
 
 const areGroupListsEqual = (prev, next) => {
   if (prev === next) return true

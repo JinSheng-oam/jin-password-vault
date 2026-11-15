@@ -4,11 +4,11 @@ const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { chromium, expect } = require('@playwright/test')
+const { screenshot, refreshOnForeground } = require('./fixtures/edge-e2e-helpers')
 const { createEdgeBridge } = require('../public/edge-bridge.js')
 
 const root = path.resolve(__dirname, '..')
 const extensionPath = path.join(root, 'dist-edge')
-const artifacts = process.env.EDGE_E2E_ARTIFACTS || path.join(root, 'artifacts', 'qa')
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-edge-e2e-'))
 
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -72,7 +72,6 @@ const resolveBrowserExecutable = () => {
 }
 
 const run = async () => {
-  fs.mkdirSync(artifacts, { recursive: true })
   const fixtureServer = http.createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
     response.end('<!doctype html><html><body><form id="login"><label>用户名<input id="username" autocomplete="username"></label><label>密码<input id="password" type="password" autocomplete="current-password"></label><button type="submit">登录</button></form><script>document.querySelector("form").addEventListener("submit", event => event.preventDefault())</script></body></html>')
@@ -198,7 +197,7 @@ const run = async () => {
     await popup.getByRole('button', { name: '其他连接方式：连接本机 uTools 插件' }).click()
     await popup.getByRole('heading', { name: '连接 uTools 密码库' }).waitFor()
     await popup.getByLabel('配对信息').waitFor()
-    await popup.screenshot({ path: path.join(artifacts, 'popup-unpaired.png'), fullPage: true })
+    await screenshot(popup, 'popup-unpaired.png', { fullPage: true })
 
     await popup.getByLabel('配对信息').fill(pairing.code)
     await popup.getByRole('button', { name: '完成配对' }).click()
@@ -207,8 +206,8 @@ const run = async () => {
     await popup.locator('form button[type="submit"]').click()
     await popup.getByText('开门密码错误', { exact: true }).waitFor()
     assert.equal(await popup.getByLabel('开门密码').inputValue(), '', '提交后不得在输入框保留开门密码')
-    await popup.waitForTimeout(5500)
-    assert.equal(await popup.getByText('开门密码错误', { exact: true }).isVisible(), true, '轮询不得清除操作错误')
+    assert.equal((await refreshOnForeground(popup)).ok, true)
+    assert.equal(await popup.getByText('开门密码错误', { exact: true }).isVisible(), true, '刷新状态不得清除操作错误')
     await popup.getByLabel('开门密码').fill('test-pass')
     await popup.locator('form button[type="submit"]').click()
     await popup.getByText('当前网站', { exact: true }).waitFor()
@@ -251,20 +250,19 @@ const run = async () => {
     await generator.getByRole('button', { name: '复制密码', exact: true }).click()
     await generator.getByText('随机密码已复制').waitFor()
     assert.equal((await popup.evaluate(() => window.testClipboard)).length, 32)
-    await popup.screenshot({ path: path.join(artifacts, 'popup-generator.png'), animations: 'disabled' })
+    await screenshot(popup, 'popup-generator.png', { animations: 'disabled' })
     await generator.getByRole('button', { name: /关\s*闭/ }).last().click()
     await generator.waitFor({ state: 'hidden' })
     await popup.getByLabel('搜索密码库').fill('clear-me')
     await popup.getByLabel('搜索密码库').press('Escape')
     assert.equal(await popup.getByLabel('搜索密码库').inputValue(), '')
     assert.ok(await popup.locator('#root').evaluate(element => element.scrollHeight < 600), '弹窗应按内容收紧，避免底部出现大片空白')
-    await popup.screenshot({ path: path.join(artifacts, 'popup-unlocked.png'), fullPage: true })
+    await screenshot(popup, 'popup-unlocked.png', { fullPage: true })
 
     const fixture = await context.newPage()
     await fixture.goto(fixtureUrl)
     await fixture.bringToFront()
     await fixture.locator('#password').waitFor()
-    await fixture.waitForTimeout(300)
     const fixtureTab = await popup.evaluate(async url => {
       const tabs = await chrome.tabs.query({})
       return tabs.find(tab => tab.url === url)
@@ -330,14 +328,13 @@ const run = async () => {
 
     await fixture.locator('#password').fill('changed-secret-value')
     await fixture.getByRole('button', { name: '登录' }).click()
-    await fixture.waitForTimeout(300)
+    await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
     const pendingState = await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} }))
     assert.equal(pendingState.ok, true)
     assert.equal(pendingState.result.pending.username, 'person@example.com')
     assert.equal(pendingState.result.pending.mode, 'update')
-    await fixture.locator('[data-utpm-save-prompt]').waitFor({ state: 'visible' })
     assert.equal(updatedPassword, null, '网页显示提示时不得自动写库')
-    await fixture.screenshot({ path: path.join(artifacts, 'save-prompt-update.png'), fullPage: true })
+    await screenshot(fixture, 'save-prompt-update.png', { fullPage: true })
 
     await popup.bringToFront()
 
@@ -357,7 +354,7 @@ const run = async () => {
     await sidepanel.getByRole('button', { name: /测试站点 person@example.com/ }).click()
     const accountInspector = sidepanel.getByRole('region', { name: '账号详情' })
     await accountInspector.waitFor({ state: 'visible' })
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-inspector.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-inspector.png', { fullPage: true })
     await sidepanel.getByRole('button', { name: '编辑账号', exact: true }).click()
     const editorTitle = sidepanel.locator('#account-title')
     await editorTitle.waitFor()
@@ -367,10 +364,10 @@ const run = async () => {
     await sidepanel.getByText('已收藏', { exact: true }).waitFor()
     await sidepanel.getByRole('button', { name: '取消收藏' }).waitFor()
     await sidepanel.evaluate(() => window.scrollTo(0, 0))
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-unlocked.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-unlocked.png', { fullPage: true })
 
     await sidepanel.setViewportSize({ width: 320, height: 820 })
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-320.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-320.png', { fullPage: true })
     assert.equal(await sidepanel.locator('body').evaluate(element => element.scrollWidth <= element.clientWidth), true, '320px 侧边栏出现横向滚动')
     await sidepanel.getByRole('button', { name: '返回账号详情' }).click()
     await sidepanel.getByRole('region', { name: '账号详情' }).waitFor({ state: 'visible' })
@@ -382,23 +379,23 @@ const run = async () => {
     await sidepanel.getByRole('button', { name: '更多密码库操作' }).click()
     await sidepanel.getByRole('menuitem', { name: '导出备份' }).waitFor({ state: 'hidden' })
     await sidepanel.getByLabel('搜索密码库').focus()
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-browse-320.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-browse-320.png', { fullPage: true })
     await sidepanel.setViewportSize({ width: 960, height: 820 })
     const desktopAccountRow = sidepanel.locator('.account-list-panel .account-row').first()
     await desktopAccountRow.waitFor({ state: 'visible' })
     await desktopAccountRow.click()
     await sidepanel.getByRole('region', { name: '账号详情' }).waitFor({ state: 'visible' })
     assert.equal(await sidepanel.locator('body').evaluate(element => element.scrollWidth <= element.clientWidth), true, '宽侧边栏出现横向滚动')
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-wide.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-wide.png', { fullPage: true })
     await sidepanel.setViewportSize({ width: 1440, height: 900 })
     assert.equal(await sidepanel.locator('body').evaluate(element => element.scrollWidth <= element.clientWidth), true, '1440px 侧边栏出现横向滚动')
-    await sidepanel.screenshot({ path: path.join(artifacts, 'desktop-1440.png'), fullPage: true })
+    await screenshot(sidepanel, 'desktop-1440.png', { fullPage: true })
 
     await sidepanel.setViewportSize({ width: 390, height: 820 })
     await sidepanel.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
     await sidepanel.reload()
     await sidepanel.getByRole('navigation', { name: '分组筛选' }).waitFor()
-    await sidepanel.screenshot({ path: path.join(artifacts, 'sidepanel-dark.png'), fullPage: true })
+    await screenshot(sidepanel, 'sidepanel-dark.png', { fullPage: true })
 
     assert.equal(await popup.locator('body').evaluate(element => element.scrollWidth <= element.clientWidth), true, '弹窗出现横向滚动')
     assert.equal(await sidepanel.locator('body').evaluate(element => element.scrollWidth <= element.clientWidth), true, '390px 侧边栏出现横向滚动')
@@ -407,12 +404,11 @@ const run = async () => {
     await fixture.bringToFront()
     await fixture.locator('#password').fill('new-secret-value')
     await fixture.getByRole('button', { name: '登录' }).click()
-    let newerCapture = null
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    let newerCapture
+    await expect.poll(async () => {
       newerCapture = await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} }))
-      if (newerCapture.result.pending && newerCapture.result.pending.captureId !== pendingState.result.pending.captureId) break
-      await fixture.waitForTimeout(100)
-    }
+      return Boolean(newerCapture.result?.pending && newerCapture.result.pending.captureId !== pendingState.result.pending.captureId)
+    }).toBe(true)
     assert.equal(newerCapture.ok, true)
     assert.notEqual(newerCapture.result.pending.captureId, pendingState.result.pending.captureId, '再次提交应生成新的捕获标识')
 
@@ -443,6 +439,8 @@ const run = async () => {
     try {
       await fixture.locator('#password').fill('third-secret-value')
       await fixture.getByRole('button', { name: '登录' }).click()
+      // The capture queues behind the in-flight save; it cannot be observed
+      // in storage until the write gate opens.
       await fixture.waitForTimeout(100)
     } finally {
       releasePasswordUpdate()
@@ -450,14 +448,11 @@ const run = async () => {
     const validSave = await validSavePromise
     assert.equal(validSave.ok, true, '当前确认卡应能保存对应捕获记录')
     assert.equal(updatedPassword, 'new-secret-value')
-    let afterSave = null
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    let afterSave
+    await expect.poll(async () => {
       afterSave = await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} }))
-      if (afterSave.result.pending && afterSave.result.pending.captureId !== newerCapture.result.pending.captureId) break
-      await fixture.waitForTimeout(50)
-    }
-    assert.ok(afterSave.result.pending, '保存期间再次提交的登录信息应保留待确认')
-    assert.notEqual(afterSave.result.pending.captureId, newerCapture.result.pending.captureId)
+      return Boolean(afterSave.result?.pending && afterSave.result.pending.captureId !== newerCapture.result.pending.captureId)
+    }, { message: '保存期间再次提交的登录信息应保留待确认' }).toBe(true)
     assert.equal(updatedPassword, 'new-secret-value', '新捕获记录不得自动写入密码库')
 
     const currentDismiss = await popup.evaluate(async payload => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'DISMISS_CAPTURE', payload }), {
@@ -488,16 +483,17 @@ const run = async () => {
     await clickCaptureButton(fixture, '保存密码', true)
     assert.equal(createdAccount, null, '锁定状态下网页保存按钮不得写库')
     await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'UNLOCK', payload: { password: 'test-pass' } }))
-    await fixture.waitForTimeout(300)
     await fixture.setViewportSize({ width: 320, height: 700 })
     await fixture.emulateMedia({ colorScheme: 'dark' })
-    const promptBox = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
-    assert.ok(promptBox.x >= 0 && promptBox.x + promptBox.width <= 320, '窄网页提示不得溢出视口')
+    await expect.poll(async () => {
+      const box = await fixture.locator('[data-utpm-save-prompt]').boundingBox()
+      return Boolean(box && box.x >= 0 && box.x + box.width <= 320)
+    }, { message: '窄网页提示不得溢出视口' }).toBe(true)
     await editCaptureField(fixture, '标题', '我的登录记录')
     await editCaptureField(fixture, '用户名', 'edited-login@example.com')
     await editCaptureField(fixture, '备注', '用于浏览器测试的备注')
     await clickCaptureButton(fixture, '保存到分组 测试分组')
-    await fixture.screenshot({ path: path.join(artifacts, 'save-prompt-new-320-dark.png'), fullPage: true })
+    await screenshot(fixture, 'save-prompt-new-320-dark.png', { fullPage: true })
     await fixture.keyboard.press('End')
     await fixture.keyboard.press('Escape')
     await clickCaptureButton(fixture, '保存到分组 测试分组')
@@ -573,13 +569,12 @@ const run = async () => {
     assert.equal(await autoPage.evaluate(() => window.submitCount), 0, '自动填充不得提交表单')
     const lookupsBeforeSubmit = autoAccountGetCount
     await autoPage.getByRole('button', { name: '登录' }).click()
-    for (let attempt = 0; attempt < 20 && autoAccountGetCount === lookupsBeforeSubmit; attempt += 1) await autoPage.waitForTimeout(100)
-    assert.ok(autoAccountGetCount > lookupsBeforeSubmit, '提交时应检查是否使用了原密码')
+    await expect.poll(() => autoAccountGetCount, { message: '提交时应检查是否使用了原密码' }).toBeGreaterThan(lookupsBeforeSubmit)
     await autoPage.waitForTimeout(100)
     const unchangedLogin = await popup.evaluate(async () => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} }))
     assert.equal(unchangedLogin.result.pending, null, '使用原密码正常登录不应提示更新密码')
     await autoPage.locator('[data-utpm-inline]').waitFor({ state: 'visible' })
-    await autoPage.screenshot({ path: path.join(artifacts, 'inline-autofilled.png'), fullPage: true })
+    await screenshot(autoPage, 'inline-autofilled.png', { fullPage: true })
     await autoPage.locator('#password').fill('')
     await autoPage.locator('#password').focus()
     await autoPage.waitForTimeout(250)
@@ -609,7 +604,7 @@ const run = async () => {
     assert.equal(await multiPage.locator('#password').inputValue(), '', '多个同源账号不得擅自选一个自动填入')
     const multiPicker = await multiPage.locator('[data-utpm-inline]').boundingBox()
     await multiPage.mouse.click(multiPicker.x + multiPicker.width / 2, multiPicker.y + multiPicker.height / 2)
-    await multiPage.screenshot({ path: path.join(artifacts, 'inline-multiple.png'), fullPage: true })
+    await screenshot(multiPage, 'inline-multiple.png', { fullPage: true })
     await multiPage.keyboard.press('Tab')
     await multiPage.keyboard.press('Enter')
     await multiPage.waitForFunction(() => Boolean(document.querySelector('#password')?.value))
@@ -669,17 +664,15 @@ const run = async () => {
     await sidepanel.setViewportSize({ width: 320, height: 820 })
     await sidepanel.getByRole('button', { name: '自动填充设置', exact: true }).click()
     await sidepanel.getByRole('switch', { name: '页面加载时自动填充' }).waitFor()
-    await sidepanel.waitForTimeout(300)
-    assert.equal(await sidepanel.locator('.autofill-settings-body').evaluate(element => element.scrollWidth <= element.clientWidth), true)
-    await sidepanel.screenshot({ path: path.join(artifacts, 'autofill-settings-320-dark.png'), fullPage: true })
+    await expect.poll(() => sidepanel.locator('.autofill-settings-body').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await screenshot(sidepanel, 'autofill-settings-320-dark.png', { fullPage: true })
     await sidepanel.getByRole('button', { name: /^取\s*消$/ }).click()
     await sidepanel.setViewportSize({ width: 480, height: 820 })
     await sidepanel.emulateMedia({ colorScheme: 'light' })
     await sidepanel.reload()
     await sidepanel.getByRole('button', { name: '自动填充设置', exact: true }).click()
     await sidepanel.getByRole('switch', { name: '页面加载时自动填充' }).waitFor()
-    await sidepanel.waitForTimeout(300)
-    await sidepanel.screenshot({ path: path.join(artifacts, 'autofill-settings-light.png'), fullPage: true })
+    await screenshot(sidepanel, 'autofill-settings-light.png', { fullPage: true })
     await sidepanel.getByRole('button', { name: /^取\s*消$/ }).click()
 
     await context.route('https://split.example.test/**', route => {
@@ -778,7 +771,7 @@ const run = async () => {
       assert.ok(livePicker.x + livePicker.width <= loginButton.x || livePicker.x >= loginButton.x + loginButton.width ||
         livePicker.y + livePicker.height <= loginButton.y || livePicker.y >= loginButton.y + loginButton.height,
       '网页内账号入口不得遮住 GemAI 登录按钮')
-      await livePage.screenshot({ path: path.join(artifacts, 'gemai-live-autofilled.png'), fullPage: false })
+      await screenshot(livePage, 'gemai-live-autofilled.png', { fullPage: false })
       await livePage.close()
       accounts.pop()
       console.log('GemAI 真实登录页使用临时假账号自动填充通过，未提交表单')
@@ -800,15 +793,18 @@ const run = async () => {
     await windowLauncher.goto(`chrome-extension://${extensionId}/popup.html`)
     await windowLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
     await windowLauncher.getByRole('menuitem', { name: '在侧边栏打开' }).waitFor()
-    await windowLauncher.screenshot({ path: path.join(artifacts, 'vault-open-menu.png'), animations: 'disabled' })
-    const independentWindowPromise = context.waitForEvent('page', page => page.url().startsWith(`chrome-extension://${extensionId}/sidepanel.html`))
+    await screenshot(windowLauncher, 'vault-open-menu.png', { animations: 'disabled' })
+    const independentWindowPromise = context.waitForEvent('page', {
+      predicate: page => page.url().startsWith(`chrome-extension://${extensionId}/sidepanel.html`),
+      timeout: 10000
+    })
     await windowLauncher.getByRole('menuitem', { name: '在独立窗口打开' }).click()
     const independentWindow = await independentWindowPromise
     await independentWindow.getByRole('navigation', { name: '分组筛选' }).waitFor()
     assert.equal(await independentWindow.title(), '墨匣')
     const openedWindowSize = await independentWindow.evaluate(() => ({ width: outerWidth, height: outerHeight }))
     assert.ok(openedWindowSize.width >= 760 && openedWindowSize.height >= 620, '独立密码库窗口没有按可用屏幕大小打开')
-    await independentWindow.screenshot({ path: path.join(artifacts, 'independent-window.png'), fullPage: true })
+    await screenshot(independentWindow, 'independent-window.png', { fullPage: true })
     await independentWindow.close()
     await popup.waitForFunction(async () => {
       const response = await chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} })

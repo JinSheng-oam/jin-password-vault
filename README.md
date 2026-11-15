@@ -77,6 +77,8 @@ npm run package:edge
 npm run package:edge:crx
 ```
 
+扩展 E2E 默认不截图。需要查看测试界面时，可在 PowerShell 中设置 `$env:EDGE_E2E_ARTIFACTS = 'artifacts/qa'`，再运行 `npm run check:edge`。
+
 Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients/MOBILE_APP.md)。自动化检查通过不代表已经完成 Android 真机、实际 uTools、Edge 或实际 WebDAV 验收。
 
 ### GitHub 发行版

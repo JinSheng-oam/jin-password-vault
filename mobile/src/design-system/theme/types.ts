@@ -33,7 +33,6 @@ export interface SemanticColors {
   error: string;
   glassTint: string;
   glassStroke: string;
-  criticalContent: string;
 
   // 向后兼容第一阶段 UI 语义别名
   card: string;

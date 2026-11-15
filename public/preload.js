@@ -65,18 +65,14 @@ const {
   getLegacyKeyIv,
   assertDbResult,
   assertBulkDocsResult,
-  getOrCreateCryptoConfig,
   getKeyIv,
   encryptValue,
   decryptValue
 } = createCrypto({ getDb: () => vaultDb })
 
 const {
-  isOperationJournal,
-  getVaultDocs,
   exportBackupDocs,
   stripRevision,
-  removeDocsStrictly,
   insertDocsStrictly,
   createOperationBackups,
   readOperationBackups,
@@ -84,13 +80,11 @@ const {
   cleanupOperationBackupsSafely,
   rollbackWebdavRestore,
   importBackupDocs,
-  getBackupSummary,
-  validateBackupData
+  getBackupSummary
 } = createBackup({ assertDbResult, assertBulkDocsResult, getDb: () => vaultDb, getAiVault: () => aiVault })
 
 const {
   migrateAccountDoc,
-  putOriginalDoc,
   rollbackMasterPasswordMigration,
   recoverInterruptedOperations,
   initializeVault,
@@ -120,16 +114,6 @@ const {
 } = createSession({ getKeyIv, migrateLegacyEncryption, getSync: () => mobileSync, getAiVault: () => aiVault })
 
 const {
-  edgeString,
-  edgeAccountValue,
-  getEdgeGroup,
-  getEdgeAccount,
-  edgeGroupPath,
-  serializeEdgeAccount,
-  assertExpectedRevision,
-  encryptEdgeAccountFields,
-  pendingEdgeImports,
-  prunePendingEdgeImports,
   dispatchEdgeRpc
 } = createEdgeRpc({
   assertDbResult,

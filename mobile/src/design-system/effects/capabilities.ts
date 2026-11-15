@@ -2,7 +2,6 @@
 // Android 平台渲染能力与分级策略
 
 import { Platform } from 'react-native';
-import type { GlassQuality } from '../theme/types';
 
 export interface EffectCapabilities {
   apiLevel: number;
@@ -25,20 +24,4 @@ export function baseAndroidCapabilities(): EffectCapabilities {
     isPowerSaveMode: false,
     lowEndDevice: false,
   };
-}
-
-export function canEnhanceGlass(
-  quality: GlassQuality,
-  cap: EffectCapabilities,
-  reduceMotion: boolean,
-  reduceTransparency: boolean,
-): boolean {
-  return (
-    quality === 'enhanced' &&
-    cap.verifiedBackdropRenderer &&
-    !cap.lowEndDevice &&
-    !cap.isPowerSaveMode &&
-    !reduceMotion &&
-    !reduceTransparency
-  );
 }

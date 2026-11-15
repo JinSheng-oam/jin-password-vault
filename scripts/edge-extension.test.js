@@ -45,7 +45,7 @@ const withDom = (html, callback) => {
   }
 }
 
-test('credential copy fetches on demand, rejects locked access, and releases password after clipboard failure', async () => {
+test('credential copy fetches on demand, rejects locked access, and releases password after clipboard failure', async t => {
   const previousChrome = global.chrome
   const previousNavigator = Object.getOwnPropertyDescriptor(global, 'navigator')
   let locked = false
@@ -71,7 +71,8 @@ test('credential copy fetches on demand, rejects locked access, and releases pas
     copied = value
   } } } })
   try {
-    const { copyAccountField } = loadSourceModule('edge-extension/src/ui-api.js')
+    const { copyAccountField, cancelScheduledClipboardClear } = loadSourceModule('edge-extension/src/ui-api.js')
+    t.after(cancelScheduledClipboardClear)
     assert.equal(requested, 0)
     await copyAccountField('test', 'password')
     assert.equal(copied, 'test-secret')
@@ -328,8 +329,9 @@ test('content script recognizes standalone 2FA TOTP fields and fills verificatio
   })
 })
 
-test('extension clipboard auto-clear removes only untouched copied secret', async () => {
+test('extension clipboard auto-clear removes only untouched copied secret', async t => {
   const { copySensitiveText, clearClipboardIfMatchesDigest, cancelScheduledClipboardClear } = loadSourceModule('edge-extension/src/ui-api.js')
+  t.after(cancelScheduledClipboardClear)
   let board = ''
   const clipboardApi = {
     writeText: async (text) => { board = text },
@@ -351,5 +353,4 @@ test('extension clipboard auto-clear removes only untouched copied secret', asyn
   const wiped = await clearClipboardIfMatchesDigest(digest, clipboardApi)
   assert.equal(wiped, false)
   assert.equal(board, 'user-copied-other-text', '用户覆盖剪贴板后不得误删内容')
-  cancelScheduledClipboardClear()
 })

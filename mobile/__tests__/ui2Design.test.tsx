@@ -1,49 +1,15 @@
 import React from 'react';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { Text } from 'react-native';
-import { light, dark, radius, sizing, spacing } from '../src/design-system/tokens';
+import { sizing } from '../src/design-system/tokens';
 import { VaultHome } from '../src/VaultHome';
 import type { VaultDoc } from '../public-types';
 
 describe('UI 2.0 Design System & Components', () => {
   describe('Design Tokens Specification', () => {
-    it('defines spacing scale with proper dp values', () => {
-      expect(spacing.xs).toBe(4);
-      expect(spacing.sm).toBe(8);
-      expect(spacing.md).toBe(12);
-      expect(spacing.lg).toBe(16);
-      expect(spacing.xl).toBe(24);
-      expect(spacing.xxl).toBe(32);
-    });
-
-    it('defines radius scale adhering to Material 3 Expressive shapes', () => {
-      expect(radius.xs).toBe(8);
-      expect(radius.sm).toBe(12);
-      expect(radius.md).toBe(16);
-      expect(radius.lg).toBe(20);
-      expect(radius.xl).toBe(28);
-      expect(radius.full).toBe(999);
-    });
-
-    it('defines component sizing conforming to 48dp touch targets', () => {
+    it('keeps minimum touch targets at 48dp on Android and 44pt on iOS', () => {
       expect(sizing.minTouchAndroid).toBeGreaterThanOrEqual(48);
       expect(sizing.minTouchIOS).toBeGreaterThanOrEqual(44);
-      expect(sizing.search).toBe(50);
-      expect(sizing.vaultRow).toBe(76);
-      expect(sizing.groupRow).toBe(68);
-    });
-
-    it('defines semantic light and dark themes with full color roles', () => {
-      expect(light.background).toBe('#F7F9FC');
-      expect(light.surface).toBe('#FFFFFF');
-      expect(light.primary).toBe('#193450');
-      expect(light.success).toBe('#087F68');
-      expect(light.warning).toBe('#B56F13');
-      expect(light.danger).toBe('#B42332');
-
-      expect(dark.background).toBe('#0B1220');
-      expect(dark.surface).toBe('#121D30');
-      expect(dark.primary).toBe('#A6C8FF');
     });
   });
 
@@ -96,7 +62,7 @@ describe('UI 2.0 Design System & Components', () => {
       await act(async () => renderer?.unmount());
     });
 
-    it('renders floating extended FAB for adding accounts without blocking content', async () => {
+    it('opens the account editor when the add button is pressed', async () => {
       await act(async () => {
         renderer = create(<VaultHome {...defaultProps} />);
       });

@@ -4,6 +4,7 @@ const path = require('node:path')
 const http = require('node:http')
 const crypto = require('node:crypto')
 const { chromium } = require('@playwright/test')
+const { screenshot, refreshOnForeground } = require('./fixtures/edge-e2e-helpers')
 const core = require('../public/mobile-sync-core')
 const journal = require('../public/mobile-sync-journal')
 
@@ -35,9 +36,8 @@ const resolveBrowserExecutable = () => {
 
 async function run () {
   const root = path.resolve(__dirname, '..')
-  const artifacts = process.env.EDGE_E2E_ARTIFACTS || path.join(root, 'artifacts/qa')
   const temporary = path.join(root, 'tmp')
-  fs.mkdirSync(artifacts, { recursive: true }); fs.mkdirSync(temporary, { recursive: true })
+  fs.mkdirSync(temporary, { recursive: true })
   const profile = fs.mkdtempSync(path.join(temporary, 'edge-webdav-e2e-'))
   const files = new Map(); let version = 0; let online = true; let loginSubmitted = false
   const server = http.createServer(async (request, response) => {
@@ -95,7 +95,7 @@ async function run () {
     await dialog.getByRole('checkbox', { name: '允许受信任局域网 HTTP' }).check()
     await dialog.getByLabel('密码库主密码', { exact: true }).fill('fixture-master-password')
     await dialog.getByLabel('再次输入主密码', { exact: true }).fill('fixture-master-password')
-    await panel.screenshot({ path: path.join(artifacts, 'edge-webdav-setup.png'), animations: 'disabled' })
+    await screenshot(panel, 'edge-webdav-setup.png', { animations: 'disabled' })
     await dialog.getByRole('button', { name: '创建并启用独立同步' }).click()
     try { await dialog.waitFor({ state: 'hidden', timeout: 10000 }) } catch (failure) {
       throw new Error(`${failure.message}\nWebDAV dialog: ${await dialog.innerText()}`)
@@ -123,7 +123,7 @@ async function run () {
     assert.equal(await submitImport.isDisabled(), true)
     await importDialog.getByRole('checkbox', { name: '另存 虚构变更' }).check()
     assert.equal(await importDialog.getByRole('button', { name: '导入 1 条' }).isEnabled(), true)
-    await panel.screenshot({ path: path.join(artifacts, 'edge-csv-review.png'), animations: 'disabled' })
+    await screenshot(panel, 'edge-csv-review.png', { animations: 'disabled' })
     await importDialog.getByRole('button', { name: /^取\s*消$/ }).click()
     const login = await context.newPage()
     await login.goto(url + '/login')
@@ -159,11 +159,7 @@ async function run () {
     const stored = await panel.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)))
     for (const secret of ['fixture-master-password', 'fixture-dav-password', 'fixture-account-password', 'fixture-login-user']) assert.ok(!stored.includes(secret))
     await dialog.waitFor()
-    await panel.waitForFunction(() => {
-      const dialog = document.querySelector('.webdav-modal')
-      return dialog && getComputedStyle(dialog).opacity === '1' && !dialog.className.includes('ant-zoom-appear')
-    })
-    await panel.screenshot({ path: path.join(artifacts, 'edge-webdav-connected.png'), animations: 'disabled' })
+    await screenshot(panel, 'edge-webdav-connected.png', { animations: 'disabled' })
     online = false
     await dialog.getByRole('button', { name: '立即同步' }).click()
     await dialog.getByText(/WebDAV 服务暂不可用/).first().waitFor()
@@ -195,11 +191,9 @@ async function run () {
     assert.equal(timeoutState.result.preferences.autoLockMinutes, 1, '设置界面保存的无操作时长必须持久化')
     const timeoutDeadline = timeoutState.result.session.expiresAt
     assert.ok(timeoutDeadline > Date.now() && timeoutDeadline - Date.now() <= 61_000, '保存超时后应按新的 1 分钟时长重新计时')
-    await panel.waitForTimeout(5200)
-    const afterRefresh = await panel.evaluate(async () => chrome.runtime.sendMessage({
-      source: 'utpm-ui', type: 'GET_STATE', payload: {}
-    }))
-    assert.equal(afterRefresh.result.session.expiresAt, timeoutDeadline, '侧栏状态轮询不得延长空闲超时')
+    const afterRefresh = await refreshOnForeground(panel)
+    assert.equal(afterRefresh.ok, true)
+    assert.equal(afterRefresh.result.session.expiresAt, timeoutDeadline, '侧栏刷新状态不得延长空闲超时')
     await panel.evaluate(async () => chrome.runtime.sendMessage({
       source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMinutes: 5 }
     }))
@@ -210,11 +204,14 @@ async function run () {
     await windowLauncher.setViewportSize({ width: 380, height: 700 })
     await windowLauncher.goto(`chrome-extension://${id}/popup.html`)
     await windowLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
-    const independentWindowPromise = context.waitForEvent('page', page => page.url().startsWith(`chrome-extension://${id}/sidepanel.html`))
+    const independentWindowPromise = context.waitForEvent('page', {
+      predicate: page => page.url().startsWith(`chrome-extension://${id}/sidepanel.html`),
+      timeout: 10000
+    })
     await windowLauncher.getByRole('menuitem', { name: '在独立窗口打开' }).click()
     const independentWindow = await independentWindowPromise
     await independentWindow.getByRole('button', { name: '新增账号' }).waitFor()
-    await independentWindow.screenshot({ path: path.join(artifacts, 'edge-webdav-independent-window.png'), fullPage: true })
+    await screenshot(independentWindow, 'edge-webdav-independent-window.png', { fullPage: true })
     await independentWindow.close()
     await panel.waitForFunction(async () => {
       const response = await chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'GET_STATE', payload: {} })
@@ -237,7 +234,10 @@ async function run () {
     const sidepanelLauncherClosed = sidepanelLauncher.waitForEvent('close', { timeout: 10000 })
     await sidepanelLauncher.getByRole('menuitem', { name: '在侧边栏打开' }).click()
     await sidepanelLauncherClosed
-    await panel.waitForTimeout(300)
+    await panel.waitForFunction(async () => {
+      const { extensionUiHandoff } = await chrome.storage.session.get('extensionUiHandoff')
+      return !extensionUiHandoff
+    })
     const sidepanelHandoffState = await panel.evaluate(async () => chrome.runtime.sendMessage({
       source: 'utpm-ui', type: 'GET_STATE', payload: {}
     }))
@@ -259,7 +259,7 @@ async function run () {
     await restarted.getByRole('button', { name: '新增账号' }).waitFor()
     assert.ok(await restarted.getByRole('button', { name: '虚构 WebDAV 账号 fixture-login-user' }).isVisible())
     assert.ok(await restarted.locator('body').evaluate(body => body.scrollWidth <= body.clientWidth))
-    await restarted.screenshot({ path: path.join(artifacts, 'edge-webdav-restarted-320.png'), fullPage: true })
+    await screenshot(restarted, 'edge-webdav-restarted-320.png', { fullPage: true })
     const original = files.get('/dav/utpm-sync-v1/vault.json').body
     await restarted.getByRole('button', { name: '多端同步中心', exact: true }).click()
     await restarted.getByRole('button', { name: '更换 WebDAV 服务器' }).click()

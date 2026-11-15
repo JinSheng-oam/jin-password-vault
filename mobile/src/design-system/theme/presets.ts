@@ -20,7 +20,6 @@ export const materialLight: SemanticColors = {
   error: '#B42332',
   glassTint: 'rgba(235, 243, 255, 0.75)',
   glassStroke: 'rgba(255, 255, 255, 0.85)',
-  criticalContent: '#FFFFFF',
 
   // 向后兼容第一阶段 UI 语义别名
   card: '#FFFFFF',
@@ -60,7 +59,6 @@ export const materialDark: SemanticColors = {
   error: '#FF8491',
   glassTint: 'rgba(28, 44, 68, 0.70)',
   glassStroke: 'rgba(180, 210, 250, 0.20)',
-  criticalContent: '#121D30',
 
   // 向后兼容第一阶段 UI 语义别名
   card: '#16233B',
@@ -100,7 +98,6 @@ export const glassLight: SemanticColors = {
   error: '#B42332',
   glassTint: 'rgba(255, 255, 255, 0.48)',
   glassStroke: 'rgba(255, 255, 255, 0.90)',
-  criticalContent: '#FFFFFF',
 
   // 向后兼容第一阶段 UI 语义别名
   card: 'rgba(255, 255, 255, 0.70)',
@@ -140,7 +137,6 @@ export const glassDark: SemanticColors = {
   error: '#FF8491',
   glassTint: 'rgba(20, 32, 54, 0.52)',
   glassStroke: 'rgba(255, 255, 255, 0.20)',
-  criticalContent: '#141F31',
 
   // 向后兼容第一阶段 UI 语义别名
   card: 'rgba(20, 31, 50, 0.65)',

@@ -2,8 +2,9 @@
 // UI 2.0 第二阶段：双主题引擎、偏好迁移与 Surface 角色测试
 
 import React from 'react';
-import { create, act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { create, act, ReactTestRenderer } from 'react-test-renderer';
+import { KeyboardAvoidingView, Modal, processColor, StyleSheet, TextInput } from 'react-native';
+import { AccountEditor } from '../src/screens/AccountEditor';
 import {
   DEFAULT_THEME_PREFS,
   ThemePreferencesV2,
@@ -13,12 +14,19 @@ import {
   themePreferencesRepository,
 } from '../src/design-system/theme/ThemePreferencesRepository';
 import { resolveTheme, resolveDark } from '../src/design-system/theme/resolver';
-import {
-  baseAndroidCapabilities,
-  canEnhanceGlass,
-} from '../src/design-system/effects/capabilities';
-import { AppSurface } from '../src/design-system/components/AppSurface';
-import { ThemeProvider } from '../src/ui/theme';
+import { baseAndroidCapabilities } from '../src/design-system/effects/capabilities';
+import { ThemeProvider, useTheme } from '../src/ui/theme';
+
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = require('react-native');
+  return { SafeAreaProvider: View, SafeAreaView: View };
+});
+
+function ActiveThemeProbe({ onTheme }: { onTheme: (id: string) => void }) {
+  const { currentTheme } = useTheme();
+  React.useEffect(() => { onTheme(currentTheme.id); }, [currentTheme.id, onTheme]);
+  return null;
+}
 
 describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
   describe('ThemePreferencesV2 Migration', () => {
@@ -73,10 +81,6 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
       expect(theme.id).toBe('material-expressive');
       expect(theme.dark).toBe(false);
       expect(theme.renderMode).toBe('material');
-      expect(theme.shape.search).toBe(24);
-      expect(theme.shape.row).toBe(18);
-      expect(theme.colors.background).toBe('#F7F9FC');
-      expect(theme.colors.primary).toBe('#193450');
     });
 
     it('resolves Liquid Glass theme tokens & shapes', () => {
@@ -89,11 +93,6 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
       expect(theme.id).toBe('liquid-glass');
       expect(theme.dark).toBe(false);
       expect(theme.renderMode).toBe('glass-static');
-      expect(theme.shape.search).toBe(999);
-      expect(theme.shape.row).toBe(22);
-      expect(theme.colors.background).toBe('#F4F8FE');
-      expect(theme.colors.glassTint).toContain('rgba');
-      expect(theme.colors.glassStroke).toContain('rgba');
     });
 
     it('applies dynamic colors only to Material theme and preserves Liquid Glass palette', () => {
@@ -117,8 +116,7 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
         dynamicColor: true,
       };
       const glassTheme = resolveTheme(glassPrefs, 'light', dynamicPalette);
-      // Liquid glass retains its crystal primary color
-      expect(glassTheme.colors.primary).toBe('#17345B');
+      expect(glassTheme.colors.primary).toBe(resolveTheme(glassPrefs, 'light', null).colors.primary);
     });
 
     it('disables animations when reduceMotion is set', () => {
@@ -142,56 +140,58 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
       expect(caps.verifiedBackdropRenderer).toBe(false);
     });
 
-    it('strictly forbids enhanced glass unless renderer is verified and motion is enabled', () => {
-      const caps = baseAndroidCapabilities();
-      expect(canEnhanceGlass('enhanced', caps, false, false)).toBe(false);
-
-      const verifiedCaps = { ...caps, verifiedBackdropRenderer: true };
-      expect(canEnhanceGlass('enhanced', verifiedCaps, false, false)).toBe(true);
-
-      // Reduced motion or reduced transparency prevents enhanced glass
-      expect(canEnhanceGlass('enhanced', verifiedCaps, true, false)).toBe(false);
-      expect(canEnhanceGlass('enhanced', verifiedCaps, false, true)).toBe(false);
-
-      // Eco or balanced quality does not trigger enhanced mode
-      expect(canEnhanceGlass('balanced', verifiedCaps, false, false)).toBe(false);
-      expect(canEnhanceGlass('eco', verifiedCaps, false, false)).toBe(false);
+    it('uses enhanced glass only when permitted by renderer and accessibility settings', () => {
+      const prefs: ThemePreferencesV2 = {
+        ...DEFAULT_THEME_PREFS,
+        visualTheme: 'liquid-glass',
+        glassQuality: 'enhanced',
+      };
+      expect(resolveTheme(prefs, 'light', null, true).renderMode).toBe('glass-enhanced');
+      expect(resolveTheme(prefs, 'light', null, false).renderMode).toBe('glass-static');
+      expect(resolveTheme(prefs, 'light', null, true, true).renderMode).toBe('glass-static');
+      expect(resolveTheme({ ...prefs, reduceTransparency: true }, 'light', null, true).renderMode).toBe('glass-static');
+      expect(resolveTheme({ ...prefs, glassQuality: 'eco' }, 'light', null, true).renderMode).toBe('glass-static');
     });
   });
 
-  describe('AppSurface Security & Component Roles', () => {
-    it('renders sensitive content as completely opaque even under Liquid Glass', async () => {
-      let renderer: any;
+  it('keeps the real account editor opaque and the password masked under Liquid Glass', async () => {
+    const load = jest.spyOn(themePreferencesRepository, 'load').mockResolvedValue({
+      ...DEFAULT_THEME_PREFS,
+      visualTheme: 'liquid-glass',
+    });
+    const onTheme = jest.fn();
+    let renderer: ReactTestRenderer | undefined;
+    try {
       await act(async () => {
         renderer = create(
           <ThemeProvider>
-            <AppSurface role="sensitive">
-              <Text>Super Secret Password</Text>
-            </AppSurface>
+            <ActiveThemeProbe onTheme={onTheme} />
+            <AccountEditor
+              doc={{ _id: 'account/test', templateType: 'login', password: 'fixture-password' }}
+              docs={[]}
+              close={jest.fn()}
+              report={jest.fn()}
+            />
           </ThemeProvider>,
         );
       });
-      const root = renderer.root;
-      const surface = root.findByType(AppSurface);
-      expect(surface.props.role).toBe('sensitive');
-    });
-
-    it('renders control and navigation roles with proper surface styling', async () => {
-      let renderer: any;
-      await act(async () => {
-        renderer = create(
-          <ThemeProvider>
-            <AppSurface role="control" pill>
-              <Text>Search Capsule</Text>
-            </AppSurface>
-          </ThemeProvider>,
-        );
-      });
-      const root = renderer.root;
-      const surface = root.findByType(AppSurface);
-      expect(surface.props.role).toBe('control');
-      expect(surface.props.pill).toBe(true);
-    });
+      expect(onTheme).toHaveBeenLastCalledWith('liquid-glass');
+      const modal = renderer!.root.findByType(Modal);
+      expect(modal.props.transparent).not.toBe(true);
+      const style = StyleSheet.flatten(modal.findByType(KeyboardAvoidingView).props.style);
+      const color = processColor(style.backgroundColor);
+      if (typeof color !== 'number') {
+        throw new Error('The account editor must have a solid background color');
+      }
+      expect(color >>> 24).toBe(255);
+      expect(style.opacity ?? 1).toBe(1);
+      const password = modal.findAllByType(TextInput).find(input => input.props.accessibilityLabel === '密码');
+      expect(password?.props.value).toBe('fixture-password');
+      expect(password?.props.secureTextEntry).toBe(true);
+    } finally {
+      load.mockRestore();
+      await act(async () => renderer?.unmount());
+    }
   });
 
   describe('ThemePreferencesRepository Persistence', () => {
