@@ -1,10 +1,28 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, Text, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../ui/controls';
+import { AppIcon } from '../ui/icons';
+import { feedback } from '../ui/feedback';
+import { useTheme } from '../ui/theme';
 import type { VaultDoc } from '../../public-types';
 import { pathOf } from '../vaultPresentation';
 import { s } from '../ui/appStyles';
+
+interface TreeGroupRow {
+  doc: VaultDoc;
+  depth: number;
+  hasChildren: boolean;
+  childCount: number;
+}
 
 export function GroupPicker({
   docs,
@@ -20,13 +38,78 @@ export function GroupPicker({
   exclude?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  // 默认所有父分组收起（仅记录已展开节点）
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const { currentTheme } = useTheme();
+  const c = currentTheme.colors;
+  const isGlass = currentTheme.id === 'liquid-glass';
+
   const groups = useMemo(
     () =>
       docs
         .filter(d => d._id.startsWith('group/') && d._id !== exclude)
-        .sort((a, b) => pathOf(a, docs).localeCompare(pathOf(b, docs))),
+        .sort((a, b) => {
+          const sa = typeof a.sort === 'number' ? a.sort : 0;
+          const sb = typeof b.sort === 'number' ? b.sort : 0;
+          if (sa !== sb) return sa - sb;
+          return (a.name || '').localeCompare(b.name || '');
+        }),
     [docs, exclude],
   );
+
+  const treeRows = useMemo<TreeGroupRow[]>(() => {
+    const groupIds = new Set(groups.map(g => g._id));
+    const childrenMap = new Map<string, VaultDoc[]>();
+    const roots: VaultDoc[] = [];
+
+    for (const g of groups) {
+      if (g.parentId && groupIds.has(g.parentId)) {
+        const list = childrenMap.get(g.parentId) || [];
+        list.push(g);
+        childrenMap.set(g.parentId, list);
+      } else {
+        roots.push(g);
+      }
+    }
+
+    const result: TreeGroupRow[] = [];
+    const visited = new Set<string>();
+    const traverse = (node: VaultDoc, depth: number) => {
+      if (visited.has(node._id)) return;
+      visited.add(node._id);
+      const children = childrenMap.get(node._id) || [];
+      result.push({
+        doc: node,
+        depth,
+        hasChildren: children.length > 0,
+        childCount: children.length,
+      });
+      if (expanded[node._id]) {
+        for (const child of children) {
+          traverse(child, depth + 1);
+        }
+      }
+    };
+
+    for (const root of roots) {
+      traverse(root, 0);
+    }
+    return result;
+  }, [groups, expanded]);
+
+  const query = search.trim().toLowerCase();
+  const searchResults = useMemo(() => {
+    if (!query) return [];
+    return groups
+      .filter(g => {
+        const name = (g.name || '').toLowerCase();
+        const fullPath = pathOf(g, docs).toLowerCase();
+        return name.includes(query) || fullPath.includes(query);
+      })
+      .sort((a, b) => pathOf(a, docs).localeCompare(pathOf(b, docs)));
+  }, [docs, groups, query]);
+
   const selectedTitle = useMemo(
     () =>
       pathOf(
@@ -35,57 +118,274 @@ export function GroupPicker({
       ) || (allowRoot ? '顶级分组' : '选择分组'),
     [docs, value, allowRoot],
   );
+
+  const openModal = () => {
+    setSearch('');
+    setExpanded({});
+    setOpen(true);
+  };
+
+  const closeModal = () => {
+    setOpen(false);
+  };
+
+  const selectGroup = (id: string) => {
+    feedback.light();
+    onChange(id);
+    setOpen(false);
+  };
+
+  const toggleExpand = (id: string) => {
+    feedback.light();
+    setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
     <View style={s.field}>
-      <Text style={s.label}>{allowRoot ? '父分组' : '所属分组'}</Text>
+      <Text style={[s.label, { color: c.ink }]}>
+        {allowRoot ? '父分组' : '所属分组'}
+      </Text>
       <Button
         secondary
         icon="folder"
         title={selectedTitle}
-        onPress={() => setOpen(true)}
+        onPress={openModal}
       />
       <Modal
         visible={open}
         transparent
         animationType="slide"
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={closeModal}
       >
         <SafeAreaProvider>
           <View style={s.scrim}>
             <SafeAreaView
               edges={['bottom', 'left', 'right']}
-              style={s.sheet}
+              style={[
+                s.sheet,
+                {
+                  backgroundColor: c.surface,
+                  borderTopColor: c.line,
+                  maxHeight: '82%',
+                },
+              ]}
             >
               <View style={s.sheetHandle} />
-              <Text style={s.h2}>选择分组</Text>
-              <ScrollView contentContainerStyle={s.pickerOptions}>
-                {allowRoot ? (
-                  <Button
-                    secondary
-                    selected={!value}
-                    icon={!value ? 'check' : 'folder'}
-                    title="顶级分组"
-                    onPress={() => {
-                      onChange('');
-                      setOpen(false);
-                    }}
-                  />
+              <Text style={[s.h2, { color: c.ink }]}>选择分组</Text>
+
+              <View
+                style={[
+                  styles.searchBox,
+                  {
+                    backgroundColor: currentTheme.dark
+                      ? 'rgba(30, 41, 59, 0.72)'
+                      : '#F1F5F9',
+                    borderColor: currentTheme.dark
+                      ? 'rgba(148, 163, 184, 0.36)'
+                      : '#CBD5E1',
+                    borderRadius: isGlass ? 16 : 12,
+                  },
+                ]}
+              >
+                <AppIcon name="search" size={17} color={c.muted} />
+                <TextInput
+                  accessibilityLabel="搜索分组"
+                  placeholder="搜索分组名称…"
+                  placeholderTextColor={c.muted}
+                  value={search}
+                  onChangeText={setSearch}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.searchInput, { color: c.ink }]}
+                />
+                {search.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="清空分组搜索"
+                    hitSlop={8}
+                    onPress={() => setSearch('')}
+                  >
+                    <Text style={[styles.clearText, { color: c.primary }]}>
+                      清空
+                    </Text>
+                  </Pressable>
                 ) : null}
-                {groups.map(group => (
-                  <Button
-                    key={group._id}
-                    secondary
-                    selected={value === group._id}
-                    icon={value === group._id ? 'check' : 'folder'}
-                    title={pathOf(group, docs)}
-                    onPress={() => {
-                      onChange(group._id);
-                      setOpen(false);
-                    }}
-                  />
-                ))}
+              </View>
+
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={s.pickerOptions}
+              >
+                {allowRoot && !query ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="顶级分组"
+                    accessibilityState={{ selected: !value }}
+                    onPress={() => selectGroup('')}
+                    style={({ pressed }) => [
+                      styles.treeRow,
+                      {
+                        backgroundColor: !value
+                          ? c.primaryContainer
+                          : c.surfaceVariant,
+                        borderColor: !value ? c.primary : c.line,
+                        borderRadius: isGlass ? 16 : 12,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon
+                      name={!value ? 'check' : 'folder'}
+                      size={18}
+                      color={!value ? c.primary : c.muted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.rowTitle,
+                        {
+                          color: !value ? c.primary : c.ink,
+                          fontWeight: !value ? '700' : '600',
+                        },
+                      ]}
+                    >
+                      顶级分组
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {query ? (
+                  searchResults.length > 0 ? (
+                    searchResults.map(group => {
+                      const selected = value === group._id;
+                      const label = pathOf(group, docs);
+                      return (
+                        <Pressable
+                          key={group._id}
+                          accessibilityRole="button"
+                          accessibilityLabel={'选择分组 ' + label}
+                          accessibilityState={{ selected }}
+                          onPress={() => selectGroup(group._id)}
+                          style={({ pressed }) => [
+                            styles.treeRow,
+                            {
+                              backgroundColor: selected
+                                ? c.primaryContainer
+                                : c.surfaceVariant,
+                              borderColor: selected ? c.primary : c.line,
+                              borderRadius: isGlass ? 16 : 12,
+                            },
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <AppIcon
+                            name={selected ? 'check' : 'folder'}
+                            size={18}
+                            color={selected ? c.primary : c.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.rowTitle,
+                              {
+                                color: selected ? c.primary : c.ink,
+                                fontWeight: selected ? '700' : '600',
+                              },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })
+                  ) : (
+                    <Text style={[styles.emptyText, { color: c.muted }]}>
+                      没有找到匹配的分组
+                    </Text>
+                  )
+                ) : (
+                  treeRows.map(item => {
+                    const selected = value === item.doc._id;
+                    const isExpanded = Boolean(expanded[item.doc._id]);
+                    const label = item.doc.name || '未命名分组';
+                    return (
+                      <View
+                        key={item.doc._id}
+                        style={[
+                          styles.treeRow,
+                          {
+                            marginLeft: Math.min(item.depth * 18, 54),
+                            backgroundColor: selected
+                              ? c.primaryContainer
+                              : c.surfaceVariant,
+                            borderColor: selected ? c.primary : c.line,
+                            borderRadius: isGlass ? 16 : 12,
+                          },
+                        ]}
+                      >
+                        {item.hasChildren ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              (isExpanded ? '收起子分组 ' : '展开子分组 ') + label
+                            }
+                            hitSlop={8}
+                            onPress={() => toggleExpand(item.doc._id)}
+                            style={styles.chevronBtn}
+                          >
+                            <View
+                              style={{
+                                transform: [
+                                  { rotate: isExpanded ? '90deg' : '0deg' },
+                                ],
+                              }}
+                            >
+                              <AppIcon name="right" size={14} color={c.muted} />
+                            </View>
+                          </Pressable>
+                        ) : (
+                          <View style={styles.chevronSpacer} />
+                        )}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={'选择分组 ' + pathOf(item.doc, docs)}
+                          accessibilityState={{ selected }}
+                          onPress={() => selectGroup(item.doc._id)}
+                          style={({ pressed }) => [
+                            styles.rowSelectArea,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <AppIcon
+                            name={selected ? 'check' : 'folder'}
+                            size={18}
+                            color={selected ? c.primary : c.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.rowTitle,
+                              {
+                                color: selected ? c.primary : c.ink,
+                                fontWeight: selected ? '700' : '600',
+                              },
+                            ]}
+                          >
+                            {label}
+                          </Text>
+                          {item.hasChildren ? (
+                            <Text style={[styles.childBadge, { color: c.muted }]}>
+                              {item.childCount}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                )}
               </ScrollView>
-              <Button secondary title="返回" onPress={() => setOpen(false)} />
+
+              <Button secondary title="返回" onPress={closeModal} />
             </SafeAreaView>
           </View>
         </SafeAreaProvider>
@@ -93,3 +393,61 @@ export function GroupPicker({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderWidth: 1.2,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 8,
+  },
+  clearText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  treeRow: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  chevronBtn: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chevronSpacer: {
+    width: 10,
+  },
+  rowSelectArea: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+  },
+  rowTitle: {
+    flex: 1,
+    fontSize: 14.5,
+  },
+  childBadge: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  emptyText: {
+    textAlign: 'center',
+    paddingVertical: 20,
+    fontSize: 14,
+  },
+  pressed: { opacity: 0.65 },
+});

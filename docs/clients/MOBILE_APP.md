@@ -74,7 +74,7 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 **保存格式：UTF-8 with BOM | CRLF**（`scripts/build-mobile.ps1`）
 
 ```powershell
-& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview -JdkPath 'D:\app\jdk'
+& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview -JdkPath 'D:\DevTools\Java\jdk-21.0.8'
 ```
 
 该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包（`artifacts/password-vault-<版本>-preview-arm64-v8a.apk`，当前 `versionName=2.3.0`、`versionCode=18`），模拟器可传 `-Architecture x86_64`。测试签名预览包仅供个人验收；同版本重打包时需同时核对版本号、APK SHA-256 与安装状态。原生测试使用 `testDebugUnitTest` 任务，与正式包共用 Kotlin 源码。

@@ -1,9 +1,10 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, ToastAndroid, View } from 'react-native';
+import { Alert, StyleSheet, Switch, Text, ToastAndroid, View } from 'react-native';
 import { computeTotp, native, parseTotpInput, vault } from "../vault";
-import { colors as C, radius, spacing } from "../ui/theme";
+import { colors as C, radius, spacing, useTheme } from "../ui/theme";
 import { Button, Field, SectionHeading } from "../ui/controls";
+import { LiquidGlassSegmentedControl } from "../ui/LiquidGlassSegmentedControl";
 import { ModalScreen } from "../ui/ScreenLayout";
 import type { VaultDoc } from "../../public-types";
 import { Report } from '../vaultPresentation';
@@ -98,13 +99,24 @@ export function AccountEditor({
       }
     });
   const templateType = entryType(draft);
+  const { currentTheme, preferences } = useTheme();
+  const isGlass = currentTheme.id === 'liquid-glass';
   return (
     <ModalScreen
       title={original ? '账号详情' : '新增账号'}
       close={close}
       onInteract={() => native.touch().catch(() => {})}
     >
-      <View style={s.card}>
+      <View
+        style={[
+          s.card,
+          {
+            backgroundColor: currentTheme.colors.surface,
+            borderColor: currentTheme.colors.line,
+            borderRadius: isGlass ? 20 : 16,
+          },
+        ]}
+      >
         <View style={editorStyles.badgeRow}>
           <View style={editorStyles.typeBadge}>
             <Text style={editorStyles.typeBadgeText}>{typeLabel(draft)}</Text>
@@ -117,37 +129,32 @@ export function AccountEditor({
         </View>
 
         <View style={s.field}>
-          <Text style={s.label}>记录模板</Text>
-          <View style={s.templateChips}>
-            {[
-              { id: 'login', label: '登录凭证' },
-              { id: 'card', label: '银行卡' },
-              { id: 'note', label: '安全笔记' },
-              { id: 'identity', label: '身份信息' },
-            ].filter(t => !original || t.id === templateType).map(t => {
-              const isSelected = templateType === t.id;
-              return (
-                <Pressable
-                  key={t.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={'切换模板为' + t.label}
-                  accessibilityState={{ selected: isSelected }}
-                  hitSlop={4}
-                  onPress={() => update('templateType', t.id)}
-                  style={[s.templateChip, isSelected && s.selectedTemplateChip]}
-                >
-                  <Text
-                    style={[
-                      s.templateChipText,
-                      isSelected && s.selectedTemplateChipText,
-                    ]}
-                  >
-                    {t.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Text style={[s.label, { color: currentTheme.colors.ink }]}>记录模板</Text>
+          {!original ? (
+            <LiquidGlassSegmentedControl
+              options={[
+                { value: 'login', label: '登录凭证', accessibilityLabel: '切换模板为登录凭证' },
+                { value: 'card', label: '银行卡', accessibilityLabel: '切换模板为银行卡' },
+                { value: 'note', label: '安全笔记', accessibilityLabel: '切换模板为安全笔记' },
+                { value: 'identity', label: '身份信息', accessibilityLabel: '切换模板为身份信息' },
+              ]}
+              value={String(templateType)}
+              onChange={next => update('templateType', next)}
+              isGlass={isGlass}
+              dark={currentTheme.dark}
+              opaque={preferences.reduceTransparency || preferences.glassQuality === 'eco'}
+              enhanced={preferences.glassQuality === 'enhanced'}
+              primaryColor={currentTheme.colors.primary}
+            />
+          ) : (
+            <View style={s.templateChips}>
+              <View style={[s.templateChip, s.selectedTemplateChip]}>
+                <Text style={[s.templateChipText, s.selectedTemplateChipText]}>
+                  {typeLabel(draft)}
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
 
         {templateType === 'card' ? (
@@ -366,14 +373,14 @@ export function AccountEditor({
               </Text>
             ) : null}
             <View style={s.row}>
-              <View style={s.grow}>
+              <View style={s.actionGridCell}>
                 <Button
                   secondary
                   title={shown ? '隐藏密码' : '显示密码'}
                   onPress={() => setShown(!shown)}
                 />
               </View>
-              <View style={s.grow}>
+              <View style={s.actionGridCell}>
                 <Button
                   secondary
                   title="复制密码"
@@ -384,10 +391,11 @@ export function AccountEditor({
               </View>
             </View>
             <View style={s.row}>
-              <View style={s.grow}>
+              <View style={s.actionGridCell}>
                 <Button
                   secondary
-                  title={`生成 ${genOptions.length} 位随机密码`}
+                  icon="key"
+                  title="随机密码"
                   onPress={() =>
                     report(async () => {
                       update('password', await generateConfiguredPassword(genOptions));
@@ -396,10 +404,11 @@ export function AccountEditor({
                   }
                 />
               </View>
-              <View style={s.grow}>
+              <View style={s.actionGridCell}>
                 <Button
                   secondary
-                  title={generatorOpen ? '收起生成规则' : '生成规则'}
+                  icon="settings"
+                  title={generatorOpen ? '收起规则' : '生成规则'}
                   onPress={() => setGeneratorOpen(prev => !prev)}
                 />
               </View>

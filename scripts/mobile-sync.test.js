@@ -662,6 +662,37 @@ test('WebDAV capability probe rejects servers ignoring conditional writes and CA
   } finally { await server.close(); await unsafe.close() }
 })
 
+test('WebDAV capability probe accepts second-granularity mtime+size ETags while still rejecting static ETags', async () => {
+  const makeProbeTransport = staticEtag => {
+    const files = new Map()
+    const request = async (method, url, headers = {}, body = '') => {
+      if (method === 'MKCOL') return { status: 201, headers: {}, body: '' }
+      const current = files.get(url)
+      if (method === 'GET') {
+        if (!current) return { status: 404, headers: {}, body: '' }
+        return { status: 200, headers: { etag: current.etag }, body: current.body }
+      }
+      if (method === 'PUT') {
+        if ((headers['If-None-Match'] === '*' && current) || (headers['If-Match'] && headers['If-Match'] !== current?.etag)) {
+          return { status: 412, headers: {}, body: '' }
+        }
+        const etag = staticEtag ? '"static-etag"' : `"6afa7f3e-${Buffer.byteLength(body).toString(16)}"`
+        files.set(url, { body, etag })
+        return { status: current ? 204 : 201, headers: { etag }, body: '' }
+      }
+      if (method === 'DELETE') {
+        files.delete(url)
+        return { status: 204, headers: {}, body: '' }
+      }
+      return { status: 405, headers: {}, body: '' }
+    }
+    return createTransport(request, 'https://dav.example.invalid/dav/', () => 'probe-id')
+  }
+  const openlistLike = await makeProbeTransport(false).probe()
+  assert.equal(openlistLike.writeMode, 'conditional')
+  await assert.rejects(makeProbeTransport(true).probe(), /版本标识没有随写入变化/)
+})
+
 test('WebDAV object transport creates, reads and protects immutable journal files in both write modes', async () => {
   const conditional = await serverFixture()
   const locking = await serverFixture(true, true)

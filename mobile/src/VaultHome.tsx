@@ -1,13 +1,16 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Dimensions,
+  findNodeHandle,
   FlatList,
   LayoutAnimation,
   Modal,
   PanResponder,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,9 +24,11 @@ import { colors, radius, sizing, spacing, useTheme } from './ui/theme';
 import { AppIcon } from './ui/icons';
 import type { IconName } from './ui/icons';
 import { feedback } from './ui/feedback';
+import { AmbientBackdrop } from './ui/AmbientBackdrop';
+import { DraggableGlassFab } from './ui/DraggableGlassFab';
 import { LiquidGlassNavigation } from './ui/LiquidGlassNavigation';
+import { QmLiquidGlassView } from './ui/QmLiquidGlassView';
 import { getGlassBottomLayout } from './ui/glassLayout';
-import { LiquidGlassAndroidView } from 'react-native-android-liquid-glass';
 
 if (
   Platform.OS === 'android' &&
@@ -134,7 +139,7 @@ export function VaultTabs({
   ];
 
   const tabList: VaultTab[] = useMemo(() => ['vault', 'groups', 'settings'], []);
-  const currentIndex = tabList.indexOf(tab);
+  const currentIndex = Math.max(0, tabList.indexOf(tab));
 
   const switchTab = useCallback(
     (nextTab: VaultTab) => {
@@ -150,54 +155,111 @@ export function VaultTabs({
   );
 
   const [capsuleLayout, setCapsuleLayout] = useState<{ x: number; width: number }>({
-    x: 16,
-    width: Dimensions.get('window').width - 32,
+    x: 20,
+    width: Math.max(240, Dimensions.get('window').width - 40),
   });
+
+  const innerPadding = 10;
+  const usableWidth = Math.max(120, capsuleLayout.width - innerPadding * 2);
+  const slotWidth = usableWidth / tabList.length;
+  const lensWidth = Math.max(76, slotWidth + 6);
+  const lensXForIndex = useCallback(
+    (index: number) =>
+      innerPadding + index * slotWidth + (slotWidth - lensWidth) / 2,
+    [lensWidth, slotWidth],
+  );
+  const lensX = useRef(new Animated.Value(lensXForIndex(currentIndex))).current;
+  const [navInteracting, setNavInteracting] = useState(false);
+  const pressingRef = useRef(false);
+  const draggingRef = useRef(false);
+  const syncInteracting = useCallback(() => {
+    setNavInteracting(pressingRef.current || draggingRef.current);
+  }, []);
+
+  useEffect(() => {
+    Animated.spring(lensX, {
+      toValue: lensXForIndex(currentIndex),
+      useNativeDriver: true,
+      damping: 18,
+      stiffness: 220,
+      mass: 0.8,
+    }).start();
+  }, [currentIndex, lensX, lensXForIndex]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          return (
-            Math.abs(gestureState.dx) > 10 &&
-            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.2
-          );
+        onMoveShouldSetPanResponder: (_, gestureState) =>
+          Math.abs(gestureState.dx) > 6 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.1,
+        onPanResponderGrant: () => {
+          draggingRef.current = true;
+          syncInteracting();
+          feedback.light();
         },
-        onPanResponderGrant: () => {},
         onPanResponderMove: (_, gestureState) => {
-          const width = capsuleLayout.width;
-          if (width > 0 && gestureState.moveX > 0) {
-            const screenWidth = Dimensions.get('window').width;
-            const capsuleLeft = Math.max(0, (screenWidth - width) / 2);
-            const touchX = gestureState.moveX - capsuleLeft;
-            const fraction = Math.max(0, Math.min(0.999, touchX / width));
-            const targetIdx = Math.floor(fraction * tabList.length);
-            const targetTab = tabList[targetIdx];
-            if (targetTab && targetTab !== tab) {
-              switchTab(targetTab);
-            }
-          }
+          const minX = lensXForIndex(0);
+          const maxX = lensXForIndex(tabList.length - 1);
+          const nextX = Math.max(
+            minX,
+            Math.min(maxX, lensXForIndex(currentIndex) + gestureState.dx),
+          );
+          lensX.setValue(nextX);
         },
         onPanResponderRelease: (_, gestureState) => {
-          if (gestureState.dx < -25 || gestureState.vx < -0.25) {
-            if (currentIndex < tabList.length - 1) {
-              switchTab(tabList[currentIndex + 1]);
-            }
-          } else if (gestureState.dx > 25 || gestureState.vx > 0.25) {
-            if (currentIndex > 0) {
-              switchTab(tabList[currentIndex - 1]);
-            }
+          draggingRef.current = false;
+          syncInteracting();
+          const minX = lensXForIndex(0);
+          const maxX = lensXForIndex(tabList.length - 1);
+          const projected = Math.max(
+            minX,
+            Math.min(
+              maxX,
+              lensXForIndex(currentIndex) +
+                gestureState.dx +
+                gestureState.vx * 60,
+            ),
+          );
+          const targetIdx = Math.max(
+            0,
+            Math.min(
+              tabList.length - 1,
+              Math.round((projected - minX) / Math.max(1, slotWidth)),
+            ),
+          );
+          const targetTab = tabList[targetIdx];
+          if (targetTab && targetTab !== tab) {
+            switchTab(targetTab);
+          } else {
+            Animated.spring(lensX, {
+              toValue: lensXForIndex(currentIndex),
+              useNativeDriver: true,
+              damping: 18,
+              stiffness: 220,
+              mass: 0.8,
+            }).start();
           }
         },
+        onPanResponderTerminate: () => {
+          draggingRef.current = false;
+          syncInteracting();
+          Animated.spring(lensX, {
+            toValue: lensXForIndex(currentIndex),
+            useNativeDriver: true,
+            damping: 18,
+            stiffness: 220,
+            mass: 0.8,
+          }).start();
+        },
       }),
-    [capsuleLayout.width, currentIndex, switchTab, tab, tabList],
+    [currentIndex, lensX, lensXForIndex, slotWidth, switchTab, syncInteracting, tab, tabList],
   );
 
   if (isGlass) {
     const isDark = currentTheme.dark;
     const activeColor = isDark ? '#93C5FD' : '#2563EB';
-    const inactiveColor = isDark ? '#94A3B8' : '#64748B';
+    const inactiveColor = isDark ? '#CBD5E1' : '#334155';
 
     return (
       <LiquidGlassNavigation
@@ -205,20 +267,19 @@ export function VaultTabs({
         dark={isDark}
         reduceTransparency={preferences.reduceTransparency}
         bottomInset={glassLayout.navBottom}
+        lensX={lensX}
+        lensWidth={lensWidth}
+        interacting={navInteracting}
       >
         <View
           {...panResponder.panHandlers}
           onLayout={e =>
             setCapsuleLayout({
               x: e.nativeEvent.layout.x,
-              width: e.nativeEvent.layout.width,
+              width: e.nativeEvent.layout.width + innerPadding * 2,
             })
           }
-          style={[
-            {
-              flex: 1,
-            },
-          ]}
+          style={styles.glassTabsTouchArea}
         >
           <View style={styles.tabsRow} accessibilityRole="tablist">
             {tabs.map(item => {
@@ -229,22 +290,18 @@ export function VaultTabs({
                   accessibilityRole="tab"
                   accessibilityLabel={item.title}
                   accessibilityState={{ selected }}
+                  onPressIn={() => {
+                    pressingRef.current = true;
+                    syncInteracting();
+                  }}
+                  onPressOut={() => {
+                    pressingRef.current = false;
+                    syncInteracting();
+                  }}
                   onPress={() => switchTab(item.id)}
                   style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
                 >
-                  <View
-                    style={[
-                      styles.glassIndicator,
-                      selected && {
-                        backgroundColor: isDark
-                          ? 'rgba(99, 102, 241, 0.22)'
-                          : 'rgba(37, 99, 235, 0.10)',
-                        borderColor: isDark
-                          ? 'rgba(129, 140, 248, 0.35)'
-                          : 'rgba(37, 99, 235, 0.22)',
-                      },
-                    ]}
-                  >
+                  <View style={styles.glassIndicator}>
                     <AppIcon
                       name={selected ? item.selectedIcon || item.icon : item.icon}
                       size={20}
@@ -257,7 +314,7 @@ export function VaultTabs({
                       {
                         fontSize: 11,
                         color: selected ? activeColor : inactiveColor,
-                        fontWeight: selected ? '700' : '500',
+                        fontWeight: selected ? '700' : '600',
                       },
                     ]}
                   >
@@ -303,10 +360,15 @@ export function VaultTabs({
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
               <View
+                collapsable={false}
                 style={[
                   styles.tabIndicator,
-                  selected && {
-                    backgroundColor: c.primaryContainer,
+                  {
+                    borderRadius: 16,
+                    overflow: 'hidden',
+                    borderWidth: selected ? 1 : 0,
+                    borderColor: selected ? c.primaryContainer : 'transparent',
+                    backgroundColor: selected ? c.primaryContainer : 'transparent',
                   },
                 ]}
               >
@@ -370,7 +432,23 @@ export function VaultHome(props: VaultHomeProps) {
   const glassLayout = getGlassBottomLayout(0);
   const [width, setWidth] = useState(390);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [topPanelHeight, setTopPanelHeight] = useState(118);
+  const [searchRect, setSearchRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [menuAccount, setMenuAccount] = useState<VaultDoc | null>(null);
+  const backdropRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [backdropTag, setBackdropTag] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    const tag = findNodeHandle(backdropRef.current);
+    if (tag && tag !== backdropTag) {
+      setBackdropTag(tag);
+    }
+  }, [backdropTag, isGlass]);
 
   const shortcuts = useMemo(
     () => props.summaries.filter(account => account.favorite),
@@ -394,17 +472,6 @@ export function VaultHome(props: VaultHomeProps) {
     !props.selectedGroup &&
     !props.favoritesOnly &&
     !props.selectedTag;
-
-  const selectedGroup = props.groups.find(
-    group => group._id === props.selectedGroup,
-  );
-  const heading = props.selectedTag
-    ? `#${props.selectedTag}`
-    : props.favoritesOnly
-    ? '收藏账号'
-    : selectedGroup
-    ? selectedGroup.name || '未命名分组'
-    : '全部账号';
 
   const syncSynced = !props.syncWarning && props.syncText.startsWith('已同步');
   const syncLabel = props.syncWarning
@@ -467,9 +534,11 @@ export function VaultHome(props: VaultHomeProps) {
     const chipBorder = selected
       ? isGlass
         ? glassAccent
-        : c.primaryContainer
+        : c.primary
       : isGlass
-      ? c.glassStroke
+      ? currentTheme.dark
+        ? 'rgba(191, 219, 254, 0.28)'
+        : 'rgba(148, 163, 184, 0.30)'
       : c.line;
     const chipColor = selected
       ? isGlass
@@ -511,183 +580,242 @@ export function VaultHome(props: VaultHomeProps) {
     );
   };
 
-  return (
-    <View
-      style={[styles.screen, isGlass && { backgroundColor: 'transparent' }]}
-      onLayout={event => setWidth(event.nativeEvent.layout.width)}
-    >
-      {isGlass &&
-      !preferences.reduceTransparency &&
-      preferences.glassQuality !== 'eco' ? (
-        <LiquidGlassAndroidView
-          pointerEvents="none"
-          style={styles.searchGlassLayer}
-          cornerRadius={999}
-          material="regular"
-          overLight={!currentTheme.dark}
-          refractionHeight={preferences.glassQuality === 'enhanced' ? 32 : 0}
-          bevelWidth={8}
-          enableDynamicBackground
-          enableBackdropBlur
-          useShaderPipeline={preferences.glassQuality === 'enhanced'}
-          enableChromaticAberration={false}
-          enableChromaticDispersion={false}
-          globalDownsampleFactor={0.5}
-          enableEdgeHighlight
-          accessibilityMode="auto"
-        />
-      ) : null}
-      {/* 顶部面板：收敛为标题/计数、紧凑同步状态、安全与锁定 */}
-      <View
-        style={[
-          styles.topPanel,
-          isGlass && {
-            backgroundColor: 'transparent',
-            borderBottomWidth: 0,
-          },
-        ]}
-      >
-        <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>密码库</Text>
-            <View style={styles.countBadge}>
-              <Text style={styles.countBadgeText}>
-                {props.summaries.length}
-              </Text>
-            </View>
-          </View>
+  const glassOpaque = preferences.reduceTransparency || preferences.glassQuality === 'eco';
+  const glassSurfaceBg = currentTheme.dark
+    ? glassOpaque
+      ? 'rgba(22, 34, 56, 0.94)'
+      : 'rgba(22, 34, 56, 0.74)'
+    : glassOpaque
+    ? 'rgba(255, 255, 255, 0.94)'
+    : 'rgba(255, 255, 255, 0.82)';
+  const glassBorderColor = currentTheme.dark
+    ? 'rgba(191, 219, 254, 0.26)'
+    : 'rgba(148, 163, 184, 0.28)';
 
-          <View style={styles.headerActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={'查看同步状态，' + props.syncText}
-              hitSlop={6}
-              onPress={props.onSyncDetails}
-              style={({ pressed }) => [
-                styles.syncPill,
-                syncSynced && styles.syncSuccess,
-                props.syncWarning && styles.syncWarningPill,
-                pressed && styles.pressed,
+  const topPanelNode = (
+    <View
+      pointerEvents="box-none"
+      onLayout={e => {
+        const nextHeight = Math.round(e.nativeEvent.layout.height);
+        if (nextHeight > 0 && nextHeight !== topPanelHeight) {
+          setTopPanelHeight(nextHeight);
+        }
+      }}
+      style={[
+        styles.topPanel,
+        !isGlass && {
+          backgroundColor: c.surface,
+          borderColor: c.line,
+        },
+        isGlass && {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          backgroundColor: 'transparent',
+          borderBottomWidth: 0,
+        },
+      ]}
+    >
+      <View style={styles.header}>
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, { color: c.ink }]}>密码库</Text>
+          <View
+            style={[
+              styles.countBadge,
+              isGlass && {
+                backgroundColor: glassSurfaceBg,
+                borderColor: glassBorderColor,
+              },
+            ]}
+          >
+            <Text style={[styles.countBadgeText, { color: c.primary }]}>
+              {props.summaries.length}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={'查看同步状态，' + props.syncText}
+            hitSlop={6}
+            onPress={props.onSyncDetails}
+            style={({ pressed }) => [
+              styles.syncPill,
+              isGlass && {
+                backgroundColor: glassSurfaceBg,
+                borderColor: glassBorderColor,
+              },
+              syncSynced && styles.syncSuccess,
+              props.syncWarning && styles.syncWarningPill,
+              pressed && styles.pressed,
+            ]}
+          >
+            {props.syncing ? (
+              <ActivityIndicator size="small" color={palette.teal} />
+            ) : (
+              <AppIcon
+                name={
+                  props.syncWarning
+                    ? 'warning'
+                    : syncSynced
+                    ? 'check'
+                    : 'cloud'
+                }
+                size={15}
+                color={props.syncWarning ? palette.danger : palette.teal}
+              />
+            )}
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.syncText,
+                syncSynced && styles.syncSuccessText,
+                props.syncWarning && styles.warning,
               ]}
             >
-              {props.syncing ? (
-                <ActivityIndicator size="small" color={palette.teal} />
-              ) : (
-                <AppIcon
-                  name={
-                    props.syncWarning
-                      ? 'warning'
-                      : syncSynced
-                      ? 'check'
-                      : 'cloud'
-                  }
-                  size={15}
-                  color={props.syncWarning ? palette.danger : palette.teal}
-                />
-              )}
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.syncText,
-                  syncSynced && styles.syncSuccessText,
-                  props.syncWarning && styles.warning,
-                ]}
-              >
-                {syncLabel}
-              </Text>
-            </Pressable>
+              {syncLabel}
+            </Text>
+          </Pressable>
 
-            {props.onOpenHealthCheck ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="密码安全与健康检查"
-                hitSlop={6}
-                onPress={props.onOpenHealthCheck}
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  isGlass && {
-                    backgroundColor: c.glassTint,
-                    borderColor: c.glassStroke,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="shield" size={18} color={palette.teal} />
-              </Pressable>
-            ) : null}
-
+          {props.onOpenHealthCheck ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="锁定密码库"
+              accessibilityLabel="密码安全与健康检查"
               hitSlop={6}
-              onPress={() => {
-                feedback.light();
-                props.onLock();
-              }}
+              onPress={props.onOpenHealthCheck}
               style={({ pressed }) => [
                 styles.iconButton,
                 isGlass && {
-                  backgroundColor: c.glassTint,
-                  borderColor: c.glassStroke,
+                  backgroundColor: glassSurfaceBg,
+                  borderColor: glassBorderColor,
                 },
                 pressed && styles.pressed,
               ]}
             >
-              <AppIcon name="lock" size={18} color={palette.navy} />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* 搜索框：48-52dp 高度规范 */}
-        <View
-          style={[
-            styles.search,
-            {
-              backgroundColor: isGlass ? 'transparent' : c.surfaceVariant,
-              borderColor: searchFocused
-                ? c.primary
-                : isGlass
-                ? 'transparent'
-                : c.line,
-              borderRadius: isGlass ? 999 : currentTheme.shape.search,
-              borderWidth: isGlass ? 1.2 : 1,
-            },
-            searchFocused && styles.searchFocused,
-          ]}
-        >
-          <AppIcon
-            name="search"
-            size={18}
-            color={searchFocused ? palette.navy : palette.muted}
-          />
-          <TextInput
-            accessibilityLabel="搜索账号或分组"
-            placeholder="搜索账号、用户名、网址或分组…"
-            placeholderTextColor={palette.muted}
-            value={props.query}
-            onChangeText={props.onQueryChange}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            autoCorrect={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            importantForAutofill="no"
-            style={styles.searchInput}
-            returnKeyType="search"
-          />
-          {props.query.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="清空搜索"
-              hitSlop={8}
-              onPress={() => props.onQueryChange('')}
-              style={styles.clearBtn}
-            >
-              <Text style={styles.clearBtnText}>清空</Text>
+              <AppIcon name="shield" size={18} color={palette.teal} />
             </Pressable>
           ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="锁定密码库"
+            hitSlop={6}
+            onPress={() => {
+              feedback.light();
+              props.onLock();
+            }}
+            style={({ pressed }) => [
+              styles.iconButton,
+              isGlass && {
+                backgroundColor: glassSurfaceBg,
+                borderColor: glassBorderColor,
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <AppIcon name="lock" size={18} color={c.primary} />
+          </Pressable>
         </View>
       </View>
+
+      <View
+        onLayout={e => {
+          const { x, y, width: w, height: h } = e.nativeEvent.layout;
+          setSearchRect(prev =>
+            prev &&
+            prev.x === x &&
+            prev.y === y &&
+            prev.width === w &&
+            prev.height === h
+              ? prev
+              : { x, y, width: w, height: h },
+          );
+        }}
+        style={[
+          styles.search,
+          {
+            backgroundColor: isGlass
+              ? glassOpaque
+                ? glassSurfaceBg
+                : searchFocused
+                ? currentTheme.dark
+                  ? 'rgba(22, 34, 56, 0.35)'
+                  : 'rgba(255, 255, 255, 0.32)'
+                : 'transparent'
+              : c.surfaceVariant,
+            borderColor: searchFocused
+              ? isGlass
+                ? currentTheme.dark
+                  ? '#60A5FA'
+                  : '#2563EB'
+                : c.primary
+              : isGlass
+              ? glassBorderColor
+              : c.line,
+            borderRadius: isGlass ? 999 : currentTheme.shape.search,
+            borderWidth: isGlass ? 1.2 : 1,
+          },
+          !isGlass && searchFocused && styles.searchFocused,
+        ]}
+      >
+        <AppIcon
+          name="search"
+          size={18}
+          color={searchFocused ? c.primary : c.muted}
+        />
+        <TextInput
+          accessibilityLabel="搜索账号或分组"
+          placeholder="搜索账号、用户名或网址…"
+          placeholderTextColor={c.muted}
+          value={props.query}
+          onChangeText={props.onQueryChange}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          autoCorrect={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          importantForAutofill="no"
+          style={[styles.searchInput, { color: c.ink }]}
+          returnKeyType="search"
+        />
+        {props.query.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="清空搜索"
+            hitSlop={8}
+            onPress={() => props.onQueryChange('')}
+            style={styles.clearBtn}
+          >
+            <Text style={styles.clearBtnText}>清空</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+
+  return (
+    <View
+      collapsable={false}
+      style={[styles.screen, { backgroundColor: isGlass ? 'transparent' : c.background }]}
+      onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    >
+      {!isGlass ? topPanelNode : null}
+      {/* 采样源容器：包含环境光与滚动列表，供上方搜索栏与底部导航做真实折射采样 */}
+      <View
+        ref={backdropRef}
+        collapsable={false}
+        onLayout={() => {
+          const tag = findNodeHandle(backdropRef.current);
+          if (tag && tag !== backdropTag) {
+            setBackdropTag(tag);
+          }
+        }}
+        style={[styles.backdropHost, isGlass && { backgroundColor: 'transparent' }]}
+      >
+      {isGlass ? <AmbientBackdrop isDark={currentTheme.dark} /> : null}
 
       {/* 列表主体 */}
       <FlatList
@@ -696,12 +824,23 @@ export function VaultHome(props: VaultHomeProps) {
         style={[styles.scroll, isGlass && { backgroundColor: 'transparent' }]}
         contentContainerStyle={[
           styles.listContent,
-          isGlass && { paddingBottom: glassLayout.listPaddingBottom },
+          !isGlass && { paddingTop: 10 },
+          isGlass && {
+            paddingTop: topPanelHeight,
+            paddingBottom: glassLayout.listPaddingBottom,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        refreshing={props.syncing}
-        onRefresh={props.onRefresh}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={props.onRefresh}
+            progressViewOffset={isGlass ? topPanelHeight : 0}
+            colors={[c.primary]}
+            tintColor={c.primary}
+          />
+        }
         initialNumToRender={15}
         maxToRenderPerBatch={15}
         windowSize={7}
@@ -710,10 +849,7 @@ export function VaultHome(props: VaultHomeProps) {
             {showShortcuts ? (
               <View style={styles.favoritesSection}>
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionTitle}>常用账号</Text>
-                  <Text style={styles.sectionMeta}>
-                    {shortcuts.length} 个收藏
-                  </Text>
+                  <Text style={[styles.sectionTitle, { color: c.ink }]}>常用账号</Text>
                 </View>
                 <ScrollView
                   horizontal
@@ -728,7 +864,10 @@ export function VaultHome(props: VaultHomeProps) {
                         styles.shortcut,
                         {
                           width: Math.min(220, Math.max(142, (width - 46) / 2)),
+                          backgroundColor: isGlass ? glassSurfaceBg : c.surface,
+                          borderColor: isGlass ? glassBorderColor : c.favoriteBorder,
                         },
+                        isGlass && styles.glassCardShadow,
                       ]}
                     >
                       <Pressable
@@ -744,16 +883,16 @@ export function VaultHome(props: VaultHomeProps) {
                       >
                         <AccountAvatar account={account} large />
                         <View style={styles.shortcutTitleRow}>
-                          <Text numberOfLines={1} style={styles.shortcutTitle}>
+                          <Text numberOfLines={1} style={[styles.shortcutTitle, { color: c.ink }]}>
                             {account.title || '未命名账号'}
                           </Text>
                           <AppIcon
                             name="right"
                             size={12}
-                            color={palette.muted}
+                            color={c.muted}
                           />
                         </View>
-                        <Text numberOfLines={1} style={styles.shortcutUsername}>
+                        <Text numberOfLines={1} style={[styles.shortcutUsername, { color: c.muted }]}>
                           {account.templateType === 'card'
                             ? account.number
                               ? account.number.replace(/(\d{4})(?=\d)/g, '$1 ')
@@ -776,16 +915,8 @@ export function VaultHome(props: VaultHomeProps) {
               </View>
             ) : null}
 
-            {/* 分类筛选 Chips */}
+            {/* 分类筛选 Chips（去除了与顶栏重复的“全部账号 / N 项”标题行） */}
             <View style={styles.listHeading}>
-              <View style={styles.listTitleBar}>
-                <Text numberOfLines={1} style={styles.listTitle}>
-                  {heading}
-                </Text>
-                <Text style={styles.listCountText}>
-                  {props.accounts.length} 项
-                </Text>
-              </View>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -870,16 +1001,9 @@ export function VaultHome(props: VaultHomeProps) {
             style={[
               styles.accountRow,
               {
-                backgroundColor: isGlass
-                  ? currentTheme.dark
-                    ? 'rgba(22, 33, 52, 0.68)'
-                    : 'rgba(255, 255, 255, 0.84)'
-                  : c.surface,
-                borderColor: isGlass
-                  ? currentTheme.dark
-                    ? 'rgba(255, 255, 255, 0.16)'
-                    : 'rgba(255, 255, 255, 0.95)'
-                  : c.line,
+                backgroundColor: isGlass ? glassSurfaceBg : c.surface,
+                borderColor: isGlass ? glassBorderColor : c.line,
+                borderRadius: isGlass ? 18 : 14,
                 borderWidth: 1,
               },
               isGlass && styles.glassCardShadow,
@@ -897,10 +1021,10 @@ export function VaultHome(props: VaultHomeProps) {
             >
               <AccountAvatar account={item} />
               <View style={styles.accountText}>
-                <Text numberOfLines={1} style={styles.accountTitle}>
+                <Text numberOfLines={1} style={[styles.accountTitle, { color: c.ink }]}>
                   {item.title || '未命名账号'}
                 </Text>
-                <Text numberOfLines={1} style={styles.accountUsername}>
+                <Text numberOfLines={1} style={[styles.accountUsername, { color: c.muted }]}>
                   {item.templateType === 'card'
                     ? item.number
                       ? item.number.replace(/(\d{4})(?=\d)/g, '$1 ')
@@ -914,14 +1038,14 @@ export function VaultHome(props: VaultHomeProps) {
                     : item.username || item.link || '未填写用户名'}
                 </Text>
                 {Array.isArray(item.tags) && item.tags.length > 0 ? (
-                  <Text numberOfLines={1} style={[styles.accountUsername, { marginTop: 2 }]}>
+                  <Text numberOfLines={1} style={[styles.accountUsername, { color: c.muted, marginTop: 2 }]}>
                     {item.tags.slice(0, 3).map(t => `#${t}`).join('  ')}
                   </Text>
                 ) : null}
               </View>
             </Pressable>
 
-            {/* 行右侧操作：主操作“复制密码”突出，副操作进入更多菜单 */}
+            {/* 行右侧操作：主操作“复制密码”突出，副操作轻量化 */}
             <View style={styles.rowActions}>
               {/* 主操作：复制密码 */}
               {props.onCopyPassword ? (
@@ -938,14 +1062,14 @@ export function VaultHome(props: VaultHomeProps) {
                     {
                       backgroundColor: isGlass
                         ? currentTheme.dark
-                          ? 'rgba(99, 102, 241, 0.20)'
-                          : 'rgba(37, 99, 235, 0.08)'
+                          ? 'rgba(96, 165, 250, 0.18)'
+                          : 'rgba(37, 99, 235, 0.10)'
                         : c.primaryContainer,
                       borderColor: isGlass
                         ? currentTheme.dark
-                          ? 'rgba(129, 140, 248, 0.30)'
-                          : 'rgba(37, 99, 235, 0.18)'
-                        : 'transparent',
+                          ? 'rgba(147, 197, 253, 0.28)'
+                          : 'rgba(37, 99, 235, 0.20)'
+                        : c.line,
                     },
                     pressed && styles.pressed,
                   ]}
@@ -964,7 +1088,7 @@ export function VaultHome(props: VaultHomeProps) {
                 </Pressable>
               ) : null}
 
-              {/* 更多菜单按钮 */}
+              {/* 更多菜单按钮（轻量无框箭头，避免双色块堆叠） */}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={'账号 ' + (item.title || '') + ' 更多操作'}
@@ -972,12 +1096,6 @@ export function VaultHome(props: VaultHomeProps) {
                 onPress={() => setMenuAccount(item)}
                 style={({ pressed }) => [
                   styles.moreBtn,
-                  {
-                    backgroundColor: isGlass
-                      ? c.glassTint
-                      : c.surfaceVariant || c.soft,
-                    borderColor: isGlass ? c.glassStroke : 'transparent',
-                  },
                   pressed && styles.pressed,
                 ]}
               >
@@ -987,37 +1105,48 @@ export function VaultHome(props: VaultHomeProps) {
           </View>
         )}
       />
-
-      {/* 条件性浮动扩展 FAB（替代遮挡视线的底部固定大条） */}
-      <View
-        style={[styles.fabContainer, isGlass && { bottom: glassLayout.fabBottom }]}
-        pointerEvents="box-none"
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="新增账号"
-          onPress={() => {
-            feedback.light();
-            props.onAddAccount();
-          }}
-          style={({ pressed }) => [
-            styles.fab,
-            {
-              backgroundColor: isGlass
-                ? currentTheme.dark
-                  ? '#3B82F6'
-                  : '#2563EB'
-                : c.primary,
-              borderRadius: 999,
-            },
-            isGlass && styles.glassFabShadow,
-            pressed && styles.pressed,
-          ]}
-        >
-          <AppIcon name="plus" size={20} color="#FFFFFF" />
-          <Text style={[styles.fabText, { color: '#FFFFFF' }]}>新增账号</Text>
-        </Pressable>
       </View>
+
+      {/* 可拖动液态玻璃新增按钮（紧随 backdropHost 之后以便绑定全屏背景采样） */}
+      <DraggableGlassFab
+        label="新增账号"
+        onPress={props.onAddAccount}
+        isGlass={isGlass}
+        isDark={currentTheme.dark}
+        bottomOffset={isGlass ? glassLayout.fabBottom : 20}
+        primaryColor={c.primary}
+        onPrimaryColor="#FFFFFF"
+        sourceViewTag={backdropTag}
+      />
+
+      {isGlass && !glassOpaque && searchRect ? (
+        <QmLiquidGlassView
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              left: searchRect.x,
+              top: searchRect.y,
+              width: searchRect.width,
+              height: searchRect.height,
+              zIndex: 5,
+            },
+            currentTheme.dark ? styles.glassSearchShadowDark : styles.glassSearchShadow,
+          ]}
+          cornerRadius={24}
+          refractionHeight={preferences.glassQuality === 'enhanced' ? 20 : 15}
+          refractionOffset={-40}
+          blurRadius={16}
+          dispersion={preferences.glassQuality === 'enhanced' ? 0.55 : 0.3}
+          tintAlpha={currentTheme.dark ? 0.22 : 0.24}
+          tintColorRed={currentTheme.dark ? 0.06 : 1}
+          tintColorGreen={currentTheme.dark ? 0.1 : 1}
+          tintColorBlue={currentTheme.dark ? 0.18 : 1}
+          fallbackColor={glassSurfaceBg}
+        />
+      ) : null}
+
+      {isGlass ? topPanelNode : null}
 
       {/* 更多操作弹层 (Bottom Sheet) */}
       {menuAccount ? (
@@ -1186,24 +1315,17 @@ export function VaultHome(props: VaultHomeProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.bg },
+  backdropHost: { flex: 1 },
   topPanel: {
     backgroundColor: palette.surface,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.xs,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: palette.line,
-  },
-  searchGlassLayer: {
-    position: 'absolute',
-    top: 72,
-    left: spacing.lg,
-    right: spacing.lg,
-    height: sizing.search,
-    zIndex: 0,
   },
   header: {
     paddingHorizontal: spacing.lg,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1286,13 +1408,36 @@ const styles = StyleSheet.create({
     minHeight: sizing.search,
     paddingVertical: 4,
     borderRadius: radius.md,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     backgroundColor: palette.soft,
     borderWidth: 1,
     borderColor: palette.line,
+    overflow: 'hidden',
+  },
+  searchTopSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1.2,
+    borderRadius: 999,
+  },
+  glassSearchShadow: {
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  glassSearchShadowDark: {
+    shadowColor: '#020617',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.32,
+    shadowRadius: 14,
+    elevation: 4,
   },
   searchFocused: {
     backgroundColor: palette.surface,
@@ -1398,34 +1543,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   listHeading: {
-    marginTop: 10,
-    marginBottom: 6,
-    gap: 6,
-  },
-  listTitleBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  listTitle: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: '700',
-    color: palette.ink,
-    flex: 1,
-  },
-  listCountText: {
-    fontSize: 12,
-    color: palette.muted,
-    fontWeight: '600',
+    marginTop: 8,
+    marginBottom: 8,
   },
   filters: { flexGrow: 0 },
-  filterContent: { gap: 6 },
+  filterContent: { gap: 8, paddingVertical: 2 },
   chip: {
     minWidth: 46,
-    minHeight: 32,
-    paddingVertical: 4,
-    paddingHorizontal: 12,
+    minHeight: 34,
+    paddingVertical: 5,
+    paddingHorizontal: 14,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: palette.line,
@@ -1481,7 +1608,7 @@ const styles = StyleSheet.create({
   rowActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 2,
     marginLeft: 6,
   },
   primaryActionBtn: {
@@ -1495,12 +1622,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   moreBtn: {
-    width: 36,
+    width: 30,
     height: 36,
-    borderRadius: 12,
-    backgroundColor: palette.soft,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    borderRadius: 10,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1592,28 +1717,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
   },
-  glassTabsWrapper: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    zIndex: 20,
-    paddingHorizontal: 22,
-    backgroundColor: 'transparent',
-  },
-  glassCapsule: {
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1.2,
-    paddingHorizontal: 12,
-    alignItems: 'center',
+  glassTabsTouchArea: {
+    flex: 1,
     justifyContent: 'center',
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 20,
-    elevation: 10,
   },
   glassCardShadow: {
     shadowColor: '#64748B',

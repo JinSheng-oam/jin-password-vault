@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppIcon } from './icons';
-import { colors, pageInset } from './theme';
+import { colors, pageInset, useTheme } from './theme';
 
 export function PageHeader({
   title,
@@ -24,8 +24,22 @@ export function PageHeader({
   onBack?: () => void;
   onLock?: () => void;
 }) {
+  const { currentTheme } = useTheme();
+  const c = currentTheme.colors;
+  const isGlass = currentTheme.id === 'liquid-glass' && !onBack;
+
   return (
-    <View style={[styles.header, onBack && styles.detailHeader]}>
+    <View
+      style={[
+        styles.header,
+        {
+          backgroundColor: isGlass ? 'transparent' : c.surface,
+          borderColor: isGlass ? 'transparent' : c.line,
+          borderBottomWidth: isGlass ? 0 : StyleSheet.hairlineWidth,
+        },
+        onBack && styles.detailHeader,
+      ]}
+    >
       {onBack ? (
         <Pressable
           accessibilityRole="button"
@@ -34,33 +48,55 @@ export function PageHeader({
           onPress={onBack}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: c.soft, borderColor: c.line },
             pressed && styles.pressed,
           ]}
         >
-          <AppIcon name="left" size={20} color={colors.primary} />
+          <AppIcon name="left" size={20} color={c.primary} />
         </Pressable>
       ) : null}
       <View style={styles.heading}>
-        <Text
-          accessibilityRole="header"
-          style={[styles.title, onBack && styles.detailTitle]}
-        >
-          {title}
-        </Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        <View style={styles.titleRow}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.title, { color: c.ink }, onBack && styles.detailTitle]}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <View
+              style={[
+                styles.subtitleBadge,
+                {
+                  backgroundColor: isGlass ? c.glassTint : c.favorite,
+                  borderColor: isGlass ? c.glassStroke : c.favoriteBorder,
+                },
+              ]}
+            >
+              <Text style={[styles.subtitle, { color: c.primary }]}>{subtitle}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
       {onLock ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="锁定密码库"
-          hitSlop={4}
+          hitSlop={6}
           onPress={onLock}
           style={({ pressed }) => [
             styles.iconButton,
+            {
+              backgroundColor: isGlass ? c.glassTint : c.soft,
+              borderColor: isGlass ? c.glassStroke : c.line,
+              borderRadius: isGlass ? 18 : 12,
+              width: isGlass ? 36 : 40,
+              height: isGlass ? 36 : 40,
+            },
             pressed && styles.pressed,
           ]}
         >
-          <AppIcon name="lock" size={21} color={colors.primary} />
+          <AppIcon name="lock" size={18} color={c.primary} />
         </Pressable>
       ) : null}
     </View>
@@ -107,8 +143,8 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   header: {
     paddingHorizontal: pageInset,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingTop: 12,
+    paddingBottom: 10,
     backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -117,10 +153,17 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   detailHeader: { paddingTop: 12, paddingBottom: 12, paddingLeft: 14 },
-  heading: { flex: 1, gap: 3 },
+  heading: { flex: 1, justifyContent: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 24, lineHeight: 32, fontWeight: '800', color: colors.ink },
   detailTitle: { fontSize: 19, lineHeight: 27, fontWeight: '700' },
-  subtitle: { fontSize: 13, lineHeight: 19, color: colors.muted },
+  subtitleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  subtitle: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.muted },
   iconButton: {
     width: 40,
     height: 40,

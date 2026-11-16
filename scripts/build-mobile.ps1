@@ -1,9 +1,9 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 [CmdletBinding()]
 param(
     [ValidateSet('preview', 'release', 'debug')][string]$Variant = 'preview',
     [string]$SdkPath = '',
-    [string]$JdkPath = 'D:\app\jdk',
+    [string]$JdkPath = 'D:\DevTools\Java\jdk-21.0.8',
     [ValidateSet('arm64-v8a', 'x86_64', 'armeabi-v7a')][string]$Architecture = 'arm64-v8a'
 )
 $ErrorActionPreference = 'Stop'
@@ -19,7 +19,7 @@ function Resolve-TaskToolPath([string]$LocalPath, [string]$CompatibilityPath) {
     return $LocalPath
 }
 if (-not $SdkPath) {
-    $SdkPath = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'sdk') "$env:USERPROFILE\.codex\android-sdk"
+    $SdkPath = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'sdk') 'D:\DevTools\Android\Sdk'
 }
 $env:GRADLE_USER_HOME = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'gradle') "$env:USERPROFILE\.gradle"
 $env:ANDROID_USER_HOME = Join-Path $taskToolsRoot 'android-user'

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   StyleSheet,
   Text,
@@ -9,7 +10,8 @@ import {
   View,
 } from 'react-native';
 import { AppIcon, type IconName } from './icons';
-import { colors } from './theme';
+import { QmLiquidGlassView } from './QmLiquidGlassView';
+import { colors, useTheme } from './theme';
 
 const actionIcons: Record<string, IconName> = {
   新增账号: 'plus',
@@ -17,6 +19,10 @@ const actionIcons: Record<string, IconName> = {
   保存账号: 'check',
   保存分组: 'check',
   生成密码: 'key',
+  随机密码: 'key',
+  生成规则: 'settings',
+  收起规则: 'settings',
+  收起生成规则: 'settings',
   密码生成器: 'key',
   '生成 20 位随机密码': 'key',
   启用生物识别解锁: 'shield',
@@ -66,9 +72,147 @@ export function Button({
   selected?: boolean;
   icon?: IconName;
 }) {
+  const { currentTheme, preferences } = useTheme();
+  const isGlass = currentTheme.id === 'liquid-glass';
+  const isDark = currentTheme.dark;
+  const opaque = preferences.reduceTransparency || preferences.glassQuality === 'eco';
+  const [pressing, setPressing] = useState(false);
+  const scale = useRef(new Animated.Value(isGlass ? 0.95 : 1)).current;
+
+  useEffect(() => {
+    Animated.spring(scale, {
+      toValue: isGlass ? (pressing ? 1 : 0.95) : 1,
+      useNativeDriver: true,
+      damping: 18,
+      stiffness: 300,
+      mass: 0.7,
+    }).start();
+  }, [isGlass, pressing, scale]);
+
   const loading = disabled && title.startsWith('正在');
   const symbol = icon || actionIcons[title];
-  const color = danger ? colors.danger : secondary ? colors.primary : colors.onPrimary;
+  const glassActive = isGlass && !opaque && pressing && !disabled;
+  const color = glassActive
+    ? danger
+      ? isDark
+        ? '#FCA5A5'
+        : '#DC2626'
+      : secondary
+        ? isDark
+          ? '#E2E8F0'
+          : '#1E3A8A'
+        : isDark
+          ? '#93C5FD'
+          : '#1D4ED8'
+    : danger
+      ? colors.danger
+      : secondary
+        ? colors.primary
+        : colors.onPrimary;
+
+  if (isGlass) {
+    const idleBg = danger
+      ? isDark
+        ? 'rgba(127, 29, 29, 0.36)'
+        : 'rgba(254, 226, 226, 0.85)'
+      : selected
+        ? isDark
+          ? 'rgba(59, 130, 246, 0.28)'
+          : 'rgba(219, 234, 254, 0.88)'
+        : secondary
+          ? isDark
+            ? 'rgba(30, 41, 59, 0.66)'
+            : 'rgba(255, 255, 255, 0.82)'
+          : isDark
+            ? '#3B82F6'
+            : '#2563EB';
+    const borderColor = glassActive
+      ? danger
+        ? 'rgba(239, 68, 68, 0.36)'
+        : isDark
+          ? 'rgba(147, 197, 253, 0.40)'
+          : 'rgba(148, 163, 184, 0.34)'
+      : danger
+        ? colors.dangerBorder
+        : secondary
+          ? isDark
+            ? 'rgba(191, 219, 254, 0.24)'
+            : 'rgba(148, 163, 184, 0.28)'
+          : isDark
+            ? 'rgba(191, 219, 254, 0.38)'
+            : 'rgba(30, 64, 175, 0.30)';
+
+    return (
+      <Animated.View
+        collapsable={false}
+        style={[
+          styles.glassShell,
+          { borderColor, transform: [{ scale }] },
+          disabled && styles.dim,
+        ]}
+      >
+        <View
+          collapsable={false}
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: glassActive
+                ? isDark
+                  ? 'rgba(30, 58, 138, 0.20)'
+                  : 'rgba(241, 245, 249, 0.65)'
+                : idleBg,
+              borderRadius: 20,
+            },
+          ]}
+        />
+        <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {glassActive ? (
+            <QmLiquidGlassView
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+              targetDepth={1}
+              cornerRadius={20}
+              refractionHeight={9}
+              refractionOffset={-24}
+              blurRadius={6}
+              dispersion={0.65}
+              tintAlpha={isDark ? 0.14 : 0.10}
+              tintColorRed={danger ? 0.95 : isDark ? 0.2 : 1}
+              tintColorGreen={danger ? 0.25 : isDark ? 0.35 : 1}
+              tintColorBlue={danger ? 0.25 : isDark ? 0.65 : 1}
+              fallbackColor={idleBg}
+            />
+          ) : null}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ disabled, busy: loading, selected }}
+          disabled={disabled}
+          onPressIn={() => setPressing(true)}
+          onPressOut={() => setPressing(false)}
+          onPress={onPress}
+          style={styles.glassButtonInner}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={color} />
+          ) : symbol ? (
+            <AppIcon name={symbol} size={16} color={color} />
+          ) : null}
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
+            style={[styles.glassButtonText, { color }]}
+          >
+            {title}
+          </Text>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -78,18 +222,36 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        secondary && styles.secondary,
-        danger && styles.danger,
-        selected && styles.selected,
+        {
+          backgroundColor: danger
+            ? colors.dangerSurface
+            : selected
+              ? currentTheme.colors.primaryContainer
+              : secondary
+                ? currentTheme.colors.surfaceVariant
+                : currentTheme.colors.primary,
+          borderColor: danger
+            ? colors.dangerBorder
+            : selected || !secondary
+              ? currentTheme.colors.primary
+              : currentTheme.colors.line,
+        },
         (pressed || disabled) && styles.dim,
       ]}
     >
       {loading ? (
         <ActivityIndicator size="small" color={color} />
       ) : symbol ? (
-        <AppIcon name={symbol} size={18} color={color} />
+        <AppIcon name={symbol} size={16} color={color} />
       ) : null}
-      <Text style={[styles.buttonText, { color }]}>{title}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.82}
+        style={[styles.glassButtonText, { color }]}
+      >
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -114,17 +276,34 @@ export function Field({
   keyboardType?: TextInputProps['keyboardType'];
 }) {
   const [focused, setFocused] = useState(false);
+  const { currentTheme } = useTheme();
+  const c = currentTheme.colors;
+  const isGlass = currentTheme.id === 'liquid-glass';
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: c.ink }]}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={c.muted}
         style={[
           styles.input,
+          {
+            color: c.ink,
+            borderRadius: isGlass ? 16 : 12,
+            borderWidth: 1.2,
+            backgroundColor: focused
+              ? c.surface
+              : currentTheme.dark
+                ? 'rgba(30, 41, 59, 0.72)'
+                : '#F1F5F9',
+            borderColor: focused
+              ? c.primary
+              : currentTheme.dark
+                ? 'rgba(148, 163, 184, 0.36)'
+                : '#CBD5E1',
+          },
           multiline && styles.multiline,
-          focused && styles.inputFocused,
         ]}
         value={value}
         editable={editable}
@@ -163,17 +342,38 @@ export function SectionHeading({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 46,
+    borderRadius: 16,
     backgroundColor: colors.primary,
     borderWidth: 1,
     borderColor: colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  glassShell: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  glassButtonInner: {
+    minHeight: 46,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  glassButtonText: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: '600',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   buttonText: {
     fontSize: 15,

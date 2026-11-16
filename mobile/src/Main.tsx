@@ -1,6 +1,6 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View } from 'react-native';
+import { Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncOutcome } from '../../public/save-status';
 import { entryTags } from '../../public/entry-tags';
@@ -26,6 +26,8 @@ import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import { SyncManagement } from './screens/SyncManagement'
 import { AmbientBackdrop } from './ui/AmbientBackdrop'
+import { DraggableGlassFab } from './ui/DraggableGlassFab'
+import { LiquidGlassSegmentedControl } from './ui/LiquidGlassSegmentedControl'
 import { WebdavPresetBar } from './ui/WebdavPresetBar'
 import { getGlassBottomLayout } from './ui/glassLayout';
 
@@ -35,7 +37,6 @@ export function Main() {
     currentTheme,
     isDark,
     dynamicColorsSupported,
-    dynamicColorsInfo,
     setVisualTheme,
     setColorMode,
     setDynamicColor,
@@ -63,7 +64,7 @@ export function Main() {
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [changeServerOpen, setChangeServerOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [backupFileText, setBackupFileText] = useState('');
   const [hasLocal, setHasLocal] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -340,18 +341,55 @@ export function Main() {
     selectedGroup,
   ]);
   const groupMeta = useMemo(() => {
-    const map = new Map<string, { path: string; count: number }>();
-    const counts = new Map<string, number>();
+    const map = new Map<
+      string,
+      { path: string; count: number; directCount: number; descendants: Set<string> }
+    >();
+    const directCounts = new Map<string, number>();
+    const childrenByParent = new Map<string, string[]>();
     for (const doc of view.docs) {
       if (doc._id.startsWith('account/') && doc.groupId) {
-        counts.set(doc.groupId, (counts.get(doc.groupId) || 0) + 1);
+        directCounts.set(doc.groupId, (directCounts.get(doc.groupId) || 0) + 1);
+      } else if (doc._id.startsWith('group/') && doc.parentId) {
+        const arr = childrenByParent.get(doc.parentId) || [];
+        arr.push(doc._id);
+        childrenByParent.set(doc.parentId, arr);
       }
     }
+    const subtreeCache = new Map<
+      string,
+      { count: number; descendants: Set<string> }
+    >();
+    const computeSubtree = (
+      id: string,
+      visiting: Set<string>,
+    ): { count: number; descendants: Set<string> } => {
+      const cached = subtreeCache.get(id);
+      if (cached) return cached;
+      if (visiting.has(id)) {
+        return { count: 0, descendants: new Set() };
+      }
+      visiting.add(id);
+      let count = directCounts.get(id) || 0;
+      const descendants = new Set<string>([id]);
+      for (const childId of childrenByParent.get(id) || []) {
+        const sub = computeSubtree(childId, visiting);
+        count += sub.count;
+        for (const d of sub.descendants) descendants.add(d);
+      }
+      visiting.delete(id);
+      const res = { count, descendants };
+      subtreeCache.set(id, res);
+      return res;
+    };
     for (const doc of view.docs) {
       if (doc._id.startsWith('group/')) {
+        const sub = computeSubtree(doc._id, new Set());
         map.set(doc._id, {
           path: pathOf(doc, view.docs),
-          count: counts.get(doc._id) || 0,
+          count: sub.count,
+          directCount: directCounts.get(doc._id) || 0,
+          descendants: sub.descendants,
         });
       }
     }
@@ -388,7 +426,7 @@ export function Main() {
       const children = childrenMap.get(node._id) || [];
       const hasChildren = children.length > 0;
       result.push({ doc: node, depth, hasChildren });
-      if (!collapsedGroups[node._id]) {
+      if (expandedGroups[node._id]) {
         for (const child of children) {
           traverse(child, depth + 1);
         }
@@ -398,7 +436,7 @@ export function Main() {
       traverse(r, 0);
     }
     return result;
-  }, [groups, collapsedGroups]);
+  }, [groups, expandedGroups]);
   const handleGroupLongPress = useCallback(
     (group: VaultDoc) => {
       const count = groupMeta.get(group._id)?.count ?? 0;
@@ -436,12 +474,20 @@ export function Main() {
     [groupMeta, groups, report],
   );
   const q = query.trim().toLocaleLowerCase();
+  const selectedGroupIds = useMemo(
+    () =>
+      selectedGroup
+        ? groupMeta.get(selectedGroup)?.descendants || new Set([selectedGroup])
+        : null,
+    [groupMeta, selectedGroup],
+  );
   const accounts = useMemo(
     () =>
       summaries
         .filter(
           doc =>
-            (!selectedGroup || doc.groupId === selectedGroup) &&
+            (!selectedGroupIds ||
+              (doc.groupId ? selectedGroupIds.has(doc.groupId) : false)) &&
             (!favorites || doc.favorite) &&
             (!selectedTag || entryTags(doc).includes(selectedTag)) &&
             (!q ||
@@ -462,7 +508,7 @@ export function Main() {
             Number(!!b.favorite) - Number(!!a.favorite) ||
             Number(a.sort || 0) - Number(b.sort || 0),
         ),
-    [summaries, selectedGroup, selectedTag, favorites, q, groupMeta],
+    [summaries, selectedGroupIds, selectedTag, favorites, q, groupMeta],
   );
   const openAccount = async (summary: VaultDoc) => {
     const original = view.docs.find(d => d._id === summary._id);
@@ -977,7 +1023,6 @@ export function Main() {
                 />
               </View>
             )}
-            {working ? <ActivityIndicator color={C.primary} /> : null}
             {error ? (
               <View style={s.errorBanner}>
                 <AppIcon name="warning" size={18} color={C.danger} />
@@ -987,7 +1032,7 @@ export function Main() {
               </View>
             ) : null}
             <Text style={s.footnote}>
-              主密码仅在设备本地通过密钥派生解密，不向云端传输。忘记主密码无法找回。
+              主密码仅在本地派生解密，忘记无法找回。
             </Text>
           </ScrollView>
           {restoreOpen ? <RestoreBackupModal visible initialText={backupFileText} close={() => { setRestoreOpen(false); setBackupFileText(''); }} report={report} /> : null}
@@ -1007,6 +1052,19 @@ export function Main() {
     ? '已同步 ' + new Date(view.lastSuccess).toLocaleTimeString()
     : '本地密码库';
   const isGlass = preferences.visualTheme === 'liquid-glass';
+  const glassOpaque =
+    preferences.reduceTransparency || preferences.glassQuality === 'eco';
+  const glassCardBg = isDark
+    ? glassOpaque
+      ? 'rgba(22, 34, 56, 0.94)'
+      : 'rgba(22, 34, 56, 0.74)'
+    : glassOpaque
+    ? 'rgba(255, 255, 255, 0.94)'
+    : 'rgba(255, 255, 255, 0.82)';
+  const glassCardBorder = isDark
+    ? 'rgba(191, 219, 254, 0.22)'
+    : 'rgba(255, 255, 255, 0.96)';
+
   return (
     <View collapsable={false} style={s.full}>
     <SafeAreaView
@@ -1019,7 +1077,8 @@ export function Main() {
       onTouchStart={() => native.touch().catch(() => {})}
     >
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
-      {isGlass ? <AmbientBackdrop isDark={isDark} /> : null}
+      <View collapsable={false} style={[s.grow, isGlass && { backgroundColor: 'transparent' }]}>
+      {isGlass && tab !== 'vault' ? <AmbientBackdrop isDark={isDark} /> : null}
       {tab !== 'vault' ? (
         <>
           <PageHeader
@@ -1032,38 +1091,29 @@ export function Main() {
             }
             subtitle={
               tab === 'groups'
-                ? `${groups.length} 个分组`
+                ? `${groups.length}`
                 : tab === 'conflicts'
-                ? `${view.conflicts.length} 条冲突待处理`
+                ? `${view.conflicts.length} 条待处理`
                 : undefined
             }
             onLock={() => report(() => vault.lock())}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={'查看同步状态，' + syncText}
-            style={[
-              s.syncBanner,
-              (view.error || view.conflicts.length > 0) && s.syncWarning,
-            ]}
-            onPress={() =>
-              setTab(view.conflicts.length ? 'conflicts' : 'settings')
-            }
-          >
-            <View style={s.syncBannerLeft}>
-              <AppIcon
-                name={
-                  view.error || view.conflicts.length > 0 ? 'warning' : 'cloud'
-                }
-                size={16}
-                color={
-                  view.error || view.conflicts.length > 0 ? C.warning : C.accent
-                }
-              />
-              <Text style={s.syncText}>{syncText}</Text>
-            </View>
-            <Text style={s.syncActionText}>查看</Text>
-          </Pressable>
+          {view.error || view.conflicts.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={'查看同步状态，' + syncText}
+              style={[s.syncBanner, s.syncWarning]}
+              onPress={() =>
+                setTab(view.conflicts.length ? 'conflicts' : 'settings')
+              }
+            >
+              <View style={s.syncBannerLeft}>
+                <AppIcon name="warning" size={16} color={C.warning} />
+                <Text style={s.syncText}>{syncText}</Text>
+              </View>
+              <Text style={s.syncActionText}>查看</Text>
+            </Pressable>
+          ) : null}
         </>
       ) : null}
       {tab === 'vault' ? (
@@ -1132,14 +1182,20 @@ export function Main() {
             }
             renderItem={({ item }) => {
               const count = groupMeta.get(item.doc._id)?.count ?? 0;
-              const isCollapsed = Boolean(collapsedGroups[item.doc._id]);
+              const isCollapsed = !expandedGroups[item.doc._id];
               return (
                 <View
                   style={[
                     s.groupRowCompact,
+                    isGlass && {
+                      backgroundColor: glassCardBg,
+                      borderColor: glassCardBorder,
+                      borderRadius: 18,
+                    },
+                    isGlass && s.glassCardShadow,
                     item.depth > 0 && {
                       marginLeft: Math.min(item.depth * 20, 60),
-                      borderColor: C.favoriteBorder,
+                      borderColor: isGlass ? glassCardBorder : C.favoriteBorder,
                     },
                   ]}
                 >
@@ -1151,22 +1207,29 @@ export function Main() {
                       }
                       hitSlop={8}
                       onPress={() =>
-                        setCollapsedGroups(prev => ({
+                        setExpandedGroups(prev => ({
                           ...prev,
                           [item.doc._id]: !prev[item.doc._id],
                         }))
                       }
                       style={({ pressed }) => [
-                        s.iconButton,
-                        { width: 28, height: 28, borderRadius: 6 },
+                        {
+                          width: 26,
+                          height: 26,
+                          borderRadius: 8,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        },
                         pressed && s.dim,
                       ]}
                     >
-                      <AppIcon
-                        name={isCollapsed ? 'right' : 'folder'}
-                        size={14}
-                        color={C.primary}
-                      />
+                      <View
+                        style={{
+                          transform: [{ rotate: isCollapsed ? '0deg' : '90deg' }],
+                        }}
+                      >
+                        <AppIcon name="right" size={14} color={C.muted} />
+                      </View>
                     </Pressable>
                   ) : null}
 
@@ -1180,16 +1243,36 @@ export function Main() {
                       setTab('vault');
                     }}
                   >
-                    <View style={s.groupIcon}>
-                      <AppIcon name="folder" size={20} color={C.primary} />
+                    <View
+                      style={[
+                        s.groupIcon,
+                        isGlass && {
+                          backgroundColor: isDark
+                            ? 'rgba(96, 165, 250, 0.16)'
+                            : 'rgba(37, 99, 235, 0.09)',
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name="folder"
+                        size={19}
+                        color={isGlass ? (isDark ? '#93C5FD' : '#2563EB') : C.primary}
+                      />
                     </View>
-                    <View style={s.grow}>
-                      <Text numberOfLines={1} style={s.accountTitle}>
-                        {item.doc.name || '未命名分组'}
-                      </Text>
-                      <View style={s.groupBadge}>
-                        <Text style={s.groupBadgeText}>{count} 个账号</Text>
-                      </View>
+                    <Text numberOfLines={1} style={[s.accountTitle, s.grow]}>
+                      {item.doc.name || '未命名分组'}
+                    </Text>
+                    <View
+                      style={[
+                        s.groupBadge,
+                        isGlass && {
+                          backgroundColor: isDark
+                            ? 'rgba(255, 255, 255, 0.08)'
+                            : 'rgba(15, 23, 42, 0.05)',
+                        },
+                      ]}
+                    >
+                      <Text style={s.groupBadgeText}>{count}</Text>
                     </View>
                   </Pressable>
 
@@ -1197,42 +1280,38 @@ export function Main() {
                     accessibilityRole="button"
                     accessibilityLabel={'编辑分组 ' + (item.doc.name || '未命名分组')}
                     hitSlop={6}
-                    style={({ pressed }) => [s.iconButton, pressed && s.dim]}
+                    style={({ pressed }) => [
+                      s.iconButton,
+                      {
+                        width: 34,
+                        height: 34,
+                        borderRadius: 10,
+                        backgroundColor: isGlass
+                          ? isDark
+                            ? 'rgba(255, 255, 255, 0.06)'
+                            : 'rgba(15, 23, 42, 0.04)'
+                          : C.soft,
+                      },
+                      pressed && s.dim,
+                    ]}
                     onPress={() => setGroupEditor(item.doc)}
                   >
-                    <AppIcon name="edit" size={17} color={C.primary} />
+                    <AppIcon name="edit" size={16} color={C.primary} />
                   </Pressable>
                 </View>
               );
             }}
           />
-          {/* 浮动扩展 FAB：新增分组 */}
-          <View
-            style={[s.fabContainer, isGlass && { bottom: glassLayout.fabBottom }]}
-            pointerEvents="box-none"
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="新增分组"
-              onPress={() => {
-                feedback.light();
-                addGroup();
-              }}
-              style={({ pressed }) => [
-                s.fab,
-                {
-                  backgroundColor: currentTheme.colors.primary,
-                  borderRadius: currentTheme.id === 'liquid-glass' ? 999 : 24,
-                },
-                pressed && s.dim,
-              ]}
-            >
-              <AppIcon name="plus" size={20} color={currentTheme.colors.onPrimary} />
-              <Text style={[s.fabText, { color: currentTheme.colors.onPrimary }]}>
-                新增分组
-              </Text>
-            </Pressable>
-          </View>
+          {/* 可拖动液态玻璃新增分组按钮 */}
+          <DraggableGlassFab
+            label="新增分组"
+            onPress={addGroup}
+            isGlass={isGlass}
+            isDark={isDark}
+            bottomOffset={isGlass ? glassLayout.fabBottom : 20}
+            primaryColor={currentTheme.colors.primary}
+            onPrimaryColor={currentTheme.colors.onPrimary}
+          />
         </View>
       ) : tab === 'conflicts' ? (
         <FlatList
@@ -1264,14 +1343,19 @@ export function Main() {
         >
           {/* 一级设置分类 1：安全与隐私 */}
           <Text style={s.settingSectionHeader}>安全与隐私</Text>
-          <View style={s.settingCard}>
+          <View
+            style={[
+              s.settingCard,
+              isGlass && {
+                backgroundColor: glassCardBg,
+                borderColor: glassCardBorder,
+                borderRadius: 20,
+              },
+              isGlass && s.glassCardShadow,
+            ]}
+          >
             <View style={s.switchRow}>
-              <View style={s.grow}>
-                <Text style={s.settingRowTitle}>允许截屏与后台预览</Text>
-                <Text style={s.settingRowDesc}>
-                  开启后，截屏和最近任务卡片可能显示密码库内容。
-                </Text>
-              </View>
+              <Text style={[s.settingRowTitle, s.grow]}>允许截屏与后台预览</Text>
               <Switch
                 accessibilityLabel="允许截屏"
                 trackColor={{ false: C.line, true: C.accent }}
@@ -1295,59 +1379,37 @@ export function Main() {
             </View>
 
             <View style={s.settingCardDivider} />
-            <View style={{ paddingVertical: 8 }}>
-              <Text style={s.settingRowTitle}>后台自动锁定时间</Text>
-              <Text style={s.settingRowDesc}>
-                切换其他应用或查看验证码时保留会话的宽限时长（默认 30 秒）
-              </Text>
-              <View style={[s.presetRow, { marginTop: 8 }]}>
-                {[
-                  { ms: 0, label: '立即' },
-                  { ms: 30000, label: '30 秒' },
-                  { ms: 60000, label: '1 分钟' },
-                  { ms: 300000, label: '5 分钟' },
-                  { ms: -1, label: '仅闲置/手动' },
-                ].map(option => {
-                  const selected = bgLockDelayMs === option.ms;
-                  return (
-                    <Pressable
-                      key={String(option.ms)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() =>
-                        report(async () => {
-                          feedback.light();
-                          if (typeof native.setBackgroundLockDelay === 'function') {
-                            await native.setBackgroundLockDelay(option.ms);
-                          }
-                          bgLockDelayRef.current = option.ms;
-                          setBgLockDelayMs(option.ms);
-                        })
-                      }
-                      style={[s.presetChip, selected && s.presetChipActive]}
-                    >
-                      <Text
-                        style={[
-                          s.presetChipText,
-                          selected && s.presetChipTextActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+            <View style={{ paddingVertical: 4 }}>
+              <Text style={[s.settingRowTitle, { marginBottom: 8 }]}>后台自动锁定</Text>
+              <LiquidGlassSegmentedControl
+                options={[
+                  { value: 0, label: '立即' },
+                  { value: 30000, label: '30 秒' },
+                  { value: 60000, label: '1 分钟' },
+                  { value: 300000, label: '5 分钟' },
+                  { value: -1, label: '仅闲置' },
+                ]}
+                value={bgLockDelayMs}
+                onChange={nextMs =>
+                  report(async () => {
+                    if (typeof native.setBackgroundLockDelay === 'function') {
+                      await native.setBackgroundLockDelay(nextMs);
+                    }
+                    bgLockDelayRef.current = nextMs;
+                    setBgLockDelayMs(nextMs);
+                  })
+                }
+                isGlass={isGlass}
+                dark={currentTheme.dark}
+                opaque={preferences.reduceTransparency || preferences.glassQuality === 'eco'}
+                enhanced={preferences.glassQuality === 'enhanced'}
+                primaryColor={C.primary}
+              />
             </View>
 
             <View style={s.settingCardDivider} />
             <View style={s.switchRow}>
-              <View style={s.grow}>
-                <Text style={s.settingRowTitle}>自动填充后复制 TOTP 验证码</Text>
-                <Text style={s.settingRowDesc}>
-                  若账号包含动态令牌，填充账密后自动复制一次性验证码并在 30 秒后清理
-                </Text>
-              </View>
+              <Text style={[s.settingRowTitle, s.grow]}>自动填充后复制验证码</Text>
               <Switch
                 accessibilityLabel="自动填充后复制 TOTP 验证码"
                 trackColor={{ false: C.line, true: C.accent }}
@@ -1365,59 +1427,79 @@ export function Main() {
               />
             </View>
 
-            <Button
-              secondary
-              title="启用系统自动填充"
-              onPress={() => report(() => native.openAutofillSettings())}
-            />
-
-            <Button
-              secondary
-              disabled={!bio.available && !bio.enabled}
-              title={
-                bio.enabled
-                  ? '停用生物识别'
-                  : bio.available
-                  ? '启用生物识别解锁'
-                  : '设备不支持安全生物识别'
-              }
-              onPress={() =>
-                report(async () => {
-                  feedback.light();
-                  if (bio.enabled) {
-                    await native.disableBiometric();
-                  } else {
-                    await native.biometric(true, '');
+            <View style={s.settingCardDivider} />
+            <View style={s.actionGrid}>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="key"
+                  title="系统自动填充"
+                  onPress={() => report(() => native.openAutofillSettings())}
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="shield"
+                  disabled={!bio.available && !bio.enabled}
+                  title={
+                    bio.enabled
+                      ? '停用生物识别'
+                      : bio.available
+                      ? '启用生物识别'
+                      : '不支持生物识别'
                   }
-                  setBio(JSON.parse(await native.biometricStatus()));
-                })
-              }
-            />
-
-            <Button
-              secondary
-              title="密码生成器"
-              onPress={() => {
-                feedback.light();
-                setGeneratorOpen(true);
-              }}
-            />
-            <Button
-              secondary
-              title="密码安全与健康检查"
-              onPress={() => {
-                feedback.light();
-                setHealthOpen(true);
-              }}
-            />
-            <Text style={s.footnote}>
-              闲置 5 分钟自动锁定，后台宽限可在上方自定义。若电脑端更换了主密码，在下方同步中心输入新主密码即可直接接管。
-            </Text>
+                  onPress={() =>
+                    report(async () => {
+                      feedback.light();
+                      if (bio.enabled) {
+                        await native.disableBiometric();
+                      } else {
+                        await native.biometric(true, '');
+                      }
+                      setBio(JSON.parse(await native.biometricStatus()));
+                    })
+                  }
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="key"
+                  title="密码生成器"
+                  onPress={() => {
+                    feedback.light();
+                    setGeneratorOpen(true);
+                  }}
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="shield"
+                  title="密码健康检查"
+                  onPress={() => {
+                    feedback.light();
+                    setHealthOpen(true);
+                  }}
+                />
+              </View>
+            </View>
           </View>
 
           {/* 多端同步中心入口 */}
-          <Text style={s.settingSectionHeader}>多端同步中心</Text>
-          <View style={s.syncSummaryCard}>
+          <Text style={s.settingSectionHeader}>同步与备份</Text>
+          <View
+            style={[
+              s.syncSummaryCard,
+              isGlass && {
+                backgroundColor: glassCardBg,
+                borderColor: glassCardBorder,
+                borderRadius: 20,
+              },
+              isGlass && s.glassCardShadow,
+            ]}
+          >
             <View style={s.syncStateRow}>
               <View style={s.syncStateIcon}>
                 <AppIcon
@@ -1451,7 +1533,7 @@ export function Main() {
             {view.epochTakeoverRequired ? (
               <View style={{ marginVertical: 8 }}>
                 <Text style={s.body}>
-                  主设备已在原 WebDAV 目录更换主密码与同步代次，无需重新扫描配对码或重填地址，输入新主密码即可自动接管。
+                  主设备已在原 WebDAV 目录更换主密码与同步代次，输入新主密码即可自动接管。
                 </Text>
                 <Field
                   label="新的密码库主密码"
@@ -1515,68 +1597,96 @@ export function Main() {
           </View>
 
           {/* 加密备份与恢复 */}
-          <View style={s.settingCard}>
+          <View
+            style={[
+              s.settingCard,
+              isGlass && {
+                backgroundColor: glassCardBg,
+                borderColor: glassCardBorder,
+                borderRadius: 20,
+              },
+              isGlass && s.glassCardShadow,
+            ]}
+          >
             <SectionHeading title="加密备份与恢复" icon="folder" />
-            <Text style={s.body}>备份使用当前主密码加密，可跨设备安全迁移。</Text>
-            <Button
-              secondary
-              title="保存加密备份文件"
-              onPress={() =>
-                report(async () => {
-                  feedback.light();
-                  const content = await vault.exportEncryptedBackup();
-                  const saved = await native.exportBackupFile(content);
-                  if (saved) Alert.alert('加密备份已保存');
-                })
-              }
-            />
-            <Button
-              secondary
-              title="选择加密备份文件恢复"
-              onPress={() =>
-                report(async () => {
-                  feedback.light();
-                  const content = await native.importBackupFile();
-                  if (content !== null) {
-                    setBackupFileText(content);
-                    setRestoreOpen(true);
+            <View style={s.actionGrid}>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="check"
+                  title="保存备份文件"
+                  onPress={() =>
+                    report(async () => {
+                      feedback.light();
+                      const content = await vault.exportEncryptedBackup();
+                      const saved = await native.exportBackupFile(content);
+                      if (saved) Alert.alert('加密备份已保存');
+                    })
                   }
-                })
-              }
-            />
-            <Button
-              secondary
-              title="从离线加密备份恢复"
-              onPress={() => {
-                feedback.light();
-                setRestoreOpen(true);
-              }}
-            />
-            <Button
-              secondary
-              title="复制加密备份（备用）"
-              onPress={() =>
-                report(async () => {
-                  feedback.light();
-                  const backupJson = await vault.exportEncryptedBackup();
-                  await native.copy(backupJson);
-                  Alert.alert(
-                    '离线备份已生成',
-                    '加密备份已复制，剪贴板将在 30 秒后清理。',
-                  );
-                })
-              }
-            />
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="folder"
+                  title="从文件恢复"
+                  onPress={() =>
+                    report(async () => {
+                      feedback.light();
+                      const content = await native.importBackupFile();
+                      if (content !== null) {
+                        setBackupFileText(content);
+                        setRestoreOpen(true);
+                      }
+                    })
+                  }
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="folder"
+                  title="粘贴文本恢复"
+                  onPress={() => {
+                    feedback.light();
+                    setRestoreOpen(true);
+                  }}
+                />
+              </View>
+              <View style={s.actionGridCell}>
+                <Button
+                  secondary
+                  icon="copy"
+                  title="复制备份文本"
+                  onPress={() =>
+                    report(async () => {
+                      feedback.light();
+                      const backupJson = await vault.exportEncryptedBackup();
+                      await native.copy(backupJson);
+                      Alert.alert(
+                        '离线备份已生成',
+                        '加密备份已复制，剪贴板将在 30 秒后清理。',
+                      );
+                    })
+                  }
+                />
+              </View>
+            </View>
           </View>
 
           {/* 一级设置分类 3：外观与主题 */}
           <Text style={s.settingSectionHeader}>外观与主题</Text>
-          <View style={s.settingCard}>
-            <SectionHeading title="界面风格" icon="settings" />
-            <Text style={s.settingRowDesc}>
-              自由选择原生质感的 Material 3 或通透模拟的 Liquid Glass，实时生效。
-            </Text>
-
+          <View
+            style={[
+              s.settingCard,
+              isGlass && {
+                backgroundColor: glassCardBg,
+                borderColor: glassCardBorder,
+                borderRadius: 20,
+              },
+              isGlass && s.glassCardShadow,
+            ]}
+          >
             {/* 双主题点选预览卡片 */}
             <View style={s.themePreviewRow}>
               {/* Material 3 Expressive 卡片 */}
@@ -1607,9 +1717,7 @@ export function Main() {
                     ) : null}
                   </View>
                 </View>
-                <Text style={s.themePreviewDesc}>
-                  Android 原生质感、动态色彩与鲜明层级
-                </Text>
+                <Text style={s.themePreviewDesc}>原生动态色彩</Text>
                 {/* 局部示意 */}
                 <View
                   style={[
@@ -1666,9 +1774,7 @@ export function Main() {
                     ) : null}
                   </View>
                 </View>
-                <Text style={s.themePreviewDesc}>
-                  通透分层、柔和轮廓、悬浮光影与微质感
-                </Text>
+                <Text style={s.themePreviewDesc}>通透悬浮光影</Text>
                 {/* 局部示意 */}
                 <View
                   style={[
@@ -1713,41 +1819,20 @@ export function Main() {
             {/* 颜色模式 */}
             <View style={s.field}>
               <Text style={s.settingRowTitle}>颜色模式</Text>
-              <View style={s.themeSelectorRow}>
-                {(
-                  [
-                    { key: 'system', label: '跟随系统' },
-                    { key: 'light', label: '浅色模式' },
-                    { key: 'dark', label: '深色模式' },
-                  ] as const
-                ).map(item => {
-                  const active = preferences.colorMode === item.key;
-                  return (
-                    <Pressable
-                      key={item.key}
-                      accessibilityRole="button"
-                      accessibilityLabel={item.label}
-                      onPress={() => {
-                        feedback.light();
-                        setColorMode(item.key);
-                      }}
-                      style={[
-                        s.themeSegment,
-                        active && s.themeSegmentActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          s.themeSegmentText,
-                          active && s.themeSegmentTextActive,
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <LiquidGlassSegmentedControl
+                options={[
+                  { value: 'system', label: '跟随系统' },
+                  { value: 'light', label: '浅色模式' },
+                  { value: 'dark', label: '深色模式' },
+                ]}
+                value={preferences.colorMode}
+                onChange={nextMode => setColorMode(nextMode)}
+                isGlass={isGlass}
+                dark={currentTheme.dark}
+                opaque={preferences.reduceTransparency || preferences.glassQuality === 'eco'}
+                enhanced={preferences.glassQuality === 'enhanced'}
+                primaryColor={C.primary}
+              />
             </View>
 
             {/* Material 主题专属选项 */}
@@ -1757,15 +1842,9 @@ export function Main() {
                 <View style={s.switchRow}>
                   <View style={s.grow}>
                     <Text style={s.settingRowTitle}>跟随壁纸动态配色</Text>
-                    <Text style={s.settingRowDesc}>
-                      {dynamicColorsSupported
-                        ? preferences.dynamicColor
-                          ? `已应用系统壁纸强调色 (${
-                              dynamicColorsInfo?.primary || '动态'
-                            })`
-                          : '已关闭动态配色，采用品牌默认蓝'
-                        : '设备未适配 Material You (需 Android 12+)，采用品牌默认蓝'}
-                    </Text>
+                    {!dynamicColorsSupported ? (
+                      <Text style={s.settingRowDesc}>需 Android 12+</Text>
+                    ) : null}
                   </View>
                   <Switch
                     accessibilityLabel="跟随壁纸动态配色"
@@ -1788,60 +1867,25 @@ export function Main() {
                 <View style={s.settingCardDivider} />
                 <View style={s.field}>
                   <Text style={s.settingRowTitle}>玻璃效果级别</Text>
-                  <View style={s.qualitySelectorRow}>
-                    {(
-                      [
-                        { key: 'eco', label: '省电' },
-                        { key: 'balanced', label: '标准' },
-                        { key: 'enhanced', label: '增强' },
-                      ] as const
-                    ).map(item => {
-                      const active = preferences.glassQuality === item.key;
-                      return (
-                        <Pressable
-                          key={item.key}
-                          accessibilityRole="button"
-                          accessibilityLabel={'玻璃效果级别 ' + item.label}
-                          onPress={() => {
-                            feedback.light();
-                            setGlassQuality(item.key);
-                          }}
-                          style={[
-                            s.qualitySegment,
-                            active && s.qualitySegmentActive,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              s.qualitySegmentText,
-                              active && s.qualitySegmentTextActive,
-                            ]}
-                          >
-                            {item.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  <Text style={s.settingRowDesc}>
-                    {preferences.glassQuality === 'eco'
-                      ? '省电模式：禁用高光动画，使用轻量半透明与纯色描边'
-                      : preferences.glassQuality === 'enhanced'
-                      ? currentTheme.renderMode === 'glass-enhanced'
-                        ? '增强模式：已启用受控图层高阶视觉效果'
-                        : '增强模式已选择；当前设备以标准高质量分层玻璃稳定运行'
-                      : '标准模式：静态分层通透玻璃 + 局部柔和高光'}
-                  </Text>
+                  <LiquidGlassSegmentedControl
+                    options={[
+                      { value: 'eco', label: '省电', accessibilityLabel: '玻璃效果级别 省电' },
+                      { value: 'balanced', label: '标准', accessibilityLabel: '玻璃效果级别 标准' },
+                      { value: 'enhanced', label: '增强', accessibilityLabel: '玻璃效果级别 增强' },
+                    ]}
+                    value={preferences.glassQuality}
+                    onChange={nextQuality => setGlassQuality(nextQuality)}
+                    isGlass={isGlass}
+                    dark={currentTheme.dark}
+                    opaque={preferences.reduceTransparency}
+                    enhanced={preferences.glassQuality === 'enhanced'}
+                    primaryColor={C.primary}
+                  />
                 </View>
 
                 <View style={s.settingCardDivider} />
                 <View style={s.switchRow}>
-                  <View style={s.grow}>
-                    <Text style={s.settingRowTitle}>减少透明效果</Text>
-                    <Text style={s.settingRowDesc}>
-                      提高容器不透明度，在强光或弱视力环境下保持更高对比度
-                    </Text>
-                  </View>
+                  <Text style={[s.settingRowTitle, s.grow]}>减少透明效果</Text>
                   <Switch
                     accessibilityLabel="减少透明效果"
                     trackColor={{ false: C.line, true: C.accent }}
@@ -1859,12 +1903,7 @@ export function Main() {
             {/* 通用设置项 */}
             <View style={s.settingCardDivider} />
             <View style={s.switchRow}>
-              <View style={s.grow}>
-                <Text style={s.settingRowTitle}>减少动画效果</Text>
-                <Text style={s.settingRowDesc}>
-                  禁用弹簧与转场形变动效，优先服从系统无动画设置
-                </Text>
-              </View>
+              <Text style={[s.settingRowTitle, s.grow]}>减少动画效果</Text>
               <Switch
                 accessibilityLabel="减少动画效果"
                 trackColor={{ false: C.line, true: C.accent }}
@@ -1879,12 +1918,7 @@ export function Main() {
 
             <View style={s.settingCardDivider} />
             <View style={s.switchRow}>
-              <View style={s.grow}>
-                <Text style={s.settingRowTitle}>触觉反馈</Text>
-                <Text style={s.settingRowDesc}>
-                  在复制密码、锁定、收藏及操作确认时提供轻微触觉振动
-                </Text>
-              </View>
+              <Text style={[s.settingRowTitle, s.grow]}>触觉反馈</Text>
               <Switch
                 accessibilityLabel="触觉反馈"
                 trackColor={{ false: C.line, true: C.accent }}
@@ -1906,7 +1940,7 @@ export function Main() {
                 feedback.warning();
                 Alert.alert(
                   '重置外观设置？',
-                  '将恢复为 Material 3 默认配色与标准效果，不会影响密码库数据或同步配置。',
+                  '将恢复为默认配色与标准效果，不会影响密码库数据或同步配置。',
                   [
                     { text: '取消' },
                     {
@@ -1922,44 +1956,18 @@ export function Main() {
             />
           </View>
 
-          {/* 一级设置分类 4：关于与诊断 */}
-          <Text style={s.settingSectionHeader}>关于与诊断</Text>
-          <View style={s.settingCard}>
-            <View style={s.settingRow}>
-              <View style={s.settingRowContent}>
-                <Text style={s.settingRowTitle}>应用版本</Text>
-                <Text style={s.settingRowDesc}>
-                  墨匣 1.1.0 (UI 2.0 Material 3 Expressive)
-                </Text>
-              </View>
-            </View>
-            <View style={s.settingRow}>
-              <View style={s.settingRowContent}>
-                <Text style={s.settingRowTitle}>安全存储引擎</Text>
-                <Text style={s.settingRowDesc}>
-                  本地加密 SQLite · AES-256-GCM · 零知识安全架构
-                </Text>
-              </View>
-            </View>
-            <View style={s.settingRow}>
-              <View style={s.settingRowContent}>
-                <Text style={s.settingRowTitle}>同步与冲突协议</Text>
-                <Text style={s.settingRowDesc}>
-                  双向 CRDT 状态树 · 离线先行 · WebDAV 多端协同
-                </Text>
-              </View>
-            </View>
-            <Button
-              secondary
-              title="运行密码安全与健康检查"
-              onPress={() => {
-                feedback.light();
-                setHealthOpen(true);
-              }}
-            />
+          {/* 精简版关于信息 */}
+          <View style={{ alignItems: 'center', marginTop: 8, gap: 2 }}>
+            <Text style={[s.footnote, { marginTop: 0, fontWeight: '600' }]}>
+              墨匣 v2.3.0
+            </Text>
+            <Text style={[s.footnote, { marginTop: 0 }]}>
+              AES-256-GCM 本地零知识加密 · WebDAV 多端同步
+            </Text>
           </View>
         </ScrollView>
       )}
+      </View>
       <VaultTabs tab={tab} onChange={setTab} />
       {editor ? (
         <AccountEditor

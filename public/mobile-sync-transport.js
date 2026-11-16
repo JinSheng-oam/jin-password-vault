@@ -156,11 +156,12 @@ function createTransport (requestAdapter, directory, randomId, options = {}) {
         writeMode = 'lock'
         return { writeMode, warning: warning() }
       }
-      const valid = await request('PUT', url, { 'If-Match': etag, 'Content-Type': 'application/json' }, '{"probe":4}')
+      const nextProbe = '{"probe":4,"changed":true}'
+      const valid = await request('PUT', url, { 'If-Match': etag, 'Content-Type': 'application/json' }, nextProbe)
       if (![200, 201, 204].includes(valid.status)) throw new Error('WebDAV 不支持有效版本的条件写入')
       const changed = await request('GET', url, {}, '')
       etag = changed.headers.etag
-      if (changed.status !== 200 || changed.body !== '{"probe":4}' || !etag || etag === initial.headers.etag) throw new Error('WebDAV 版本标识没有随写入变化')
+      if (changed.status !== 200 || changed.body !== nextProbe || !etag || etag.startsWith('W/') || etag === initial.headers.etag) throw new Error('WebDAV 版本标识没有随写入变化')
       writeMode = 'conditional'
       return { writeMode, warning: warning() }
     } finally {
