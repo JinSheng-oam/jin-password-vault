@@ -5,7 +5,7 @@ import { Button, Field, SectionHeading } from "../ui/controls";
 import { ModalScreen } from "../ui/ScreenLayout";
 import type { VaultDoc } from "../../public-types";
 import { Report } from '../vaultPresentation';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 import { GroupPicker } from './GroupPicker';
 import { feedback } from '../ui/feedback';
 
@@ -20,6 +20,7 @@ export function GroupEditor({
   close: () => void;
   report: Report;
 }) {
+  const s = useAppStyles();
   const [draft, setDraft] = useState(doc);
   const [saving, setSaving] = useState(false);
   const original = docs.find(d => d._id === doc._id);

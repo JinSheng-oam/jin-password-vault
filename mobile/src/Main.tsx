@@ -1,6 +1,6 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View } from 'react-native';
+import { Alert, Animated, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View, findNodeHandle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncOutcome } from '../../public/save-status';
 import { entryTags } from '../../public/entry-tags';
@@ -17,7 +17,7 @@ import { HealthCheckModal } from "./HealthCheckModal";
 import type { Connection, VaultView } from "./vault";
 import type { VaultDoc } from "../public-types";
 import { Tab, Report, pathOf } from './vaultPresentation'
-import { s } from './ui/appStyles'
+import { useAppStyles } from './ui/appStyles'
 import { ConflictCard } from './screens/ConflictCard'
 import { AccountEditor } from './screens/AccountEditor'
 import { GroupEditor } from './screens/GroupEditor'
@@ -25,13 +25,15 @@ import { PasswordGenerator } from './screens/PasswordGenerator'
 import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import { SyncManagement } from './screens/SyncManagement'
-import { AmbientBackdrop } from './ui/AmbientBackdrop'
+import { AmbientBackdrop, BACKGROUND_PRESETS } from './ui/AmbientBackdrop'
 import { DraggableGlassFab } from './ui/DraggableGlassFab'
+import { GlassParamControl } from './ui/GlassParamControl'
 import { LiquidGlassSegmentedControl } from './ui/LiquidGlassSegmentedControl'
 import { WebdavPresetBar } from './ui/WebdavPresetBar'
 import { getGlassBottomLayout } from './ui/glassLayout';
 
 export function Main() {
+  const s = useAppStyles();
   const {
     preferences,
     currentTheme,
@@ -43,6 +45,10 @@ export function Main() {
     setGlassQuality,
     setReduceTransparency,
     setReduceMotion,
+    setPredictiveBack,
+    setBackgroundPreset,
+    setCustomBackground,
+    setBackgroundDim,
     resetPreferences,
   } = useTheme();
   const insets = useSafeAreaInsets();
@@ -50,6 +56,8 @@ export function Main() {
   const [hapticsEnabled, setHapticsEnabled] = useState(feedback.isEnabled());
   const [view, setView] = useState<VaultView>(vault.view());
   const [tab, setTab] = useState<Tab>('vault');
+  const mainBackdropRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const [mainBackdropTag, setMainBackdropTag] = useState<number | undefined>(undefined);
   const [query, setQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
   const [selectedTag, setSelectedTag] = useState('');
@@ -270,61 +278,72 @@ export function Main() {
       cancelled = true;
     };
   }, [view.revision, view.unlocked]);
-  useEffect(() => {
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!view.unlocked) {
-        if (pairingCode) {
-          setPairingCode('');
-          setPassword('');
-          return true;
-        }
-        if (setup && hasLocal) {
-          vault.cancelConnection().catch(() => {});
-          setSetup(false);
-          setConnecting(false);
-          return true;
-        }
-        return false;
-      }
-      if (editor) {
-        setEditor(null);
+  const canGoBackInApp = !view.unlocked
+    ? Boolean(pairingCode || (setup && hasLocal))
+    : Boolean(
+        editor ||
+          groupEditor ||
+          generatorOpen ||
+          healthOpen ||
+          restoreOpen ||
+          tab !== 'vault' ||
+          query ||
+          favorites ||
+          selectedGroup,
+      );
+
+  const handleInAppBack = useCallback(() => {
+    if (!view.unlocked) {
+      if (pairingCode) {
+        setPairingCode('');
+        setPassword('');
         return true;
       }
-      if (groupEditor) {
-        setGroupEditor(null);
-        return true;
-      }
-      if (generatorOpen) {
-        setGeneratorOpen(false);
-        return true;
-      }
-      if (healthOpen) {
-        setHealthOpen(false);
-        return true;
-      }
-      if (restoreOpen) {
-        setRestoreOpen(false);
-        return true;
-      }
-      if (tab !== 'vault') {
-        setTab('vault');
-        return true;
-      }
-      if (query) {
-        setQuery('');
-        return true;
-      }
-      if (favorites) {
-        setFavorites(false);
-        return true;
-      }
-      if (selectedGroup) {
-        setSelectedGroup('');
+      if (setup && hasLocal) {
+        vault.cancelConnection().catch(() => {});
+        setSetup(false);
+        setConnecting(false);
         return true;
       }
       return false;
-    });
-    return () => back.remove();
+    }
+    if (editor) {
+      setEditor(null);
+      return true;
+    }
+    if (groupEditor) {
+      setGroupEditor(null);
+      return true;
+    }
+    if (generatorOpen) {
+      setGeneratorOpen(false);
+      return true;
+    }
+    if (healthOpen) {
+      setHealthOpen(false);
+      return true;
+    }
+    if (restoreOpen) {
+      setRestoreOpen(false);
+      return true;
+    }
+    if (tab !== 'vault') {
+      setTab('vault');
+      return true;
+    }
+    if (query) {
+      setQuery('');
+      return true;
+    }
+    if (favorites) {
+      setFavorites(false);
+      return true;
+    }
+    if (selectedGroup) {
+      setSelectedGroup('');
+      return true;
+    }
+    return false;
   }, [
     view.unlocked,
     pairingCode,
@@ -340,6 +359,58 @@ export function Main() {
     favorites,
     selectedGroup,
   ]);
+
+  const handleInAppBackRef = useRef(handleInAppBack);
+  handleInAppBackRef.current = handleInAppBack;
+  const predictiveProgress = useRef(new Animated.Value(0)).current;
+  const [predictiveEdge, setPredictiveEdge] = useState<number>(0);
+
+  useEffect(() => {
+    native
+      .setPredictiveBackState?.(preferences.predictiveBack, canGoBackInApp)
+      .catch(() => {});
+  }, [preferences.predictiveBack, canGoBackInApp]);
+
+  useEffect(() => {
+    if (!preferences.predictiveBack) {
+      predictiveProgress.setValue(0);
+      return;
+    }
+    const sub = DeviceEventEmitter.addListener(
+      'VaultPredictiveBack',
+      (evt: { phase?: string; progress?: number; edge?: number }) => {
+        if (!evt) return;
+        if (evt.phase === 'start') {
+          setPredictiveEdge(evt.edge ?? 0);
+          predictiveProgress.setValue(0);
+        } else if (evt.phase === 'progress') {
+          if (typeof evt.edge === 'number') setPredictiveEdge(evt.edge);
+          predictiveProgress.setValue(
+            Math.max(0, Math.min(1, evt.progress ?? 0)),
+          );
+        } else if (evt.phase === 'cancel') {
+          Animated.spring(predictiveProgress, {
+            toValue: 0,
+            useNativeDriver: true,
+            damping: 20,
+            stiffness: 280,
+          }).start();
+        } else if (evt.phase === 'commit') {
+          predictiveProgress.setValue(0);
+          handleInAppBackRef.current();
+        }
+      },
+    );
+    return () => sub.remove();
+  }, [preferences.predictiveBack, predictiveProgress]);
+
+  useEffect(() => {
+    if (preferences.predictiveBack && !canGoBackInApp) {
+      return;
+    }
+    const back = BackHandler.addEventListener('hardwareBackPress', handleInAppBack);
+    return () => back.remove();
+  }, [preferences.predictiveBack, canGoBackInApp, handleInAppBack]);
   const groupMeta = useMemo(() => {
     const map = new Map<
       string,
@@ -1052,6 +1123,11 @@ export function Main() {
     ? '已同步 ' + new Date(view.lastSuccess).toLocaleTimeString()
     : '本地密码库';
   const isGlass = preferences.visualTheme === 'liquid-glass';
+  const activeBgPreset = preferences.backgroundPreset ?? 'default';
+  const hasCustomOrPresetBg =
+    activeBgPreset !== 'default' &&
+    (activeBgPreset !== 'custom' || Boolean(preferences.customBackgroundUri));
+  const showBackdrop = isGlass || hasCustomOrPresetBg;
   const glassOpaque =
     preferences.reduceTransparency || preferences.glassQuality === 'eco';
   const glassCardBg = isDark
@@ -1065,20 +1141,60 @@ export function Main() {
     ? 'rgba(191, 219, 254, 0.22)'
     : 'rgba(255, 255, 255, 0.96)';
 
+  const predictiveTransform = preferences.predictiveBack
+    ? {
+        opacity: predictiveProgress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1, 0.88],
+        }),
+        transform: [
+          {
+            scale: predictiveProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [1, 0.92],
+            }),
+          },
+          {
+            translateX: predictiveProgress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, predictiveEdge === 1 ? -28 : 28],
+            }),
+          },
+        ],
+      }
+    : undefined;
+
   return (
-    <View collapsable={false} style={s.full}>
+    <Animated.View collapsable={false} style={[s.full, predictiveTransform]}>
     <SafeAreaView
       collapsable={false}
       style={[
         s.full,
         tab === 'vault' && s.homeSurface,
-        isGlass && { backgroundColor: 'transparent' },
+        showBackdrop && { backgroundColor: 'transparent' },
       ]}
       onTouchStart={() => native.touch().catch(() => {})}
     >
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
-      <View collapsable={false} style={[s.grow, isGlass && { backgroundColor: 'transparent' }]}>
-      {isGlass && tab !== 'vault' ? <AmbientBackdrop isDark={isDark} /> : null}
+      <View
+        ref={mainBackdropRef}
+        collapsable={false}
+        onLayout={() => {
+          const tag = findNodeHandle(mainBackdropRef.current);
+          if (tag && tag !== mainBackdropTag) {
+            setMainBackdropTag(tag);
+          }
+        }}
+        style={[s.grow, showBackdrop && { backgroundColor: 'transparent' }]}
+      >
+      {showBackdrop && tab !== 'vault' ? (
+        <AmbientBackdrop
+          isDark={isDark}
+          preset={preferences.backgroundPreset}
+          customUri={preferences.customBackgroundUri}
+          dimOpacity={preferences.backgroundDim}
+        />
+      ) : null}
       {tab !== 'vault' ? (
         <>
           <PageHeader
@@ -1311,6 +1427,7 @@ export function Main() {
             bottomOffset={isGlass ? glassLayout.fabBottom : 20}
             primaryColor={currentTheme.colors.primary}
             onPrimaryColor={currentTheme.colors.onPrimary}
+            sourceViewTag={mainBackdropTag}
           />
         </View>
       ) : tab === 'conflicts' ? (
@@ -1897,8 +2014,261 @@ export function Main() {
                     }}
                   />
                 </View>
+
+                <View style={s.settingCardDivider} />
+                <GlassParamControl />
               </>
             ) : null}
+
+            {/* 背景与壁纸 */}
+            <View style={s.settingCardDivider} />
+            <View style={s.field}>
+              <Text style={s.settingRowTitle}>背景与壁纸</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 10, paddingVertical: 4 }}
+              >
+                {BACKGROUND_PRESETS.map(item => {
+                  const selected = activeBgPreset === item.id;
+                  const base = isDark ? item.darkBase : item.lightBase;
+                  const [orb1, orb2] = isDark ? item.darkOrbs : item.lightOrbs;
+                  const displayLabel =
+                    item.id === 'default' && !isGlass ? '默认纯色' : item.label;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`选择背景 ${displayLabel}`}
+                      onPress={() => {
+                        feedback.light();
+                        setBackgroundPreset(item.id);
+                      }}
+                      style={{
+                        width: 78,
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 74,
+                          height: 54,
+                          borderRadius: 14,
+                          backgroundColor: base,
+                          overflow: 'hidden',
+                          borderWidth: selected ? 2 : 1,
+                          borderColor: selected ? C.primary : C.line,
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                        }}
+                      >
+                        {item.id !== 'default' || isGlass ? (
+                          <>
+                            <View
+                              style={{
+                                position: 'absolute',
+                                width: 46,
+                                height: 46,
+                                borderRadius: 23,
+                                top: -12,
+                                right: -10,
+                                backgroundColor: orb1,
+                              }}
+                            />
+                            <View
+                              style={{
+                                position: 'absolute',
+                                width: 40,
+                                height: 40,
+                                borderRadius: 20,
+                                bottom: -12,
+                                left: -10,
+                                backgroundColor: orb2,
+                              }}
+                            />
+                          </>
+                        ) : null}
+                        {selected ? (
+                          <View
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              backgroundColor: C.primary,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <AppIcon name="check" size={13} color={C.onPrimary} />
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 12,
+                          fontWeight: selected ? '700' : '500',
+                          color: selected ? C.primary : C.muted,
+                        }}
+                      >
+                        {displayLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+
+                {/* 自定义图片卡片 */}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="选择自定义背景图片"
+                  onPress={() => {
+                    feedback.light();
+                    if (typeof native.pickBackgroundImage !== 'function') {
+                      ToastAndroid.show('当前版本暂不支持选择图片', ToastAndroid.SHORT);
+                      return;
+                    }
+                    native
+                      .pickBackgroundImage()
+                      .then(uri => {
+                        if (uri) {
+                          setCustomBackground(uri);
+                          ToastAndroid.show('已更换自定义背景', ToastAndroid.SHORT);
+                        }
+                      })
+                      .catch(err => {
+                        ToastAndroid.show(
+                          err instanceof Error ? err.message : '选择图片失败',
+                          ToastAndroid.SHORT,
+                        );
+                      });
+                  }}
+                  style={{
+                    width: 78,
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 74,
+                      height: 54,
+                      borderRadius: 14,
+                      backgroundColor: C.soft,
+                      overflow: 'hidden',
+                      borderWidth: activeBgPreset === 'custom' ? 2 : 1,
+                      borderColor:
+                        activeBgPreset === 'custom' ? C.primary : C.line,
+                      borderStyle:
+                        activeBgPreset === 'custom' && preferences.customBackgroundUri
+                          ? 'solid'
+                          : 'dashed',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                    }}
+                  >
+                    {preferences.customBackgroundUri ? (
+                      <Image
+                        source={{ uri: preferences.customBackgroundUri }}
+                        style={{ width: '100%', height: '100%' }}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <AppIcon name="plus" size={20} color={C.primary} />
+                    )}
+                    {activeBgPreset === 'custom' ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          width: 22,
+                          height: 22,
+                          borderRadius: 11,
+                          backgroundColor: C.primary,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <AppIcon name="check" size={13} color={C.onPrimary} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: activeBgPreset === 'custom' ? '700' : '500',
+                      color: activeBgPreset === 'custom' ? C.primary : C.muted,
+                    }}
+                  >
+                    自定义图片
+                  </Text>
+                </Pressable>
+              </ScrollView>
+
+              {preferences.customBackgroundUri ? (
+                <View style={{ gap: 10, marginTop: 8 }}>
+                  <View style={[s.row, { gap: 10 }]}>
+                    <View style={s.grow}>
+                      <Button
+                        secondary
+                        title="更换图片"
+                        onPress={() => {
+                          native
+                            .pickBackgroundImage?.()
+                            .then(uri => {
+                              if (uri) {
+                                setCustomBackground(uri);
+                                ToastAndroid.show('已更换自定义背景', ToastAndroid.SHORT);
+                              }
+                            })
+                            .catch(() => ToastAndroid.show('选择图片失败', ToastAndroid.SHORT));
+                        }}
+                      />
+                    </View>
+                    <View style={s.grow}>
+                      <Button
+                        secondary
+                        title="清除自定义"
+                        onPress={() => {
+                          feedback.light();
+                          setCustomBackground(undefined);
+                          native.clearBackgroundImage?.().catch(() => {});
+                        }}
+                      />
+                    </View>
+                  </View>
+                  {activeBgPreset === 'custom' ? (
+                    <View style={{ gap: 6 }}>
+                      <Text style={s.settingRowDesc}>背景遮罩浓度</Text>
+                      <LiquidGlassSegmentedControl
+                        options={[
+                          { value: 'light', label: '轻柔' },
+                          { value: 'medium', label: '适中' },
+                          { value: 'deep', label: '深邃' },
+                        ]}
+                        value={
+                          (preferences.backgroundDim ?? 0.25) <= 0.2
+                            ? 'light'
+                            : (preferences.backgroundDim ?? 0.25) >= 0.42
+                            ? 'deep'
+                            : 'medium'
+                        }
+                        onChange={level => {
+                          setBackgroundDim(
+                            level === 'light' ? 0.15 : level === 'deep' ? 0.5 : 0.3,
+                          );
+                        }}
+                        isGlass={isGlass}
+                        dark={currentTheme.dark}
+                        opaque={preferences.reduceTransparency || preferences.glassQuality === 'eco'}
+                        enhanced={preferences.glassQuality === 'enhanced'}
+                        primaryColor={C.primary}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
 
             {/* 通用设置项 */}
             <View style={s.settingCardDivider} />
@@ -1912,6 +2282,26 @@ export function Main() {
                 onValueChange={next => {
                   feedback.light();
                   setReduceMotion(next);
+                }}
+              />
+            </View>
+
+            <View style={s.settingCardDivider} />
+            <View style={s.switchRow}>
+              <View style={s.grow}>
+                <Text style={s.settingRowTitle}>预测性返回手势</Text>
+                <Text style={s.settingRowDesc}>
+                  侧滑返回时实时预览上一级或系统桌面动画
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="预测性返回手势"
+                trackColor={{ false: C.line, true: C.accent }}
+                thumbColor="#FFFFFF"
+                value={preferences.predictiveBack}
+                onValueChange={next => {
+                  feedback.light();
+                  setPredictiveBack(next);
                 }}
               />
             </View>
@@ -1947,6 +2337,7 @@ export function Main() {
                       text: '重置',
                       onPress: () => {
                         resetPreferences();
+                        native.clearBackgroundImage?.().catch(() => {});
                         Alert.alert('已恢复默认外观设置');
                       },
                     },
@@ -2024,6 +2415,6 @@ export function Main() {
         />
       ) : null}
     </SafeAreaView>
-    </View>
+    </Animated.View>
   );
 }

@@ -3,7 +3,7 @@ import React, {useState} from 'react';
 import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
-import {s} from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 import {colors as C} from '../ui/theme';
 import type {Connection, VaultView} from '../vault';
 
@@ -59,6 +59,7 @@ export function SyncManagement({
   onConflicts,
   onInteract,
 }: Props) {
+  const s = useAppStyles();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Management | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);

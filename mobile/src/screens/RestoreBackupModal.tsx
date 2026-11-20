@@ -4,7 +4,7 @@ import { native, vault } from '../vault';
 import { Button, Field, SectionHeading } from '../ui/controls';
 import { ModalScreen } from '../ui/ScreenLayout';
 import { Report } from '../vaultPresentation';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 
 export function RestoreBackupModal({
   visible,
@@ -17,6 +17,7 @@ export function RestoreBackupModal({
   report: Report;
   initialText?: string;
 }) {
+  const s = useAppStyles();
   const [backupText, setBackupText] = useState(initialText);
   const [password, setPassword] = useState('');
   const [restoring, setRestoring] = useState(false);

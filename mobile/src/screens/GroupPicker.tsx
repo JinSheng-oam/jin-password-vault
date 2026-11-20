@@ -15,7 +15,7 @@ import { feedback } from '../ui/feedback';
 import { useTheme } from '../ui/theme';
 import type { VaultDoc } from '../../public-types';
 import { pathOf } from '../vaultPresentation';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 
 interface TreeGroupRow {
   doc: VaultDoc;
@@ -37,6 +37,7 @@ export function GroupPicker({
   allowRoot?: boolean;
   exclude?: string;
 }) {
+  const s = useAppStyles();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   // 默认所有父分组收起（仅记录已展开节点）

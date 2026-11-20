@@ -6,7 +6,7 @@ import { Button, Field, SectionHeading } from '../ui/controls';
 import { AppIcon } from '../ui/icons';
 import { ModalScreen } from '../ui/ScreenLayout';
 import { WebdavPresetBar } from '../ui/WebdavPresetBar';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 import { colors as C, useTheme } from '../ui/theme';
 
 export function ChangeServerModal({
@@ -18,6 +18,7 @@ export function ChangeServerModal({
   close: () => void;
   onSaved: (next: Connection) => void;
 }) {
+  const s = useAppStyles();
   const { colors } = useTheme();
   const [draft, setDraft] = useState({ ...connection, password: '' });
   const [busy, setBusy] = useState(false);

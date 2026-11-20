@@ -8,7 +8,7 @@ import { LiquidGlassSegmentedControl } from "../ui/LiquidGlassSegmentedControl";
 import { ModalScreen } from "../ui/ScreenLayout";
 import type { VaultDoc } from "../../public-types";
 import { Report } from '../vaultPresentation';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 import { GroupPicker } from './GroupPicker';
 import { feedback } from '../ui/feedback';
 import { entryTags, normalizeTags } from '../../../public/entry-tags';
@@ -34,6 +34,7 @@ export function AccountEditor({
   close: () => void;
   report: Report;
 }) {
+  const s = useAppStyles();
   const [draft, setDraft] = useState(doc);
   const [shown, setShown] = useState(false);
   const [historyShown, setHistoryShown] = useState(false);

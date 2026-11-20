@@ -427,6 +427,11 @@ export function VaultHome(props: VaultHomeProps) {
   const { currentTheme, preferences } = useTheme();
   const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
+  const hasCustomOrPresetBg =
+    (preferences.backgroundPreset ?? 'default') !== 'default' &&
+    (preferences.backgroundPreset !== 'custom' ||
+      Boolean(preferences.customBackgroundUri));
+  const showBackdrop = isGlass || hasCustomOrPresetBg;
   // The screen itself is hosted inside Main's SafeAreaView; the tab bar owns
   // the device bottom inset. Keep this fallback testable outside a provider.
   const glassLayout = getGlassBottomLayout(0);
@@ -604,7 +609,11 @@ export function VaultHome(props: VaultHomeProps) {
       style={[
         styles.topPanel,
         !isGlass && {
-          backgroundColor: c.surface,
+          backgroundColor: hasCustomOrPresetBg
+            ? currentTheme.dark
+              ? 'rgba(18, 29, 48, 0.78)'
+              : 'rgba(255, 255, 255, 0.82)'
+            : c.surface,
           borderColor: c.line,
         },
         isGlass && {
@@ -799,9 +808,20 @@ export function VaultHome(props: VaultHomeProps) {
   return (
     <View
       collapsable={false}
-      style={[styles.screen, { backgroundColor: isGlass ? 'transparent' : c.background }]}
+      style={[
+        styles.screen,
+        { backgroundColor: showBackdrop ? 'transparent' : c.background },
+      ]}
       onLayout={event => setWidth(event.nativeEvent.layout.width)}
     >
+      {!isGlass && hasCustomOrPresetBg ? (
+        <AmbientBackdrop
+          isDark={currentTheme.dark}
+          preset={preferences.backgroundPreset}
+          customUri={preferences.customBackgroundUri}
+          dimOpacity={preferences.backgroundDim}
+        />
+      ) : null}
       {!isGlass ? topPanelNode : null}
       {/* 采样源容器：包含环境光与滚动列表，供上方搜索栏与底部导航做真实折射采样 */}
       <View
@@ -813,15 +833,25 @@ export function VaultHome(props: VaultHomeProps) {
             setBackdropTag(tag);
           }
         }}
-        style={[styles.backdropHost, isGlass && { backgroundColor: 'transparent' }]}
+        style={[
+          styles.backdropHost,
+          showBackdrop && { backgroundColor: 'transparent' },
+        ]}
       >
-      {isGlass ? <AmbientBackdrop isDark={currentTheme.dark} /> : null}
+      {isGlass ? (
+        <AmbientBackdrop
+          isDark={currentTheme.dark}
+          preset={preferences.backgroundPreset}
+          customUri={preferences.customBackgroundUri}
+          dimOpacity={preferences.backgroundDim}
+        />
+      ) : null}
 
       {/* 列表主体 */}
       <FlatList
         data={props.accounts}
         keyExtractor={account => account._id}
-        style={[styles.scroll, isGlass && { backgroundColor: 'transparent' }]}
+        style={[styles.scroll, showBackdrop && { backgroundColor: 'transparent' }]}
         contentContainerStyle={[
           styles.listContent,
           !isGlass && { paddingTop: 10 },
@@ -1121,6 +1151,7 @@ export function VaultHome(props: VaultHomeProps) {
 
       {isGlass && !glassOpaque && searchRect ? (
         <QmLiquidGlassView
+          glassRole="surface"
           pointerEvents="none"
           style={[
             {
@@ -1726,7 +1757,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
-    elevation: 1.5,
+    elevation: 0,
   },
   tab: {
     flex: 1,

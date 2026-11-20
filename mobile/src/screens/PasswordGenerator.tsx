@@ -9,7 +9,7 @@ import {
   generateConfiguredPassword,
 } from '../ui/PasswordGeneratorControls';
 import { Report } from '../vaultPresentation';
-import { s } from '../ui/appStyles';
+import { useAppStyles } from '../ui/appStyles';
 import { feedback } from '../ui/feedback';
 
 export function PasswordGenerator({
@@ -19,6 +19,7 @@ export function PasswordGenerator({
   close: () => void;
   report: Report;
 }) {
+  const s = useAppStyles();
   const [options, setOptions] = useState(DEFAULT_GENERATOR_OPTIONS);
   const [value, setValue] = useState('');
   const [visible, setVisible] = useState(false);

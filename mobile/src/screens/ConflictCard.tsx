@@ -6,7 +6,7 @@ import { vault } from "../vault";
 import { Button, SectionHeading } from "../ui/controls";
 import type { Conflict, VaultDoc } from "../../public-types";
 import { Report } from '../vaultPresentation'
-import { s } from '../ui/appStyles'
+import { useAppStyles } from '../ui/appStyles'
 
 export function ConflictCard({
   conflict,
@@ -15,6 +15,7 @@ export function ConflictCard({
   conflict: Conflict;
   report: Report;
 }) {
+  const s = useAppStyles();
   const [docs, setDocs] = useState<(VaultDoc | null)[]>([]);
   const [showPlaintext, setShowPlaintext] = useState(false);
   useEffect(() => {
