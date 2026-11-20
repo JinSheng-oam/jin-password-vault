@@ -15,7 +15,7 @@
 
 ## 文件备份与条目边界
 
-当前工程版本为 `2.3.1`（`versionCode 19`，见 `mobile/android/app/build.gradle`）。Android 8 及以上采用深色背景自适应桌面图标，支持按硬件型号与设备名在多端设备列表中识别自身设备。页面切换、自适应图标、系统文件选择器、系统 Autofill、扫码、Liquid Glass 真机效果与截图保护设置仍须真机验收。
+当前工程版本为 `2.3.2`（`versionCode 20`，见 `mobile/android/app/build.gradle`）。Android 8 及以上采用深色背景自适应桌面图标，支持按硬件型号与设备名在多端设备列表中识别自身设备。页面切换、自适应图标、系统文件选择器、系统 Autofill、扫码、Liquid Glass 真机效果与截图保护设置仍须真机验收。
 
 设置可用系统文件保存器导出加密 JSON，或选择加密文件恢复；剪贴板保留为备用。选择文件触发后台锁定时，保留的只是加密文件文本，回到应用解锁后继续验证，不放宽后台锁定。单文件限制 64 MB，取消不修改库。恢复只接受当前同一库、同一代次；合并本机最新状态，保留待上传修改。
 
@@ -77,7 +77,7 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview -JdkPath 'D:\DevTools\Java\jdk-21.0.8'
 ```
 
-该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包（`artifacts/password-vault-<版本>-preview-arm64-v8a.apk`，当前 `versionName=2.3.1`、`versionCode=19`），模拟器可传 `-Architecture x86_64`。测试签名预览包仅供个人验收；同版本重打包时需同时核对版本号、APK SHA-256 与安装状态。原生测试使用 `testDebugUnitTest` 任务，与正式包共用 Kotlin 源码。
+该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包（`artifacts/password-vault-<版本>-preview-arm64-v8a.apk`，当前 `versionName=2.3.2`、`versionCode=20`），模拟器可传 `-Architecture x86_64`。测试签名预览包仅供个人验收；同版本重打包时需同时核对版本号、APK SHA-256 与安装状态。原生测试使用 `testDebugUnitTest` 任务，与正式包共用 Kotlin 源码。
 
 工具链和缓存默认存放在当前工作目录的 `tmp/android-toolchain/`：`sdk` 为 Android SDK/NDK，`gradle` 为 Gradle 及 Maven 依赖，`npm-cache` 为 npm 缓存，`android-user` 和 `temp` 为 Android 配置与临时目录。根工程和手机工程的 `.npmrc` 均使用项目缓存。这些目录不提交 Git，且属于仍在使用的构建依赖，不应当作普通会话残留清理。
 
