@@ -333,11 +333,11 @@ class Home extends React.Component {
     this.setState({ selectedGroupId })
   }
 
-  handleAccountUpdate = (account, baseDoc) => {
+  handleAccountUpdate = (account, baseDoc, { notifyOnSuccess = true } = {}) => {
     const updated = this.writeAccountDoc(account, baseDoc)
     if (updated) {
       this.refreshDecryptedCache(account)
-      this.showMessage(savedLocally(window.services.mobileSync.getStatus()), 'success')
+      if (notifyOnSuccess) this.showMessage(savedLocally(window.services.mobileSync.getStatus()), 'success')
     }
     return updated
   }

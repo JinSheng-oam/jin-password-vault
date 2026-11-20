@@ -231,7 +231,7 @@ export default class AccountForm extends React.Component {
     })
     // 记录修改时间，供帐号列表按修改时间排序
     doc.updateAt = Date.now()
-    if (this.props.onUpdate(doc, this.pendingBaseDoc)) {
+    if (this.props.onUpdate(doc, this.pendingBaseDoc, { notifyOnSuccess: false })) {
       this.pendingFieldValues = null
       this.pendingDoc = null
       this.pendingKeyIV = null

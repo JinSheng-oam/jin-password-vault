@@ -372,18 +372,29 @@ async function main () {
           const mergedDoc = { ...stored }
           stored = { ...base, _rev: '4', title: 'other' }
           const blocked = window.homeRef.writeAccountDoc({ ...base, title: 'local' }, base)
+          const after = stored.title
           const account = { _id: 'account/fixture', _rev: '1', title: 'before', tags: [] }
-          const form = new window.AccountForm({ data: account, keyIV: {}, decryptAccountDic: { [account._id]: {} }, onUpdate: () => false })
+          const home = window.homeRef
+          const originalShowMessage = home.showMessage
+          const originalSync = window.services.mobileSync
+          const notices = []
+          home.showMessage = (body, type) => notices.push(type)
+          window.services.mobileSync = { getStatus: () => ({ enabled: false }) }
+          const form = new window.AccountForm({ data: account, keyIV: {}, decryptAccountDic: { [account._id]: {} }, onUpdate: home.handleAccountUpdate })
           form.setState = update => Object.assign(form.state, update)
           window.services.encryptValue = (key, value) => value
           form.handleInputChang('title')({ target: { value: 'unsaved' } })
           form.flushPendingChanges()
           const retained = form.pendingFieldValues.title
-          form.props.onUpdate = () => true
+          stored = { ...base }
           form.flushPendingChanges()
           const cleared = form.pendingFieldValues === null
+          const savedTitle = stored.title
+          home.handleAccountUpdate({ ...stored, favorite: true }, stored)
+          home.showMessage = originalShowMessage
+          window.services.mobileSync = originalSync
           window.utools.db.get = originalGet; window.services.vaultDb = originalDb
-          return { merged, mergedDoc, blocked, after: stored.title, retained, cleared }
+          return { merged, mergedDoc, blocked, after, savedTitle, retained, cleared, notices }
         })
         assert.equal(save.merged, true)
         assert.equal(save.mergedDoc.title, 'local')
@@ -392,6 +403,8 @@ async function main () {
         assert.equal(save.after, 'other')
         assert.equal(save.retained, 'unsaved')
         assert.equal(save.cleared, true)
+        assert.equal(save.savedTitle, 'unsaved')
+        assert.deepEqual(save.notices, ['error', 'success'])
         const importedToEmptyGroup = await page.evaluate(() => {
           const home = window.homeRef
           const previous = { ensure: home.ensureAiGroupPath, encrypt: window.services.encryptValue, create: window.services.createDocumentId, db: window.services.vaultDb }
