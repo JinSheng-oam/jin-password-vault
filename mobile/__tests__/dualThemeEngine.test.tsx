@@ -3,8 +3,9 @@
 
 import React from 'react';
 import { create, act, ReactTestRenderer } from 'react-test-renderer';
-import { KeyboardAvoidingView, Modal, processColor, StyleSheet, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Modal, Image, processColor, StyleSheet, TextInput } from 'react-native';
 import { AccountEditor } from '../src/screens/AccountEditor';
+import { AmbientBackdrop } from '../src/ui/AmbientBackdrop';
 import {
   DEFAULT_THEME_PREFS,
   ThemePreferencesV2,
@@ -205,6 +206,69 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
       const loaded = await themePreferencesRepository.load();
       expect(loaded.visualTheme).toBe('liquid-glass');
       expect(loaded.colorMode).toBe('dark');
+    });
+
+    it('migrates background presets, custom URI, and clamps dim opacity', () => {
+      const migratedPreset = migrateThemePreferences({
+        backgroundPreset: 'ocean-aurora',
+        backgroundDim: 1.5,
+      });
+      expect(migratedPreset.backgroundPreset).toBe('ocean-aurora');
+      expect(migratedPreset.backgroundDim).toBe(0.7);
+
+      const missingCustomUri = migrateThemePreferences({
+        backgroundPreset: 'custom',
+      });
+      expect(missingCustomUri.backgroundPreset).toBe('default');
+
+      const validCustom = migrateThemePreferences({
+        backgroundPreset: 'custom',
+        customBackgroundUri: 'file:///data/user/0/com.passwordvault/files/custom_background_1.img',
+        backgroundDim: 0.3,
+      });
+      expect(validCustom.backgroundPreset).toBe('custom');
+      expect(validCustom.customBackgroundUri).toContain('custom_background_1.img');
+      expect(validCustom.backgroundDim).toBe(0.3);
+    });
+
+    it('migrates and clamps custom liquid glass parameters', () => {
+      const migrated = migrateThemePreferences({
+        glassParams: {
+          refractionHeight: 99,
+          refractionOffset: -120,
+          dispersion: 1.5,
+          blurRadius: -2,
+          tintAlpha: 0.9,
+          edgeHighlight: 2.0,
+        },
+      });
+      expect(migrated.glassParams).toEqual({
+        refractionHeight: 32,
+        refractionOffset: -90,
+        dispersion: 1,
+        blurRadius: 0.01,
+        tintAlpha: 0.35,
+        edgeHighlight: 1,
+      });
+    });
+  });
+
+  describe('AmbientBackdrop Presets & Custom Image', () => {
+    it('renders custom image when preset is custom with customUri', async () => {
+      let renderer: ReactTestRenderer | undefined;
+      await act(async () => {
+        renderer = create(
+          <AmbientBackdrop
+            isDark={false}
+            preset="custom"
+            customUri="file:///tmp/bg.jpg"
+            dimOpacity={0.3}
+          />,
+        );
+      });
+      const img = renderer!.root.findByType(Image);
+      expect(img.props.source).toEqual({ uri: 'file:///tmp/bg.jpg' });
+      await act(async () => renderer?.unmount());
     });
   });
 });

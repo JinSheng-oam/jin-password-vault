@@ -4,7 +4,7 @@ import {
   WEBDAV_PRESETS,
   detectWebdavPreset,
 } from '../../../public/webdav-presets';
-import { s } from './appStyles';
+import { useAppStyles } from './appStyles';
 
 export function WebdavPresetBar({
   url,
@@ -13,6 +13,7 @@ export function WebdavPresetBar({
   url: string;
   onSelect: (preset: (typeof WEBDAV_PRESETS)[number]) => void;
 }) {
+  const s = useAppStyles();
   const active = detectWebdavPreset(url);
   return (
     <View>

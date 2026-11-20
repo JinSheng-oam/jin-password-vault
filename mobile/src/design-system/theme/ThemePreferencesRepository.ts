@@ -3,12 +3,30 @@
 
 import { native } from '../../vault';
 import {
+  BackgroundPresetId,
+  DEFAULT_LIQUID_GLASS_PARAMS,
   DEFAULT_THEME_PREFS,
+  LiquidGlassParams,
   ThemePreferencesV2,
   VisualThemeId,
   ColorMode,
   GlassQuality,
 } from './types';
+
+function clampNum(val: unknown, fallback: number, min: number, max: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
+
+const VALID_BACKGROUNDS: ReadonlySet<string> = new Set([
+  'default',
+  'ocean-aurora',
+  'sunset-amber',
+  'mint-forest',
+  'lavender-mist',
+  'midnight-indigo',
+  'custom',
+]);
 
 export function migrateThemePreferences(raw: unknown): ThemePreferencesV2 {
   if (!raw || typeof raw !== 'object') {
@@ -41,6 +59,66 @@ export function migrateThemePreferences(raw: unknown): ThemePreferencesV2 {
       ? x.useDynamicColors
       : true;
 
+  const customBackgroundUri =
+    typeof x.customBackgroundUri === 'string' && x.customBackgroundUri.trim()
+      ? x.customBackgroundUri.trim()
+      : undefined;
+
+  let backgroundPreset: BackgroundPresetId =
+    typeof x.backgroundPreset === 'string' && VALID_BACKGROUNDS.has(x.backgroundPreset)
+      ? (x.backgroundPreset as BackgroundPresetId)
+      : 'default';
+  if (backgroundPreset === 'custom' && !customBackgroundUri) {
+    backgroundPreset = 'default';
+  }
+
+  const rawDim = typeof x.backgroundDim === 'number' && Number.isFinite(x.backgroundDim)
+    ? x.backgroundDim
+    : DEFAULT_THEME_PREFS.backgroundDim;
+  const backgroundDim = Math.max(0, Math.min(0.7, rawDim));
+
+  const gp = (x.glassParams && typeof x.glassParams === 'object'
+    ? x.glassParams
+    : {}) as Record<string, unknown>;
+  const glassParams: LiquidGlassParams = {
+    refractionHeight: clampNum(
+      gp.refractionHeight,
+      DEFAULT_LIQUID_GLASS_PARAMS.refractionHeight,
+      4,
+      32,
+    ),
+    refractionOffset: clampNum(
+      gp.refractionOffset,
+      DEFAULT_LIQUID_GLASS_PARAMS.refractionOffset,
+      -90,
+      0,
+    ),
+    dispersion: clampNum(
+      gp.dispersion,
+      DEFAULT_LIQUID_GLASS_PARAMS.dispersion,
+      0,
+      1,
+    ),
+    blurRadius: clampNum(
+      gp.blurRadius,
+      DEFAULT_LIQUID_GLASS_PARAMS.blurRadius,
+      0.01,
+      25,
+    ),
+    tintAlpha: clampNum(
+      gp.tintAlpha,
+      DEFAULT_LIQUID_GLASS_PARAMS.tintAlpha,
+      0,
+      0.35,
+    ),
+    edgeHighlight: clampNum(
+      gp.edgeHighlight,
+      DEFAULT_LIQUID_GLASS_PARAMS.edgeHighlight,
+      0,
+      1,
+    ),
+  };
+
   return {
     schemaVersion: 2,
     visualTheme,
@@ -49,6 +127,11 @@ export function migrateThemePreferences(raw: unknown): ThemePreferencesV2 {
     glassQuality,
     reduceTransparency: x.reduceTransparency === true,
     reduceMotion: x.reduceMotion === true,
+    predictiveBack: x.predictiveBack !== false,
+    backgroundPreset,
+    ...(customBackgroundUri ? { customBackgroundUri } : {}),
+    backgroundDim,
+    glassParams,
   };
 }
 

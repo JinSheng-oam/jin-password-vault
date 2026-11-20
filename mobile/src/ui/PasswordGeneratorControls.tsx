@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { native } from '../vault';
 import { Field } from './controls';
-import { s } from './appStyles';
+import { useAppStyles } from './appStyles';
 import { colors as C } from './theme';
 
 export interface GeneratorOptions {
@@ -62,6 +62,7 @@ export function PasswordGeneratorControls({
   options: GeneratorOptions;
   onChange: (next: GeneratorOptions) => void;
 }) {
+  const s = useAppStyles();
   const toggles: Array<{
     key: keyof Omit<GeneratorOptions, 'length'>;
     label: string;

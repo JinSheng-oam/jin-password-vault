@@ -11,6 +11,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.app.Activity
+import android.graphics.BitmapFactory
+import java.io.File
 import com.google.zxing.integration.android.IntentIntegrator
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -67,7 +69,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private var fileContent: String? = null
   private val scanListener = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-      if (requestCode == 6401 || requestCode == 6402) {
+      if (requestCode == 6401 || requestCode == 6402 || requestCode == 6403) {
         val promise = filePromise ?: return
         val content = fileContent
         filePromise = null; fileContent = null
@@ -79,6 +81,40 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
               val output = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("无法写入文件")
               output.use { it.write((content ?: throw IllegalStateException("备份已取消")).toByteArray(Charsets.UTF_8)) }
               promise.resolve(true)
+            } else if (requestCode == 6403) {
+              val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取图片")
+              val stamp = System.currentTimeMillis()
+              val tmpFile = File(ctx.filesDir, "custom_bg_tmp_$stamp")
+              try {
+                input.use { stream ->
+                  tmpFile.outputStream().use { out ->
+                    val chunk = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                      val count = stream.read(chunk)
+                      if (count < 0) break
+                      total += count
+                      if (total > 20L * 1024 * 1024) throw IllegalArgumentException("背景图片不能超过 20 MB")
+                      out.write(chunk, 0, count)
+                    }
+                  }
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(tmpFile.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                  throw IllegalArgumentException("所选文件不是有效的图片")
+                }
+                ctx.filesDir.listFiles { _, name -> name.startsWith("custom_background_") }?.forEach { it.delete() }
+                val dest = File(ctx.filesDir, "custom_background_$stamp.img")
+                if (!tmpFile.renameTo(dest)) {
+                  tmpFile.copyTo(dest, overwrite = true)
+                  tmpFile.delete()
+                }
+                promise.resolve("file://${dest.absolutePath}")
+              } catch (e: Exception) {
+                tmpFile.delete()
+                throw e
+              }
             } else {
               val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
               val buffer = java.io.ByteArrayOutputStream()
@@ -440,6 +476,25 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         catch (_: Exception) { filePromise = null; promise.reject("BACKUP_FILE_FAILED", "无法打开系统文件选择器") }
       }
     } catch (_: Exception) { promise.reject("BACKUP_FILE_FAILED", "无法选择备份，或已有文件操作进行中") }
+  }
+  @ReactMethod fun pickBackgroundImage(promise: Promise) {
+    try {
+      val activity = ctx.currentActivity ?: throw IllegalStateException("应用未就绪")
+      if (filePromise != null) throw IllegalStateException("已有文件操作进行中")
+      filePromise = promise; fileContent = null
+      activity.runOnUiThread {
+        try { activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }, 6403) }
+        catch (_: Exception) { filePromise = null; promise.reject("BG_IMAGE_FAILED", "无法打开系统图片选择器") }
+      }
+    } catch (_: Exception) { promise.reject("BG_IMAGE_FAILED", "无法选择背景图片，或已有文件操作进行中") }
+  }
+  @ReactMethod fun clearBackgroundImage(promise: Promise) = task(promise) {
+    ctx.filesDir.listFiles { _, name -> name.startsWith("custom_background_") }?.forEach { it.delete() }
+    true
+  }
+  @ReactMethod fun setPredictiveBackState(enabled: Boolean, canGoBack: Boolean, promise: Promise) {
+    (ctx.currentActivity as? MainActivity)?.updatePredictiveBack(enabled, canGoBack)
+    promise.resolve(true)
   }
   @ReactMethod fun decodePairing(code: String, password: String, promise: Promise) = task(promise) {
     if (!code.startsWith("utpm-pair:") || code.length > 8000) throw VaultFailure("PAIR_INVALID", "配对码格式不正确")

@@ -144,6 +144,15 @@ class QmLiquidGlassViewManager : ViewGroupManager<LiquidGlassView>() {
     hostOf(parent).removeAllViews()
   }
 
+  override fun onAfterUpdateTransaction(view: LiquidGlassView) {
+    super.onAfterUpdateTransaction(view)
+    findGlassChild(view)?.let {
+      it.updateParameters()
+      it.invalidate()
+    }
+    view.invalidate()
+  }
+
   @ReactProp(name = "cornerRadius", defaultFloat = 32f)
   fun setCornerRadius(view: LiquidGlassView, value: Float) {
     view.setCornerRadius(PixelUtil.toPixelFromDIP(value.coerceAtLeast(0f)))

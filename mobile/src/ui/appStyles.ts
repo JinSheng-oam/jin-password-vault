@@ -1,7 +1,12 @@
+import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
-import { colors as C } from "./theme";
+import { materialLight } from '../design-system/theme/presets';
+import type { SemanticColors } from '../design-system/theme/types';
+import { useTheme } from './theme';
 
-export const s = StyleSheet.create({
+export function createAppStyles(tc: SemanticColors) {
+  const C = { ...tc, bg: tc.background };
+  return StyleSheet.create({
   full: { flex: 1, backgroundColor: C.bg },
   homeSurface: { backgroundColor: C.bg },
   content: {
@@ -333,7 +338,7 @@ export const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
-    elevation: 1.5,
+    elevation: 0,
   },
   glassFabShadow: {
     shadowColor: '#2563EB',
@@ -591,4 +596,12 @@ export const s = StyleSheet.create({
     color: C.primary,
     fontWeight: '700',
   },
-});
+  });
+}
+
+export const s = createAppStyles(materialLight);
+
+export function useAppStyles() {
+  const { currentTheme } = useTheme();
+  return useMemo(() => createAppStyles(currentTheme.colors), [currentTheme.colors]);
+}

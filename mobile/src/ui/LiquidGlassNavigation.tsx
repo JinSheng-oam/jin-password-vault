@@ -70,6 +70,7 @@ export function LiquidGlassNavigation({
   return (
     <>
       <QmLiquidGlassView
+        glassRole="surface"
         pointerEvents="box-none"
         style={[
           styles.surface,

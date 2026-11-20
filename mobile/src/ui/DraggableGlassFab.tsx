@@ -160,16 +160,12 @@ export function DraggableGlassFab({
         style={[
           styles.glassOuter,
           {
-            borderWidth: glassActive ? 1.2 : 1,
-            borderColor: glassActive
-              ? isDark
-                ? 'rgba(147, 197, 253, 0.55)'
-                : 'rgba(37, 99, 235, 0.42)'
-              : isDark
-                ? 'rgba(191, 219, 254, 0.38)'
-                : 'rgba(30, 64, 175, 0.35)',
+            borderWidth: glassActive ? 0 : 1,
+            borderColor: isDark
+              ? 'rgba(191, 219, 254, 0.38)'
+              : 'rgba(30, 64, 175, 0.35)',
           },
-          glassActive ? styles.activeGlassShadow : styles.glassShadow,
+          !glassActive && styles.glassShadow,
         ]}
       >
         <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -177,17 +173,17 @@ export function DraggableGlassFab({
             <QmLiquidGlassView
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
-              targetDepth={3}
+              targetDepth={4}
               sourceViewTag={sourceViewTag}
               cornerRadius={24}
-              refractionHeight={22}
+              refractionHeight={16}
               refractionOffset={-45}
               blurRadius={0.01}
               dispersion={0.75}
-              tintAlpha={isDark ? 0.08 : 0.03}
-              tintColorRed={isDark ? 0.14 : 1}
-              tintColorGreen={isDark ? 0.25 : 1}
-              tintColorBlue={isDark ? 0.45 : 1}
+              tintAlpha={isDark ? 0.04 : 0.01}
+              tintColorRed={1}
+              tintColorGreen={1}
+              tintColorBlue={1}
               fallbackColor={
                 isDark ? 'rgba(59, 130, 246, 0.24)' : 'rgba(255, 255, 255, 0.28)'
               }

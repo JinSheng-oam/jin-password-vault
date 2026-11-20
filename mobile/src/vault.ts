@@ -81,6 +81,9 @@ export const native = NativeModules.VaultNative as {
   }>;
   getThemePreferences(): Promise<string | null>;
   saveThemePreferences(preferencesJson: string): Promise<boolean>;
+  pickBackgroundImage?(): Promise<string | null>;
+  clearBackgroundImage?(): Promise<boolean>;
+  setPredictiveBackState?(enabled: boolean, canGoBack: boolean): Promise<boolean>;
   openAutofillSettings(): Promise<boolean>;
   biometric(enable: boolean, envelope: string): Promise<string | boolean>;
   disableBiometric(): Promise<boolean>;

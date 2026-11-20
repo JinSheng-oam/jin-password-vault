@@ -114,14 +114,16 @@ export function ModalScreen({
   onInteract: () => void;
   children: ReactNode;
 }) {
+  const { currentTheme } = useTheme();
+  const bg = currentTheme.colors.background;
   return (
     <Modal visible animationType="slide" onRequestClose={close}>
       <SafeAreaProvider>
         <KeyboardAvoidingView
-          style={styles.full}
+          style={[styles.full, { backgroundColor: bg }]}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <SafeAreaView style={styles.full} onTouchStart={onInteract}>
+          <SafeAreaView style={[styles.full, { backgroundColor: bg }]} onTouchStart={onInteract}>
             <PageHeader title={title} onBack={close} />
             <ScrollView
               style={styles.grow}

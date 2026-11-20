@@ -130,14 +130,14 @@ export function Button({
       ? danger
         ? 'rgba(239, 68, 68, 0.36)'
         : isDark
-          ? 'rgba(147, 197, 253, 0.40)'
-          : 'rgba(148, 163, 184, 0.34)'
+          ? 'rgba(147, 197, 253, 0.35)'
+          : 'rgba(255, 255, 255, 0.75)'
       : danger
         ? colors.dangerBorder
         : secondary
           ? isDark
             ? 'rgba(191, 219, 254, 0.24)'
-            : 'rgba(148, 163, 184, 0.28)'
+            : 'rgba(255, 255, 255, 0.90)'
           : isDark
             ? 'rgba(191, 219, 254, 0.38)'
             : 'rgba(30, 64, 175, 0.30)';
@@ -151,36 +151,34 @@ export function Button({
           disabled && styles.dim,
         ]}
       >
-        <View
-          collapsable={false}
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              backgroundColor: glassActive
-                ? isDark
-                  ? 'rgba(30, 58, 138, 0.20)'
-                  : 'rgba(241, 245, 249, 0.65)'
-                : idleBg,
-              borderRadius: 20,
-            },
-          ]}
-        />
+        {!glassActive ? (
+          <View
+            collapsable={false}
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: idleBg,
+                borderRadius: 20,
+              },
+            ]}
+          />
+        ) : null}
         <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
           {glassActive ? (
             <QmLiquidGlassView
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
-              targetDepth={1}
+              targetDepth={3}
               cornerRadius={20}
-              refractionHeight={9}
-              refractionOffset={-24}
-              blurRadius={6}
-              dispersion={0.65}
-              tintAlpha={isDark ? 0.14 : 0.10}
-              tintColorRed={danger ? 0.95 : isDark ? 0.2 : 1}
-              tintColorGreen={danger ? 0.25 : isDark ? 0.35 : 1}
-              tintColorBlue={danger ? 0.25 : isDark ? 0.65 : 1}
+              refractionHeight={14}
+              refractionOffset={-45}
+              blurRadius={0.01}
+              dispersion={0.75}
+              tintAlpha={isDark ? 0.04 : 0.01}
+              tintColorRed={danger ? 0.95 : 1}
+              tintColorGreen={danger ? 0.25 : 1}
+              tintColorBlue={danger ? 0.25 : 1}
               fallbackColor={idleBg}
             />
           ) : null}

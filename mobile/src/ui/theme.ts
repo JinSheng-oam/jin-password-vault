@@ -10,9 +10,12 @@ import { AccessibilityInfo, Appearance } from 'react-native';
 import { radius, sizing, spacing } from '../design-system/tokens';
 import {
   AppTheme,
+  BackgroundPresetId,
   ColorMode,
+  DEFAULT_LIQUID_GLASS_PARAMS,
   DEFAULT_THEME_PREFS,
   GlassQuality,
+  LiquidGlassParams,
   SemanticColors,
   ThemePreferencesV2,
   VisualThemeId,
@@ -26,8 +29,10 @@ import { native } from '../vault';
 export { radius, sizing, spacing };
 export type {
   AppTheme,
+  BackgroundPresetId,
   ColorMode,
   GlassQuality,
+  LiquidGlassParams,
   SemanticColors,
   ThemePreferencesV2,
   VisualThemeId,
@@ -162,6 +167,12 @@ export interface ThemeContextValue {
   setGlassQuality: (quality: GlassQuality) => void;
   setReduceTransparency: (enabled: boolean) => void;
   setReduceMotion: (enabled: boolean) => void;
+  setPredictiveBack: (enabled: boolean) => void;
+  setBackgroundPreset: (preset: BackgroundPresetId) => void;
+  setCustomBackground: (uri?: string) => void;
+  setBackgroundDim: (dim: number) => void;
+  setGlassParams: (patch: Partial<LiquidGlassParams>) => void;
+  resetGlassParams: () => void;
   resetPreferences: () => void;
 
   // 向后兼容第一阶段属性
@@ -194,6 +205,12 @@ export const ThemeContext = createContext<ThemeContextValue>({
   setGlassQuality: () => {},
   setReduceTransparency: () => {},
   setReduceMotion: () => {},
+  setPredictiveBack: () => {},
+  setBackgroundPreset: () => {},
+  setCustomBackground: () => {},
+  setBackgroundDim: () => {},
+  setGlassParams: () => {},
+  resetGlassParams: () => {},
   resetPreferences: () => {},
   mode: 'system',
   setMode: () => {},
@@ -303,6 +320,51 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (reduceMotion: boolean) => updatePreferences({ reduceMotion }),
     [updatePreferences],
   );
+  const setPredictiveBack = useCallback(
+    (predictiveBack: boolean) => updatePreferences({ predictiveBack }),
+    [updatePreferences],
+  );
+  const setBackgroundPreset = useCallback(
+    (backgroundPreset: BackgroundPresetId) =>
+      updatePreferences({ backgroundPreset }),
+    [updatePreferences],
+  );
+  const setCustomBackground = useCallback(
+    (customBackgroundUri?: string) =>
+      updatePreferences(
+        customBackgroundUri
+          ? { backgroundPreset: 'custom', customBackgroundUri }
+          : { backgroundPreset: 'default', customBackgroundUri: undefined },
+      ),
+    [updatePreferences],
+  );
+  const setBackgroundDim = useCallback(
+    (backgroundDim: number) =>
+      updatePreferences({
+        backgroundDim: Math.max(0, Math.min(0.7, backgroundDim)),
+      }),
+    [updatePreferences],
+  );
+  const setGlassParams = useCallback(
+    (patch: Partial<LiquidGlassParams>) => {
+      setPreferences(prev => {
+        const next: ThemePreferencesV2 = {
+          ...prev,
+          glassParams: {
+            ...(prev.glassParams ?? DEFAULT_LIQUID_GLASS_PARAMS),
+            ...patch,
+          },
+        };
+        themePreferencesRepository.save(next).catch(() => {});
+        return next;
+      });
+    },
+    [],
+  );
+  const resetGlassParams = useCallback(
+    () => updatePreferences({ glassParams: DEFAULT_LIQUID_GLASS_PARAMS }),
+    [updatePreferences],
+  );
 
   // 6. 动态配色派生
   const activeDynamicPalette = useMemo(() => {
@@ -364,6 +426,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setGlassQuality,
       setReduceTransparency,
       setReduceMotion,
+      setPredictiveBack,
+      setBackgroundPreset,
+      setCustomBackground,
+      setBackgroundDim,
+      setGlassParams,
+      resetGlassParams,
       resetPreferences,
       mode: preferences.colorMode,
       setMode: setColorMode,
@@ -382,6 +450,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setGlassQuality,
       setReduceTransparency,
       setReduceMotion,
+      setPredictiveBack,
+      setBackgroundPreset,
+      setCustomBackground,
+      setBackgroundDim,
+      setGlassParams,
+      resetGlassParams,
       resetPreferences,
     ],
   );
