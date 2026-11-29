@@ -98,7 +98,7 @@ export function PasswordMaintenanceModal ({ open, onClose, call, status, onDone 
             showIcon
             message={
               result.syncedToRemote
-                ? `已完成云端同步合并、旧代次归档（${result.archivedRemote ? '已归档' : '已记录'}）并在原 WebDAV 目录切换为新代次。`
+                ? `已合并远端修改、处理旧代次归档（${result.archivedRemote ? '已归档' : '已记录'}）并在原服务器切换为新代次。`
                 : '已完成本机主密码与同步代次更换，本机已安全锁定。'
             }
           />
@@ -118,7 +118,7 @@ export function PasswordMaintenanceModal ({ open, onClose, call, status, onDone 
                 ))}
               </div>
               <div style={{ marginTop: 6, color: 'var(--vault-muted, #666)' }}>
-                这些设备下次同步时只需直接输入新主密码即可自动接管当前同步目录，无需重新填写 WebDAV 地址。
+                这些设备下次同步时可以输入新主密码接管当前同步代次。
               </div>
             </div>
           )}
@@ -128,7 +128,7 @@ export function PasswordMaintenanceModal ({ open, onClose, call, status, onDone 
           <Alert
             type='info'
             showIcon
-            message='系统会自动拉取合并云端修改、生成换密前加密备份并归档旧同步快照，随后在原 WebDAV 目录启用新代次。其他设备下次同步时输入新主密码即可自动接管。'
+            message='系统会合并远端修改、生成换密前加密备份并归档旧快照，然后在原服务器启用新代次。'
           />
           <div className='maintenance-modal-form' style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
             <div className='maintenance-field-label' style={{ fontSize: 12.5 }}>

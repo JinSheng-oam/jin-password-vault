@@ -1,0 +1,24 @@
+services:
+  vault:
+    build: .
+    restart: unless-stopped
+    environment:
+      MOXIA_ORIGIN: ${MOXIA_ORIGIN:?Set the public HTTPS address}
+      MOXIA_QUOTA_BYTES: ${MOXIA_QUOTA_BYTES:-1073741824}
+    ports:
+      - '127.0.0.1:8080:8080'
+    volumes:
+      - data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  data:
+    name: ${MOXIA_DATA_VOLUME:-moxia-data}

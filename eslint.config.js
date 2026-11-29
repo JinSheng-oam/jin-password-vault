@@ -3,7 +3,9 @@ const globals = require('globals')
 
 module.exports = [
   {
-    ignores: ['dist/**', 'dist-edge/**', 'artifacts/**', 'node_modules/**', 'public/bcrypt/**'],
+    ignores: ['dist/**', 'dist-edge/**', 'windows-build/**', 'artifacts/**', 'node_modules/**', 'public/bcrypt/**', 'server/data/**', 'tmp/**']
+  },
+  {
     linterOptions: {
       reportUnusedDisableDirectives: 'off'
     }
@@ -83,6 +85,8 @@ module.exports = [
       'public/*.js',
       'public/preload/**/*.js',
       'scripts/**/*.js',
+      'server/*.cjs',
+      'server/admin.js',
       'webpack*.config.js'
     ],
     languageOptions: {

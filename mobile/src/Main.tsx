@@ -7,6 +7,7 @@ import { entryTags } from '../../public/entry-tags';
 import { computeTotp, core, native, vault } from "./vault";
 import { useAutoBiometricUnlock } from "./useAutoBiometricUnlock";
 import { useConnectionSetup } from './useConnectionSetup';
+import { SelfhostModal } from './screens/SelfhostModal';
 import { VaultHome, VaultTabs } from "./VaultHome";
 import { colors as C, useTheme } from "./ui/theme";
 import { feedback } from "./ui/feedback";
@@ -72,6 +73,7 @@ export function Main() {
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [changeServerOpen, setChangeServerOpen] = useState(false);
+  const [selfhostOpen, setSelfhostOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [backupFileText, setBackupFileText] = useState('');
   const [hasLocal, setHasLocal] = useState(false);
@@ -732,6 +734,10 @@ export function Main() {
                     })}
                   </View>
                 ) : null}
+                {!pairingCode && !hasLocal && <Button secondary title="使用自建服务器" disabled={working} onPress={() => setSelfhostOpen(true)} />}
+                {selfhostOpen && <SelfhostModal setup close={() => setSelfhostOpen(false)} onSaved={connection => {
+                  setConfig(connection); setHasLocal(true); setConnecting(false); setSetup(false); setSelfhostOpen(false);
+                }} />}
                 {!pairingCode && createMode === 'create' && !hasLocal ? (
                   <View style={s.card}>
                     <SectionHeading title="本机新建密码库" icon="key" />
@@ -2402,7 +2408,7 @@ export function Main() {
           onSaved={connection => {
             setConfig(connection);
             setChangeServerOpen(false);
-            Alert.alert('已切换 WebDAV 连接', `当前同步目录：${connection.url}`);
+            Alert.alert('已更新同步连接', connection.url);
           }}
         />
       ) : null}

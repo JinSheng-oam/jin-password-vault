@@ -2,6 +2,7 @@ import { scryptAsync } from '@noble/hashes/scrypt.js'
 import bcrypt from 'bcryptjs'
 import core from '../../public/mobile-sync-core'
 import { createTransport } from '../../public/mobile-sync-transport'
+import { MAX_WIRE_BYTES, connectionIdentity, loginSelfhost, revokeSelfhost, createSelfhostTransport, createWebCryptoCodec } from '../../public/selfhost-sync'
 import { createSyncRuntime, syncError, classifyError } from '../../public/mobile-sync-runtime'
 import { createSyncCoordinator, runSyncCoordinator, syncDiagnostics } from '../../public/mobile-sync-coordinator'
 import outbox from '../../public/mobile-sync-outbox'
@@ -45,6 +46,19 @@ const deriveVaultKeyMaterial = async (password, salt) => {
       }
     } finally { raw.fill(0) }
   } finally { input.fill(0) }
+}
+const deriveForSalt = password => {
+  let salt; let derived
+  return value => {
+    if (salt !== value) { salt = value; derived = deriveVaultKeyMaterial(password, salt) }
+    return derived
+  }
+}
+const hasCredential = connection => Boolean(connection?.provider === 'selfhost' ? connection.token : connection?.password)
+const withoutCredential = ({ password, token, ...connection }) => connection.provider === 'selfhost' ? connection : { ...connection, password: '' }
+const restoreCredential = (connection, saved) => {
+  if (!saved || saved.url !== connection.url || saved.username !== connection.username || saved.provider !== connection.provider || saved.accountId !== connection.accountId) return connection
+  return { ...connection, ...(connection.provider === 'selfhost' ? { token: saved.token } : { password: saved.password }) }
 }
 const sealValue = async (key, value, header) => {
   const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -210,7 +224,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     ...syncDiagnostics({ state: local?.state, deviceId: local?.deviceId, writeMode: local?.writeMode, maintenance }),
     enabled: Boolean(local?.connection),
     syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional',
-    requiresCredentials: Boolean(local?.connection && !local.connection.password),
+    requiresCredentials: Boolean(local?.connection && (!hasCredential(local.connection) || runtime.status().errorKind === 'authentication')),
     busy: syncing,
     pending: local?.pending || 0,
     conflicts: local ? core.conflicts(local.state).length : 0,
@@ -219,6 +233,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     epochTakeoverRequired,
     url: local?.connection?.url || '',
     username: local?.connection?.username || '',
+    provider: local?.connection?.provider || 'webdav',
     warning: local?.writeMode === 'lock' ? 'WebDAV 使用独占锁兼容模式，请确保其他设备也已更新。' : ''
   })
   const decryptJournal = async (envelope, expected, revision) => {
@@ -266,8 +281,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (local?.state && core.stable(local.state) !== core.stable(next.state)) next = { ...next, managementRevision: (local.managementRevision || 0) + 1, snapshots: maintenance.changed(local.state, next.state) ? maintenance.snapshot(next.snapshots || local.snapshots, local.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || local.snapshots }
     let stored = next
     if (credentialStorage && next.connection) {
-      if (next.connection.password) await credentialStorage.save(next.connection)
-      stored = { ...next, connection: { ...next.connection, password: '' } }
+      if (hasCredential(next.connection)) await credentialStorage.save(next.connection)
+      stored = { ...next, connection: withoutCredential(next.connection) }
     }
     const envelope = await sealValue(expected, stored, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
     assertKey(expected, revision, false)
@@ -276,16 +291,13 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     assertKey(expected, revision, false)
     local = next; header = nextHeader
   }
-  const transport = (connection, mode, expected = key, revision = generation) => {
-    const directory = core.syncUrl(connection.url, connection.allowHttp)
-    const authorization = 'Basic ' + btoa(String.fromCharCode(...encoder.encode(connection.username + ':' + connection.password)))
-    return createTransport(async (method, url, headers, body) => {
+  const requestFor = (expected, revision, selfhost = false) => async (method, url, headers, body) => {
       if (expected) assertKey(expected, revision, false)
       const controller = new AbortController()
       controllers.add(controller)
       const timeout = setTimeout(() => controller.abort(), 20000)
       try {
-        const response = await requestFetch(url, { method, headers: { ...headers, Authorization: authorization }, body: ['GET', 'HEAD'].includes(method) ? undefined : body, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+        const response = await requestFetch(url, { method, headers, body: ['GET', 'HEAD'].includes(method) ? undefined : body, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
         const reader = response.body?.getReader()
         const chunks = []; let size = 0
         if (reader) {
@@ -293,7 +305,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
             const part = await reader.read()
             if (part.done) break
             size += part.value.length
-            if (size > 32 * 1024 * 1024) { controller.abort(); throw new Error('同步文件过大') }
+            if (size > (selfhost ? MAX_WIRE_BYTES : 32 * 1024 * 1024)) { controller.abort(); throw new Error('同步文件过大') }
             chunks.push(part.value)
           }
         }
@@ -302,9 +314,29 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         return { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: decoder.decode(content) }
       } catch (failure) {
         if (failure.message === '同步文件过大') throw failure
-        throw syncError(/CERT|TLS/.test(failure.code || '') ? 'SYNC_TLS' : 'SYNC_NETWORK', 'WebDAV 连接失败，请检查地址、网络、凭据和证书')
+        throw syncError(/CERT|TLS/.test(failure.code || '') ? 'SYNC_TLS' : 'SYNC_NETWORK', `${selfhost ? '自建服务器' : 'WebDAV'} 连接失败，请检查地址、网络、凭据和证书`)
       } finally { clearTimeout(timeout); controllers.delete(controller) }
-    }, directory, randomId, { writeMode: mode, cache: remoteCache })
+  }
+  const transport = (connection, mode, expected = key, revision = generation, { derive, cache = remoteCache } = {}) => {
+    if (connection.provider === 'selfhost') {
+      const codec = createWebCryptoCodec(crypto, async meta => {
+        if (expected) assertKey(expected, revision, false)
+        return derive ? (await derive(meta.salt)).sessionKey : header?.salt === meta.salt ? sessionKey : null
+      })
+      return createSelfhostTransport(requestFor(expected, revision, true), connection, codec, cache)
+    }
+    const send = requestFor(expected, revision)
+    const authorization = 'Basic ' + btoa(String.fromCharCode(...encoder.encode(connection.username + ':' + connection.password)))
+    return createTransport((method, url, headers, body) => send(method, url, { ...headers, Authorization: authorization }, body), core.syncUrl(connection.url, connection.allowHttp), randomId, { writeMode: mode, cache })
+  }
+  const establishConnection = async (params, expected, revision, current) => {
+    if (params.provider === 'selfhost') {
+      const name = clientOptions?.getDeviceName ? await clientOptions.getDeviceName() : (await detectBrowserClientIdentity()).name
+      return loginSelfhost(requestFor(expected, revision, true), params, current, name)
+    }
+    const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
+    if (connection.username.length + connection.password.length > 8192) throw new Error('WebDAV 凭据过长')
+    return connection
   }
   const sync = async (automatic = false) => {
     if (local?.syncMode === 'paused') return syncStatus()
@@ -371,7 +403,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       })
     } finally { syncing = false }
   }
-  const runtime = createSyncRuntime({ run: () => queue(() => sync(true)), enabled: () => Boolean(key && local?.connection?.password && local?.syncMode !== 'paused') })
+  const runtime = createSyncRuntime({ run: () => queue(() => sync(true)), enabled: () => Boolean(key && hasCredential(local?.connection) && local?.syncMode !== 'paused') })
   const coordinator = createSyncCoordinator({
     runtime,
     syncNow: automatic => sync(automatic === true),
@@ -408,7 +440,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       core.validateState(next.state)
       if (credentialStorage && next.connection) {
         const saved = await credentialStorage.get()
-        if (saved && saved.url === next.connection.url && saved.username === next.connection.username) next.connection = { ...next.connection, password: saved.password }
+        next.connection = restoreCredential(next.connection, saved)
       }
       if (revision !== generation) throw new Error('解锁已取消')
       key = nextKey; sessionKey = derived.sessionKey; local = next; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; error = ''; assertKey()
@@ -442,7 +474,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       core.validateState(next.state)
       if (credentialStorage && next.connection) {
         const stored = await credentialStorage.get()
-        if (stored && stored.url === next.connection.url && stored.username === next.connection.username) next.connection = { ...next.connection, password: stored.password }
+        next.connection = restoreCredential(next.connection, stored)
       }
       key = nextKey
       sessionKey = saved.key
@@ -502,9 +534,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (existing) throw new Error('已有独立密码库，请先解锁并在同步设置中重新连接')
     if (!params.masterPassword || params.masterPassword.length > 4096) throw new Error('请输入主密码')
     const revision = generation
-    const connection = { url: String(params.url || '').trim(), username: String(params.username || ''), password: String(params.password || ''), allowHttp: params.allowHttp === true }
-    if (connection.username.length + connection.password.length > 8192) throw new Error('WebDAV 凭据过长')
-    const remoteTransport = transport(connection, undefined, null)
+    const connection = await establishConnection(params, null, revision)
+    const derive = deriveForSalt(params.masterPassword)
+    const remoteTransport = transport(connection, undefined, null, revision, { derive, cache: {} })
     syncing = true
     try {
       const remote = await remoteTransport.read()
@@ -513,7 +545,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       let nextHeader; let nextKey; let nextSessionKey; let state; let remoteCursor
       if (remote) {
         nextHeader = headerFor(remote.envelope)
-        const derived = await deriveVaultKeyMaterial(params.masterPassword, nextHeader.salt)
+        const derived = await derive(nextHeader.salt)
         nextKey = derived.key
         nextSessionKey = derived.sessionKey
         const loaded = await journal.readJournalRemote({remote, transport: remoteTransport, decrypt: envelope => openValue(nextKey, envelope, headerFor(envelope)), cursor: null})
@@ -542,6 +574,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         })
         if (!published.ok) throw new Error('云端目录已被其他设备初始化，请重新连接')
         remoteCursor = published.cursor
+        if (connection.provider === 'selfhost') {
+          const verified = await journal.readJournalRemote({ remote: await remoteTransport.read(), transport: remoteTransport, decrypt: envelope => openValue(nextKey, envelope, headerFor(envelope)) })
+          if (!verified || verified.state.vaultId !== state.vaultId || verified.state.epoch !== state.epoch) throw new Error('无法验证服务器上的新密码库')
+          state = verified.state; remoteCursor = verified.cursor
+        }
       }
       if (revision !== generation) throw new Error('连接已取消')
       key = nextKey; sessionKey = nextSessionKey; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; assertKey()
@@ -551,7 +588,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       await persistSessionState()
       if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('连接已取消') }
       return status()
-    } catch (failure) { await lock(); throw failure } finally { syncing = false }
+    } catch (failure) {
+      if (local?.connection?.token !== connection.token) await revokeSelfhost(requestFor(null, revision, true), connection).catch(() => {})
+      await lock(); throw failure
+    } finally { syncing = false }
   }
   const existingImportCredentials = async accounts => {
     const keys = new Set(accounts.filter(account => account.password).map(browserLoginKey))
@@ -934,6 +974,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return maintenance.inspect(local, local.deviceId)
     }
     if (method === 'sync.pairing') {
+      if (local.connection?.provider === 'selfhost') throw new Error('请在其他设备登录自建服务器并输入主密码')
       if (!local.connection || !local.connection.password) throw new Error('请先配置可用的 WebDAV 同步')
       await sync()
       if (local.pending || core.conflicts(local.state).length) throw new Error('请先同步并处理冲突')
@@ -968,7 +1009,13 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (method === 'sync.resume') return queue(() => setSyncMode('bidirectional'))
     if (method === 'sync.setMode') return queue(async () => setSyncMode(params.mode))
     if (method === 'sync.run') return coordinator.syncNow(params.automatic === true)
-    if (method === 'sync.disconnect') { await persist({ ...local, connection: null }); coordinator.stop(); remoteCache = {}; return syncStatus() }
+    if (method === 'sync.disconnect') {
+      const previous = local.connection
+      await persist({ ...local, connection: null })
+      coordinator.stop(); remoteCache = {}
+      await revokeSelfhost(requestFor(null, generation, true), previous).catch(() => {})
+      return syncStatus()
+    }
     if (method === 'sync.enable') {
       const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
       if (!connection.url || !connection.username || !connection.password) throw new Error('请填写 WebDAV 地址、用户名和密码')
@@ -1005,39 +1052,59 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const expected = assertKey()
       const revision = generation
       const assertCurrent = () => assertKey(expected, revision, false)
-      const connection = { url: text(params.url).trim(), username: text(params.username), password: text(params.password), allowHttp: params.allowHttp === true }
-      const directory = core.syncUrl(connection.url, connection.allowHttp)
-      const same = local.connection && directory === core.syncUrl(local.connection.url, local.connection.allowHttp)
+      const selfhost = params.provider === 'selfhost'
+      const bound = selfhost && local.connection?.provider === 'selfhost' ? local.connection : null
+      if (selfhost && (!params.masterPassword || (await deriveVaultKeyMaterial(params.masterPassword, header.salt)).sessionKey !== sessionKey)) throw new Error('请输入当前密码库的正确主密码')
       const seed = params.seed === true
-      if (seed && (same || params.confirmed !== true)) throw new Error('请确认迁移并填写不同的空目录')
-      const remoteTransport = transport(connection, undefined, expected, revision)
-      const next = await journal.prepareServerChange({
-        transport: remoteTransport, state: local.state, seed, randomId, assertCurrent,
-        encode: (value, state) => encryptJournal(value, state, expected, revision),
-        decrypt: envelope => {
-          if (core.stable({...headerFor(envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标密码库密钥不匹配')
-          return decryptJournal(envelope, expected, revision)
-        },
-        cursor: same ? local.remoteCursor : undefined
-      })
-      let queued = outbox.normalizeOutbox(local.outbox)
-      if (!same) {
-        queued = { ...queued, entries: [] }
-        if (next.needsUpload) {
-          queued = await outbox.seedSnapshotOutbox(queued, next.state, local.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
-        }
+      if (seed && params.confirmed !== true) throw new Error('请确认已导出加密备份并迁移到空密码库')
+      if (selfhost && !bound && local.connection) {
+        if (syncStatus().syncMode === 'paused') throw new Error('请先恢复并完成原密码库同步')
+        await sync()
+        if (local.pending || core.conflicts(local.state).length) throw new Error('请先完成原密码库同步并处理冲突')
       }
-      const oldCredentials = credentialStorage ? await credentialStorage.get() : null
+      const connection = await establishConnection(params, expected, revision, bound)
+      const previous = local.connection
+      let committed = false
       try {
-        await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
-          outbox: queued, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
-        expected, revision, { preserveOutbox: !same })
-      } catch (failure) {
-        if (oldCredentials?.password && key === expected && generation === revision) await credentialStorage.save(oldCredentials)
-        throw failure
+        assertCurrent()
+        const same = Boolean(previous && connectionIdentity(connection) === connectionIdentity(previous))
+        const remoteTransport = transport(connection, undefined, expected, revision, { cache: {} })
+        const oldCredentials = credentialStorage ? await credentialStorage.get() : null
+        try {
+          if (selfhost && same) {
+            await remoteTransport.probe()
+            await persist({ ...local, connection }, expected, revision, { preserveOutbox: true })
+          } else {
+            if (seed && same) throw new Error('请输入不同的空目录')
+            const next = await journal.prepareServerChange({
+              transport: remoteTransport, state: local.state, seed, randomId, assertCurrent,
+              encode: (value, state) => encryptJournal(value, state, expected, revision),
+              decrypt: envelope => {
+                if (core.stable({...headerFor(envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标密码库密钥不匹配')
+                return decryptJournal(envelope, expected, revision)
+              },
+              cursor: same ? local.remoteCursor : undefined,
+              verifySeed: selfhost, allowSeedRetry: selfhost
+            })
+            let queued = outbox.normalizeOutbox(local.outbox)
+            if (!same) {
+              queued = { ...queued, entries: [] }
+              if (next.needsUpload) queued = await outbox.seedSnapshotOutbox(queued, next.state, local.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
+            }
+            await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
+              outbox: queued, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
+            expected, revision, { preserveOutbox: !same })
+          }
+        } catch (failure) {
+          if (hasCredential(oldCredentials) && key === expected && generation === revision) await credentialStorage.save(oldCredentials)
+          throw failure
+        }
+        committed = true
+        remoteCache = {}; error = ''; coordinator.stop(); schedule()
+        return syncStatus()
+      } finally {
+        await revokeSelfhost(requestFor(null, revision, true), committed ? previous : connection).catch(() => {})
       }
-      remoteCache = {}; error = ''; coordinator.stop(); schedule()
-      return syncStatus()
     }
     if (method === 'sync.conflicts') {
       return Promise.all(core.conflicts(local.state).map(async conflict => ({ id: conflict.id, fingerprint: core.stable(conflict.entries), fields: maintenance.differences(conflict.entries), versions: await Promise.all(conflict.entries.map(async entry => ({ deleted: !entry.doc, ...(entry.doc ? await view(entry.doc) : {}), clock: entry.clock }))) })))
@@ -1056,15 +1123,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     if (method === 'sync.takeoverEpoch') {
       const expected = assertKey()
       const revision = generation
-      if (!local.connection?.url || !local.connection?.password) throw new Error('请先在同步设置中输入 WebDAV 密码后再接管新代次')
+      if (!hasCredential(local.connection)) throw new Error('请先在同步设置中验证服务器凭据')
+      if (local.connection.provider === 'selfhost' && local.pending) throw new Error('本机有未同步的修改，请先导出加密备份并保留本机数据')
       const nextPassword = text(params.newPassword)
       if (!nextPassword) throw new Error('请输入新的密码库主密码')
-      const remoteTransport = transport(local.connection, local.writeMode, expected, revision)
+      const derive = deriveForSalt(nextPassword)
+      const remoteTransport = transport(local.connection, local.writeMode, expected, revision, { derive, cache: {} })
       const remote = await remoteTransport.read()
       if (!remote?.envelope) throw new Error('云端同步目录为空，无法接管')
       const nextHeader = headerFor(remote.envelope)
       if (nextHeader.vaultId !== header.vaultId) throw new Error('云端目录属于其他密码库，不能接管')
-      const derived = await deriveVaultKeyMaterial(nextPassword, nextHeader.salt)
+      const derived = await derive(nextHeader.salt)
       const loaded = await journal.readJournalRemote({
         remote,
         transport: remoteTransport,
@@ -1082,7 +1151,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         snapshots: []
       }
       const storedLocal = credentialStorage && nextLocal.connection
-        ? { ...nextLocal, connection: { ...nextLocal.connection, password: '' } }
+        ? { ...nextLocal, connection: withoutCredential(nextLocal.connection) }
         : nextLocal
       const envelope = await sealValue(derived.key, storedLocal, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: nextPassword })
@@ -1264,7 +1333,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       let currentRemote = null
       const keepRemote = Boolean(local.connection && params.keepConnection !== false)
       if (keepRemote) {
-        if (!local.connection.password) throw new Error('请先在同步设置中输入 WebDAV 密码再修改主密码')
+        if (!hasCredential(local.connection)) throw new Error('请先在同步设置中验证服务器凭据再修改主密码')
         remoteTransport = transport(local.connection, local.writeMode, expected, revision)
         currentRemote = await remoteTransport.read()
         if (currentRemote?.envelope) {
@@ -1329,7 +1398,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         }
         const published = await journal.publishJournal({
           remote: { etag: currentRemote?.etag },
-          transport: remoteTransport,
+          transport: local.connection.provider === 'selfhost'
+            ? transport(local.connection, local.writeMode, expected, revision, { derive: value => value === nextHeader.salt ? derived : {}, cache: {} })
+            : remoteTransport,
           state,
           outboxEntries: [],
           encode: (value, st) => sealValue(derived.key, value, headerFor({ ...nextHeader, protocol: st.protocol })),
@@ -1356,7 +1427,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (syncedToRemote && nextCursor) next.remoteCursor = nextCursor
       else delete next.remoteCursor
       const storedNext = credentialStorage && next.connection
-        ? { ...next, connection: { ...next.connection, password: '' } }
+        ? { ...next, connection: withoutCredential(next.connection) }
         : next
       const envelope = await sealValue(derived.key, storedNext, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: params.newPassword })
@@ -1532,7 +1603,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           ...sync,
           enabled: Boolean(local?.connection),
           syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional',
-          requiresCredentials: Boolean(local?.connection && !local.connection.password),
+          requiresCredentials: syncStatus().requiresCredentials,
+          provider: syncStatus().provider,
           busy: syncing,
           pending: local?.pending || 0,
           lastSuccess: local?.lastSuccess || 0,

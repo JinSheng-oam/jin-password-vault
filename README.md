@@ -1,15 +1,16 @@
 # 墨匣（MoXia）密码管理器
 
-一个本地优先的开源密码管理器，以 **Windows 独立客户端**为主力桌面端，搭配 **浏览器扩展（Edge / Chrome）** 与 **Android App**（另保留 uTools 衍生端），支持通过自己的 WebDAV 服务在多台设备之间加密同步。
+一个本地优先的开源密码管理器，以 **Windows 独立客户端**为主力桌面端，搭配 **浏览器扩展（Edge / Chrome）** 与 **Android App**（另保留 uTools 衍生端），支持通过自建服务器或 WebDAV 在多台设备之间加密同步。
 
 ## 开始使用
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 第一次用，只想在电脑上保存密码 | 使用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用) 创建本机或 WebDAV 密码库；已安装 uTools 也可在衍生端插件内建库。 |
-| 把已有的 uTools 密码搬到 Windows | 在 Windows 客户端选择「从 uTools 备份迁移」导入副本；如需持续共享修改，两端接入同一 WebDAV 目录即可。 |
-| 让另一台电脑或手机加入已有密码库 | 新端选择连接已有 WebDAV 密码库；[Android](docs/clients/MOBILE_APP.md#安装与首次连接) 支持扫描电脑生成的 3 分钟加密配对码，也可直接在手机独立新建。 |
-| 在浏览器中自动填充与保存 | 安装 [墨匣浏览器扩展（Edge / Chrome 通用）](docs/clients/EDGE_EXTENSION.md)，默认以 WebDAV 独立模式接入，也可折叠切换至 uTools 桥接模式。 |
+| 把已有的 uTools 密码搬到 Windows | 在 Windows 客户端选择「从 uTools 备份迁移」导入副本。持续共享修改时，可让 Windows 和 uTools 接入同一同步库。 |
+| 让另一台电脑或手机加入已有密码库 | 按原库的同步方式接入[自建服务器](docs/clients/SELFHOST.md#开通和连接)或同一 WebDAV 目录。[Android](docs/clients/MOBILE_APP.md#安装与首次连接)可扫码接入 WebDAV。 |
+| 在浏览器中自动填充与保存 | 安装[墨匣浏览器扩展（Edge / Chrome 通用）](docs/clients/EDGE_EXTENSION.md)。独立模式可使用本地库、自建服务器或 WebDAV，也可展开选项切换至 uTools 配套模式。 |
+| 给家人或同事分别开通账号 | 按[自建服务器部署指南](docs/clients/SELFHOST.md)部署服务，由管理员开通账号。每人的密码库单独加密和同步。 |
 
 安装说明见各客户端指南。发行包可从项目 [Releases](https://github.com/JinSheng-oam/jin-password-vault/releases) 获取。
 
@@ -24,8 +25,8 @@
 - 网页填充与快捷操作：Edge / Chrome 扩展支持同源表单识别、单账号自动填充（不自动提交）、网页内选择器、TOTP 一键复制/2FA 自动填码、密码历史恢复，以及 30 秒剪贴板自动清理
 - 移动与系统填充：Android 支持本地独立建库、可配置后台锁定宽限期（默认 30 秒）、生物识别解锁与 Android 8+ 系统自动填充（含可选填后自动复制 TOTP 并 30 秒清理）
 - 智能与标准导入：支持独立的 Chrome / Edge 浏览器 CSV 导入向导（密码列仅在本地回填、不送入 AI），以及 AI 自然语言整理与外部文本/JSON 导入预览确认
-- 云同步与恢复：基于 `utpm-sync-v1/vault.json` 加密清单、`segment-*.json` 增量日志与周期 `snapshot-*.json` 快照；内置坚果云 / 群晖 / Alist / Nextcloud 预设；冲突支持按需明文展开对比；设备列表自动识别设备硬件型号与主机名
-- 原地修改主密码：更换主密码前先自动校验并生成加密快照，随后在同一 WebDAV 目录原地切换新同步代次并归档旧清单，其余设备下次同步输入新主密码即可自动重新接管
+- 云同步与恢复：自建服务器和 WebDAV 共用协议 3，支持离线编辑、增量同步、周期快照及冲突对比。WebDAV 内置坚果云、群晖、Alist 和 Nextcloud 预设
+- 原地修改主密码：Windows 和浏览器扩展可生成加密还原点、切换同步代次并归档旧清单。其他已连接设备可按提示用新主密码接管
 
 更换 WebDAV 服务器时，先让在用设备完成同步并导出加密备份，在完整数据端执行「更换 WebDAV 服务器 → 迁移到空目录」后再连接新地址。
 
@@ -70,6 +71,7 @@ Windows 会识别 PATH、常见用户安装目录，以及应用启动后新增�
 npm run lint
 npm test
 npm run test:windows
+npm run test:selfhost    # 使用 Node.js 24 运行后端测试
 npm run windows:build
 npm run check
 npm run check:edge

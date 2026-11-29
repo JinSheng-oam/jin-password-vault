@@ -5,6 +5,7 @@ const fs = require('fs')
 const path = require('path')
 const core = require('./mobile-sync-core')
 const { createTransport } = require('./mobile-sync-transport')
+const { MAX_WIRE_BYTES, connectionIdentity, loginSelfhost, revokeSelfhost, createSelfhostTransport, createWebCryptoCodec } = require('./selfhost-sync')
 const { createSyncRuntime, syncError, classifyError } = require('./mobile-sync-runtime')
 const { createSyncCoordinator, runSyncCoordinator, syncDiagnostics } = require('./mobile-sync-coordinator')
 const outbox = require('./mobile-sync-outbox')
@@ -101,6 +102,13 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
   let status = { enabled: false, busy: false, pending: 0, conflicts: 0, lastSuccess: 0, error: '' }
   let remoteCache = {}
   const currentDocs = () => db.allDocs().filter(doc => core.isBusinessRecord(doc._id)).map(core.cleanDoc)
+  const localSeedState = (previous, docs = currentDocs()) => {
+    if (previous?.state) return core.reconcile(previous.state, deviceId, docs)
+    const salt = getConfig()?.salt
+    if (!salt) throw new Error('请先建立本机密码库')
+    const id = label => crypto.createHash('sha256').update(`moxia-selfhost:${label}:${salt}`).digest('hex').slice(0, 32)
+    return core.createState(id('vault'), id('epoch'), deviceId, docs)
+  }
   const resolveEquivalent = (state, key) => {
     let next = state
     for (const conflict of core.conflicts(state)) {
@@ -243,7 +251,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
   }
   const getStatus = () => {
     const local = load()
-    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), url: local?.url || '', hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空 WebDAV 目录并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
+    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), url: local?.url || '', provider: local?.provider || 'webdav', username: local?.username || '', hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空同步目标并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
   }
   const track = (method, input) => {
     const local = load()
@@ -265,7 +273,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     }
   }
   const trackedDb = { get: (...args) => db.get(...args), allDocs: (...args) => db.allDocs(...args), put: doc => track('put', doc), remove: doc => track('remove', doc), bulkDocs: docs => track('bulkDocs', docs) }
-  const request = credentials => (method, url, headers, body) => new Promise((resolve, reject) => {
+  const request = (credentials, selfhost = false) => (method, url, headers, body) => new Promise((resolve, reject) => {
     const parsed = new URL(url)
     const transport = require(parsed.protocol === 'https:' ? 'https' : 'http')
     // Use options + callback: browser URL objects and host Node overloads differ.
@@ -275,11 +283,11 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       port: parsed.port || undefined,
       path: parsed.pathname + parsed.search,
       method,
-      headers: { ...headers, Authorization: 'Basic ' + Buffer.from(credentials.username + ':' + credentials.password).toString('base64'), 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' }
+      headers: { ...(credentials ? { Authorization: 'Basic ' + Buffer.from(credentials.username + ':' + credentials.password).toString('base64') } : {}), ...headers, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' }
     }, res => {
       let size = 0
       const chunks = []
-      res.on('data', chunk => { size += chunk.length; if (size > 32 * 1024 * 1024) req.destroy(new Error('同步文件过大')); else chunks.push(chunk) })
+      res.on('data', chunk => { size += chunk.length; if (size > (selfhost ? MAX_WIRE_BYTES : 32 * 1024 * 1024)) req.destroy(new Error('同步文件过大')); else chunks.push(chunk) })
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }))
       res.on('error', () => reject(new Error('同步连接中断')))
     })
@@ -287,10 +295,28 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     const deadline = setTimeout(() => req.destroy(new Error('同步连接超时')), 25000)
     deadline.unref?.()
     req.once('close', () => clearTimeout(deadline))
-    req.on('error', error => reject(syncError(/CERT|TLS/.test(error.code || '') ? 'SYNC_TLS' : 'SYNC_NETWORK', '无法连接 WebDAV，请检查网络与证书')))
+    req.on('error', error => reject(syncError(/CERT|TLS/.test(error.code || '') ? 'SYNC_TLS' : 'SYNC_NETWORK', `无法连接 ${selfhost ? '自建服务器' : 'WebDAV'}，请检查网络与证书`)))
     req.end(body)
   })
-  const transportFor = local => createTransport(request(local.credentials || JSON.parse(settings.getItem('mobile-sync-credentials') || '{}')), core.syncUrl(local.url, local.allowHttp), randomId, { writeMode: local.writeMode, cache: remoteCache })
+  const readCredentials = () => JSON.parse(settings.getItem('mobile-sync-credentials') || '{}')
+  const webdavBinding = { provider: undefined, accountId: undefined, username: undefined }
+  const selfhostTransport = (connection, cache, masterPassword) => {
+    let salt; let initialKey
+    const codec = createWebCryptoCodec(crypto.webcrypto, meta => {
+      if (!masterPassword) return meta.salt === getConfig()?.salt ? getKey()?.keyV2 : null
+      if (salt !== meta.salt) { salt = meta.salt; initialKey = deriveKey(masterPassword, salt).keyV2 }
+      return initialKey
+    })
+    return createSelfhostTransport(request(null, true), connection, codec, cache)
+  }
+  const transportFor = local => {
+    const credentials = local.credentials || readCredentials()
+    if (local.provider === 'selfhost') {
+      if (credentials.accountId !== local.accountId || credentials.url !== local.url) throw syncError('SYNC_AUTH', '请重新登录自建服务器')
+      return selfhostTransport(credentials, remoteCache)
+    }
+    return createTransport(request(credentials), core.syncUrl(local.url, local.allowHttp), randomId, { writeMode: local.writeMode, cache: remoteCache })
+  }
   const assertSession = (key, generation) => { if (generation !== cancelGeneration || getKey()?.keyV2 !== key.keyV2) throw new Error('密码库已锁定，同步已暂停') }
   const sync = async (options = {}) => {
     if (load()?.syncMode === 'paused') return getStatus()
@@ -389,7 +415,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       if (previous?.enabled) throw new Error('请先停用当前同步')
       if (previous?.maintenanceRequiresNewDirectory && (remote || core.syncUrl(url, allowHttp) === core.syncUrl(previous.url, previous.allowHttp))) throw new Error('主密码维护后请使用新的空 WebDAV 目录，再让其他设备重新连接')
       if (remote && !reset) {
-        if (!previous?.state) throw new Error('目录已有密码库；请先导入此密码库或明确确认重新建立同步')
+        if (!previous?.state || previous.provider === 'selfhost') throw new Error('目录已有密码库；请先导入此密码库或明确确认重新建立同步')
         const remoteData = await journal.readJournalRemote({remote, transport, decrypt: envelope => decodeJournal(envelope, key), cursor: previous.remoteCursor})
         const remoteHeader = core.envelopeHeader(remote.envelope)
         if (remoteHeader.vaultId !== previous.state.vaultId || remoteHeader.epoch !== previous.state.epoch) throw new Error('目标不是此密码库的当前同步代次；未覆盖任何数据')
@@ -413,12 +439,12 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       assertSession(key, generation)
       // Credentials are written to encrypted settings, never to this local state file.
       settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
-      save({ ...previous, snapshots, maintenanceRequiresNewDirectory: false, enabled: true, url, allowHttp, writeMode: capabilities.writeMode, state, remoteCursor: published.cursor, pending: 0, lastSuccess: Date.now() })
+      save({ ...previous, ...webdavBinding, snapshots, maintenanceRequiresNewDirectory: false, enabled: true, url, allowHttp, writeMode: capabilities.writeMode, state, remoteCursor: published.cursor, pending: 0, lastSuccess: Date.now() })
       remoteCache = {}; schedule()
       return getStatus()
     } finally { busy = false }
   }
-  const connectExisting = async ({ url, username = '', password = '', allowHttp = false, masterPassword, confirmed = false }) => {
+  const connectExisting = async ({ url, username = '', password = '', allowHttp = false, masterPassword, confirmed = false, provider, newPassword }) => {
     if (busy) throw new Error('请等待当前同步结束')
     if (!confirmed) throw new Error('请确认使用云端已有密码库替换本机数据并建立同步')
     if (!masterPassword) throw new Error('请输入云端密码库的主密码')
@@ -426,11 +452,14 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     const previous = load()
     if (previous?.enabled) throw new Error('请先停用当前同步')
     if (previous?.maintenanceRequiresNewDirectory) throw new Error('主密码维护后请使用新的空 WebDAV 目录，再让其他设备重新连接')
-    const credentials = { username, password }
-    const local = { url, credentials, allowHttp }
+    const selfhost = provider === 'selfhost'
+    if (selfhost && (getHash() || currentDocs().some(doc => doc._id !== 'group/default'))) throw new Error('本机已有密码库，请解锁后在同步设置中接入同一个库')
+    let credentials = { username, password }
+    let committed = false
     busy = true
     try {
-      const transport = transportFor(local)
+      if (selfhost) credentials = await loginSelfhost(request(null, true), { url, username, password, newPassword, masterPassword }, null, getDesktopDeviceName('uTools'))
+      const transport = selfhost ? selfhostTransport(credentials, {}, masterPassword) : transportFor({ url, credentials, allowHttp })
       const capabilities = await transport.probe()
       const remote = await transport.read()
       if (!remote) throw new Error('此目录没有同步密码库，请使用“初始化手机同步”或核对地址')
@@ -450,7 +479,8 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         ...(previous || {}),
         maintenanceRequiresNewDirectory: false,
         enabled: true,
-        url,
+        url: selfhost ? credentials.url : url,
+        ...(selfhost ? { provider, accountId: credentials.accountId, username: credentials.username } : webdavBinding),
         allowHttp,
         writeMode: capabilities.writeMode,
         state: merged,
@@ -463,6 +493,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       delete connected.snapshots
       transaction(connected, core.materialize(merged), null, true)
       settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
+      committed = true
       remoteCache = {}
       if (credentialsChanged && adoptCredentials) {
         adoptCredentials({ salt: remoteHeader.salt, passwordHash: remoteHeader.passwordHash, keyIV: remoteKey })
@@ -471,7 +502,73 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         schedule()
       }
       return { ...getStatus(), credentialsChanged }
-    } finally { busy = false }
+    } finally {
+      if (selfhost && !committed) await revokeSelfhost(request(null, true), credentials).catch(() => {})
+      busy = false
+    }
+  }
+  const configureSelfhost = async params => {
+    if (busy) throw new Error('请等待当前同步结束')
+    const key = getKey()
+    const config = getConfig()
+    if (!key || !config?.salt || !params.masterPassword || deriveKey(params.masterPassword, config.salt).keyV2 !== key.keyV2) throw new Error('请输入当前密码库的正确主密码')
+    if (params.seed && !params.confirmed) throw new Error('请确认已导出加密备份并迁移到空密码库')
+    recover()
+    const generation = cancelGeneration
+    const assertCurrent = () => assertSession(key, generation)
+    const initial = load()
+    const bound = initial?.provider === 'selfhost' && !initial.maintenanceRequiresNewDirectory ? initial : null
+    if (initial?.enabled && !bound) {
+      if (initial.syncMode === 'paused') throw new Error('请先恢复并完成原密码库同步')
+      await sync()
+      if (load()?.pending || core.conflicts(load().state).length) throw new Error('请先完成原密码库同步并处理冲突')
+    }
+    assertCurrent()
+    const previous = load()
+    const oldCredentials = readCredentials()
+    let connection
+    let committed = false
+    busy = true
+    try {
+      connection = await loginSelfhost(request(null, true), params, bound, getDesktopDeviceName('uTools'))
+      assertCurrent()
+      const target = selfhostTransport(connection, {})
+      const same = Boolean(bound && connectionIdentity(bound) === connectionIdentity(connection))
+      const binding = { url: connection.url, provider: 'selfhost', accountId: connection.accountId, username: connection.username, allowHttp: false }
+      if (same) {
+        await target.probe(); assertCurrent()
+        settings.setItem('mobile-sync-credentials', JSON.stringify(connection))
+        save({ ...load(), ...binding, enabled: true })
+      } else {
+        if (previous?.maintenanceRequiresNewDirectory && oldCredentials.accountId === connection.accountId && oldCredentials.url === connection.url) throw new Error('主密码维护后请使用新的空同步目标')
+        const docs = currentDocs()
+        const state = localSeedState(previous, docs)
+        const next = await journal.prepareServerChange({ transport: target, state, seed: Boolean(params.seed), randomId, assertCurrent,
+          encode: (value, nextState) => encodeJournal(value, nextState, key), decrypt: envelope => decodeJournal(envelope, key), verifySeed: true, allowSeedRetry: !previous?.maintenanceRequiresNewDirectory })
+        if (core.stable(docs) !== core.stable(currentDocs()) || load() !== previous) throw new Error('迁移期间本机密码库发生变化，原连接已保留，请重试')
+        let queue = { ...readOutbox(previous), entries: [] }
+        if (next.needsUpload) queue = outbox.seedSnapshotOutboxSync(queue, next.state, deviceId, { encryptPayload: (payload, meta) => sealPayload(payload, key, outboxEntryHeader(next.state, meta)) })
+        settings.setItem('mobile-sync-credentials', JSON.stringify(connection))
+        transaction({ ...previous, ...binding, enabled: true, maintenanceRequiresNewDirectory: false, writeMode: 'conditional', state: next.state, remoteCursor: next.cursor,
+          outboxEnvelope: sealOutbox({ state: next.state }, queue), pending: queue.entries.length, lastSuccess: Date.now() }, core.materialize(next.state), null, true)
+      }
+      committed = true
+      coordinator.stop(); remoteCache = {}; status.error = ''; onChanged(); schedule()
+      return getStatus()
+    } finally {
+      if (!committed && connection && readCredentials().token === connection.token) settings.setItem('mobile-sync-credentials', JSON.stringify(oldCredentials))
+      await revokeSelfhost(request(null, true), committed ? oldCredentials : connection).catch(() => {})
+      busy = false
+    }
+  }
+  const exportSelfhostBackup = () => {
+    const key = getKey()
+    if (!key) throw new Error('请先解锁密码库再导出备份')
+    if (load()) return manage({ action: 'export' })
+    const state = localSeedState(null)
+    const envelope = seal(state, key, getConfig(), getHash())
+    open(envelope, key, getConfig(), getHash())
+    return { fileName: 'utpm-sync-backup-' + Date.now() + '.json', content: JSON.stringify(envelope) }
   }
   const changeServer = async ({ url, username = '', password = '', allowHttp = false, seed = false, confirmed = false }) => {
     if (busy) throw new Error('请等待当前同步结束')
@@ -482,7 +579,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     const previous = load()
     if (!previous?.state || previous.maintenanceRequiresNewDirectory) throw new Error('请先初始化当前密码库的同步')
     const target = core.syncUrl(url, allowHttp)
-    const same = target === core.syncUrl(previous.url, previous.allowHttp)
+    const same = previous.provider !== 'selfhost' && target === core.syncUrl(previous.url, previous.allowHttp)
     if (same && seed) throw new Error('请输入不同的新同步目录')
     const generation = cancelGeneration
     const assertCurrent = () => assertSession(key, generation)
@@ -511,7 +608,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           })
         }
       }
-      const connected = { ...previous, enabled: true, url, allowHttp, state: next.state, writeMode: next.writeMode,
+      const connected = { ...previous, ...webdavBinding, enabled: true, url, allowHttp, state: next.state, writeMode: next.writeMode,
         remoteCursor: next.cursor, outboxDeferred: false,
         pending: same ? previous.pending : queue.entries.length || Number(next.needsUpload),
         lastSuccess: same ? previous.lastSuccess : seed ? Date.now() : 0 }
@@ -573,6 +670,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     if (!key) throw new Error('请先使用主密码解锁')
     const local = load()
     if (!local?.enabled || busy) throw new Error('请先启用同步，并等待当前同步完成')
+    if (local.provider === 'selfhost') throw new Error('请在其他设备登录自建服务器并输入主密码')
     const credentials = JSON.parse(settings.getItem('mobile-sync-credentials') || '{}')
     return createPairing({ state: local.state, key, config: getConfig(), passwordHash: getHash(), connection: { ...credentials, url: local.url, allowHttp: local.allowHttp } })
   }
@@ -665,6 +763,6 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     return { ...previous, state: rewriteState(maintenance.checkpoint(previous.state, deviceId, epoch)), snapshots, enabled: false, maintenanceRequiresNewDirectory: true, pending: 0, lastSuccess: 0 }
   }
   const coordinator = createSyncCoordinator({ runtime, syncNow: options => sync(options), getStatus, getConflicts: listConflicts, setMode: mode => Promise.resolve(setSyncMode(mode)), getMode: () => getStatus().syncMode })
-  return { db: trackedDb, getStatus, enable, connectExisting, changeServer, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
+  return { db: trackedDb, getStatus, enable, connectExisting, changeServer, configureSelfhost, exportSelfhostBackup, disable, sync: coordinator.syncNow, setSyncMode, coordinator, stop, schedule, recover, listConflicts, resolveConflict, pairing, manage, prepareMasterPasswordChange, readRaw: () => core.clone(load()), restoreRaw: value => { stop(); save(value) } }
 }
 module.exports = { seal, open, equivalentAccount, createDesktopSync }

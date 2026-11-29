@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>墨匣管理后台</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="seal" aria-hidden="true">墨</span><span>墨匣管理后台</span></div>
+      <div class="session" id="session" hidden>
+        <span id="admin-name"></span>
+        <button class="quiet" id="logout" type="button">退出登录</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <p id="message" class="notice" role="alert" hidden></p>
+
+    <form id="login" class="login surface" hidden>
+      <h1>管理员登录</h1>
+      <label>管理员账号<input name="username" autocomplete="username" required></label>
+      <label>登录密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">登录</button>
+    </form>
+
+    <section id="panel" aria-labelledby="users-title" hidden>
+      <div class="heading">
+        <div>
+          <h1 id="users-title" tabindex="-1">用户管理</h1>
+          <p id="user-count" class="muted"></p>
+        </div>
+        <form id="new-user">
+          <label>用户账号<input name="username" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,63}" autocomplete="off" required></label>
+          <button class="primary" type="submit">创建用户</button>
+        </form>
+      </div>
+
+      <section id="temporary" class="password-box surface" aria-labelledby="temporary-title" hidden>
+        <div>
+          <h2 id="temporary-title">一次性登录密码</h2>
+          <p id="temporary-detail" class="muted"></p>
+        </div>
+        <div class="password-actions">
+          <input id="temporary-password" aria-labelledby="temporary-title" spellcheck="false" readonly>
+          <button id="copy-password" type="button">复制</button>
+          <button class="quiet" id="hide-password" type="button">隐藏</button>
+          <span class="sr-only" id="copy-status" role="status"></span>
+        </div>
+      </section>
+
+      <div class="directory surface">
+        <div class="directory-head user-grid" id="directory-head" aria-hidden="true" hidden>
+          <span>账号</span><span>状态</span><span>操作</span>
+        </div>
+        <ul id="users" class="records" aria-label="用户列表"></ul>
+        <p id="empty-users" class="empty" hidden>暂无用户。创建账号后即可在这里管理。</p>
+      </div>
+
+      <section id="devices" class="devices surface" aria-labelledby="device-title" hidden>
+        <div class="device-heading">
+          <h2 id="device-title" tabindex="-1"></h2>
+          <button class="quiet" id="hide-devices" type="button">关闭</button>
+        </div>
+        <ul id="device-list" class="records" aria-label="活动设备"></ul>
+        <p id="empty-devices" class="empty" hidden>暂无活动会话</p>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="confirm-action" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-detail" class="muted"></p>
+      <div class="dialog-actions">
+        <button value="cancel" autofocus>取消</button>
+        <button class="primary" id="confirm-submit" value="confirm"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

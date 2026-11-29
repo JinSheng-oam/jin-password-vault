@@ -2,6 +2,7 @@ import React from 'react'
 import { Alert, Button, Checkbox, Input, Modal, Switch } from 'antd'
 import { LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import zxcvbn from 'zxcvbn'
+import { SelfhostDialog } from './SelfhostDialog'
 
 export default class Setting extends React.Component {
   state = {
@@ -10,6 +11,7 @@ export default class Setting extends React.Component {
     confirmPassword: '',
     confirmPasswordVerifyFail: false,
     connectOpen: false,
+    selfhostOpen: false,
     url: '',
     username: '',
     davPassword: '',
@@ -22,7 +24,7 @@ export default class Setting extends React.Component {
   scoreWords = ['密码太简单', '密码太简单', '密码强度一般', '密码强度较高', '密码强度极高']
 
   enterAction = (e) => {
-    if (this.state.connectOpen) return
+    if (this.state.connectOpen || this.state.selfhostOpen) return
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault()
       this.handleOkClick()
@@ -140,10 +142,15 @@ export default class Setting extends React.Component {
                 从 WebDAV 接入已有同步库
               </Button>
             )}
+            {window.services?.mobileSync?.configureSelfhost && <Button type='link' block onClick={() => this.setState({ selfhostOpen: true })}>使用自建服务器</Button>}
             {this.props.errorMessage && <div className='setting-field-help setting-field-error'>{this.props.errorMessage}</div>}
           </div>
         </div>
         </div>
+        {this.state.selfhostOpen && <SelfhostDialog setup joinOnly onClose={() => this.setState({ selfhostOpen: false })} onSubmit={async params => {
+          await window.services.mobileSync.connectExisting({ ...params, confirmed: true })
+          this.props.onConnectedExisting?.()
+        }} />}
         <Modal
           title='从 WebDAV 接入已有同步库'
           open={connectOpen}

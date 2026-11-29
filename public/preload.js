@@ -323,6 +323,8 @@ window.services = {
     enable: mobileSync.enable,
     connectExisting: mobileSync.connectExisting,
     changeServer: mobileSync.changeServer,
+    configureSelfhost: mobileSync.configureSelfhost,
+    exportSelfhostBackup: mobileSync.exportSelfhostBackup,
     disable: mobileSync.disable,
     sync: options => mobileSync.coordinator.syncNow(options),
     wake: () => mobileSync.coordinator.wake(),

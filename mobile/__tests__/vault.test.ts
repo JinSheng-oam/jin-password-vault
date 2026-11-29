@@ -144,6 +144,49 @@ const setup = async () => {
 beforeEach(async () => { jest.useFakeTimers(); await native.cancelConnection(); bridge.__test.objects.clear(); bridge.__test.connection = {url: 'https://nas.example.invalid/dav/', username: 'test', allowHttp: false, writeMode: 'conditional'}; bridge.__test.lockToken = null; });
 afterEach(async () => { await vault.lock(); jest.clearAllTimers(); jest.useRealTimers(); });
 
+test('selfhost re-login replaces the device token without changing the local outbox or vault', async () => {
+  await setup();
+  const origin = 'https://selfhost.example.invalid';
+  const accountId = 'a'.repeat(32);
+  const oldToken = 'A'.repeat(43);
+  const newToken = 'B'.repeat(43);
+  bridge.__test.connection = {provider: 'selfhost', url: origin, username: 'selfhost-test', accountId, token: oldToken, allowHttp: false};
+  await vault.lock();
+  await vault.unlock(fixture.password);
+  const account = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  await vault.saveAccount({...await vault.decrypt(account), remark: 'local selfhost edit', _base: core.stable(account)});
+  const pending = vault.view().pending;
+  let returnedAccount = 'c'.repeat(32);
+  const oldRequest = bridge.request;
+  bridge.request = async (_method: string, url: string) => JSON.stringify(url.endsWith('/status')
+    ? {status: 200, headers: {}, body: '{"format":"moxia-selfhost-1"}'}
+    : {status: 401, headers: {}, body: '{}'});
+  bridge.verifyCurrentPassword = async (value: string) => value === fixture.password;
+  bridge.selfhostAuthRequest = async (url: string, _headers: string, body: string) => {
+    if (url.endsWith('/logout')) return JSON.stringify({status: 204, headers: {}, body: ''});
+    expect(JSON.parse(body)).toEqual(expect.objectContaining({username: 'selfhost-test', password: 'fixture-server-password'}));
+    expect(body).not.toContain(fixture.password);
+    return JSON.stringify({status: 200, headers: {}, body: JSON.stringify({accountId: returnedAccount, token: newToken})});
+  };
+  const input = {provider: 'selfhost' as const, url: origin, username: 'selfhost-test', password: 'fixture-server-password', masterPassword: fixture.password, allowHttp: false};
+  try {
+    await expect(vault.sync()).rejects.toMatchObject({code: 'SYNC_AUTH'});
+    const before = bridge.__test.local;
+    await expect(vault.configureSelfhost(input)).rejects.toThrow('账号标识已变化');
+    expect(bridge.__test.connection.token).toBe(oldToken);
+    returnedAccount = accountId;
+    await expect(vault.configureSelfhost(input)).resolves.toEqual({provider: 'selfhost', url: origin, username: 'selfhost-test', accountId, allowHttp: false});
+    expect(bridge.__test.connection.token).toBe(newToken);
+    expect(bridge.__test.local).toBe(before);
+    expect(vault.view().pending).toBe(pending);
+    expect((await vault.decrypt(vault.view().docs.find(doc => doc._id === account._id)!)).remark).toBe('local selfhost edit');
+  } finally {
+    bridge.request = oldRequest;
+    delete bridge.verifyCurrentPassword;
+    delete bridge.selfhostAuthRequest;
+  }
+});
+
 test('server change merges the same vault and keeps the original connection if saving fails', async () => {
   await setup();
   const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;

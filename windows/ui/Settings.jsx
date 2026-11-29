@@ -17,6 +17,7 @@ import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
+import { SelfhostDialog, downloadSyncBackup } from '../../src/SelfhostDialog'
 import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import SyncManagement from '../../src/SyncManagement'
@@ -24,6 +25,7 @@ import { AI_PRESETS } from '../../src/settings/settingsDefaults'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'general')
+  const [selfhostOpen, setSelfhostOpen] = useState(false)
 
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab)
@@ -750,15 +752,22 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         <h4 className="sync-center-section-title">设备与密码库维护</h4>
         <div className="sync-tools-row">
           <SyncManagement manage={params => desk.call('sync.manage', params)} status={syncStatus || {}} onChanged={refresh} />
-          <PairingPanel status={syncStatus} />
+          {syncStatus?.provider !== 'selfhost' && <PairingPanel status={syncStatus} />}
           <PasswordMaintenance status={syncStatus} refresh={refresh} />
         </div>
 
         {syncStatus?.requiresCredentials && (
-          <Alert className="settings-alert" type="warning" showIcon message="请重新输入 WebDAV 密码后继续同步。" />
+          <Alert className="settings-alert" type="warning" showIcon message={syncStatus.provider === 'selfhost' ? '请重新登录自建服务器后继续同步。' : '请重新输入 WebDAV 密码后继续同步。'} />
         )}
 
-        <h4 className="sync-center-section-title">WebDAV 连接</h4>
+        <h4 className="sync-center-section-title">服务器连接</h4>
+        <Button disabled={busy || syncStatus?.busy} onClick={() => setSelfhostOpen(true)}>{syncStatus?.provider === 'selfhost' ? '重新登录自建服务器' : '使用自建服务器'}</Button>
+        {selfhostOpen && <SelfhostDialog connection={syncStatus} onClose={() => setSelfhostOpen(false)} onSubmit={async params => {
+          setSyncStatus(await desk.call('sync.configure', params)); setSectionFeedback('webdav', 'success', '已连接自建服务器'); await refresh()
+        }} onBackup={async () => {
+          if (syncStatus?.enabled) await desk.call('sync.run')
+          downloadSyncBackup(await desk.call('backup.exportEncrypted'))
+        }} />}
         {changeServerOpen && (
           <ChangeWebdavDialog
             currentUrl={syncStatus?.url}
@@ -779,7 +788,8 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           />
         )}
 
-        <label>同步目录</label>
+        {syncStatus?.provider !== 'selfhost' && <>
+        <label>WebDAV 同步目录</label>
         <WebdavPresetBar
           url={url}
           onSelect={(preset) => {
@@ -824,16 +834,17 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             message="HTTP 会明文传输 WebDAV 凭据，请确保仅在受信任局域网内开启。"
           />
         )}
+        </>}
 
         <div className="settings-actions">
-          <Button
+          {syncStatus?.provider !== 'selfhost' && <Button
             type="primary"
             loading={busy}
             disabled={!url || !username || !password}
             onClick={saveWebdav}
           >
             {syncStatus?.enabled ? '验证并更新连接' : '启用同步'}
-          </Button>
+          </Button>}
           {syncStatus?.enabled && (
             <>
               <Button

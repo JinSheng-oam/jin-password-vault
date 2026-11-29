@@ -13,7 +13,7 @@ function syncOutcome(status, previous) {
   if (status.conflicts) return '需要处理同步冲突'
   if (status.syncMode === 'pull-only') return '已检查远端 · 本机不会上传'
   if (status.pending) return '仍有本机修改待上传'
-  if (previous?.pending > 0 && status.lastSuccess > (previous.lastSuccess || 0)) return '本机修改已同步到 WebDAV'
+  if (previous?.pending > 0 && status.lastSuccess > (previous.lastSuccess || 0)) return status.provider === 'selfhost' ? '本机修改已同步到自建服务器' : '本机修改已同步到 WebDAV'
   return '本机同步完成 · 没有待上传修改'
 }
 

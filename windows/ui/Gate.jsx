@@ -5,6 +5,7 @@ import { CloudSyncOutlined, KeyOutlined, SafetyCertificateOutlined } from '@ant-
 import { desk } from './desktop'
 import { GateShell } from './GateShell'
 import { WebdavPresetBar } from '../../src/WebdavPresetBar'
+import { SelfhostDialog } from '../../src/SelfhostDialog'
 
 export function Gate({ refresh, themeStyle }) {
   const [mode, setMode] = useState('local')
@@ -21,6 +22,7 @@ export function Gate({ refresh, themeStyle }) {
   const [utoolsDetected, setUtoolsDetected] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [selfhostOpen, setSelfhostOpen] = useState(false)
 
   useEffect(() => {
     if (desk?.detectUtools) {
@@ -101,6 +103,8 @@ export function Gate({ refresh, themeStyle }) {
           <KeyOutlined />
         </div>
         <h1>创建或连接密码库</h1>
+        <Button type="link" disabled={busy} onClick={() => setSelfhostOpen(true)}>使用自建服务器</Button>
+        {selfhostOpen && <SelfhostDialog setup onClose={() => setSelfhostOpen(false)} onSubmit={async params => { await desk.connect(params); await refresh() }} />}
         <Radio.Group
           className="gate-mode"
           value={mode}

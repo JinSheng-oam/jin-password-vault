@@ -8,7 +8,9 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
 
   const credentials = {
     async save(value) {
-      volatileCredentials = { url: value.url, username: value.username, password: value.password }
+      volatileCredentials = value.provider === 'selfhost'
+        ? { provider: value.provider, url: value.url, username: value.username, accountId: value.accountId, token: value.token }
+        : { url: value.url, username: value.username, password: value.password }
       if (!secureAvailable()) return
       const encrypted = safeStorage.encryptString(JSON.stringify(volatileCredentials)).toString('base64')
       writeJsonAtomic(dataPath(CREDENTIAL_FILE), { version: 1, encrypted })

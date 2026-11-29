@@ -1,6 +1,7 @@
 import { peerPullStatus, syncOutcome } from '../public/save-status'
 import React from 'react'
 import { ChangeWebdavDialog } from './ChangeWebdavDialog'
+import { SelfhostDialog, downloadSyncBackup } from './SelfhostDialog'
 import SyncManagement from './SyncManagement'
 import { Alert, Button, Checkbox, Input, Modal, QRCode, Switch } from 'antd'
 import {
@@ -18,6 +19,7 @@ export default function MobileSyncPanel ({ keyIV }) {
   const [error, setError] = React.useState('')
   const [notice, setNotice] = React.useState('')
   const [changeServerOpen, setChangeServerOpen] = React.useState(false)
+  const [selfhostOpen, setSelfhostOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [conflicts, setConflicts] = React.useState([])
   const [unlockRequest, setUnlockRequest] = React.useState(null)
@@ -170,6 +172,16 @@ export default function MobileSyncPanel ({ keyIV }) {
         </div>
       </div>
 
+      <Button disabled={busy || status.busy} onClick={() => setSelfhostOpen(true)}>{status.provider === 'selfhost' && !status.maintenanceRequired ? '重新登录自建服务器' : '使用自建服务器'}</Button>
+      {selfhostOpen && <SelfhostDialog connection={status.maintenanceRequired ? null : status} onClose={() => setSelfhostOpen(false)} onSubmit={async params => {
+        if (!window.services.getVaultSessionStatus().unlocked) window.services.unlockVaultSession(params.masterPassword)
+        setStatus(await window.services.mobileSync.configureSelfhost(params)); setNotice('已连接自建服务器')
+      }} onBackup={async master => {
+        if (!window.services.getVaultSessionStatus().unlocked) window.services.unlockVaultSession(master)
+        if (status.enabled) await window.services.mobileSync.sync()
+        downloadSyncBackup(window.services.mobileSync.exportSelfhostBackup())
+      }} />}
+
       {changeServerOpen && (
         <ChangeWebdavDialog
           currentUrl={status.url}
@@ -309,10 +321,10 @@ export default function MobileSyncPanel ({ keyIV }) {
             )}
           </div>
           <div className='setting-edge-actions'>
-            <Button disabled={busy || status.busy} onClick={() => {
+            {status.provider !== 'selfhost' && <Button disabled={busy || status.busy} onClick={() => {
               if (window.services.getVaultSessionStatus().unlocked) return run(() => setPairing(window.services.mobileSync.pairing()))
               requestUnlock({ pair: true })
-            }}>扫码连接手机</Button>
+            }}>扫码连接手机</Button>}
             <Button
               type='primary'
               loading={busy || status.busy}

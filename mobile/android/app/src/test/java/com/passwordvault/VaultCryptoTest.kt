@@ -7,6 +7,22 @@ import org.bouncycastle.crypto.generators.SCrypt
 import org.bouncycastle.crypto.generators.OpenBSDBCrypt
 
 class VaultCryptoTest {
+  @Test fun selfhostEnvelopeMatchesWebCryptoAndBindsAccountAndObject() {
+    val meta = JSONObject()
+      .put("format", "moxia-selfhost-1").put("salt", "00112233445566778899aabbccddeeff")
+      .put("vaultId", "fixture-vault-1234").put("epoch", "fixture-epoch-1234")
+    val wire = JSONObject(meta.toString()).put("iv", "BQUFBQUFBQUFBQUF")
+      .put("ciphertext", "Z9kLTzNMeIldM4BeJRzfN01T1IMlpi0uhiJ+uzzTgrJrf1LEyErxKw==")
+    val account = "1a".repeat(16)
+    val key = VaultCrypto.bytes("42".repeat(32))
+    val content = "{\"name\":\"中文 / 🔐\"}"
+    assertEquals(content, VaultCrypto.openSelfhost(wire, key, meta, account, "manifest"))
+    val sealed = JSONObject(VaultCrypto.sealSelfhost(content, key, meta, account, "manifest"))
+    assertEquals(content, VaultCrypto.openSelfhost(sealed, key, meta, account, "manifest"))
+    assertThrows(javax.crypto.AEADBadTagException::class.java) { VaultCrypto.openSelfhost(wire, key, meta, "2a".repeat(16), "manifest") }
+    assertThrows(javax.crypto.AEADBadTagException::class.java) { VaultCrypto.openSelfhost(wire, key, meta, account, "snapshot-1234567890.json") }
+  }
+
   @Test fun protocolThreeHeadersAreAuthenticatedAndFutureProtocolsAreRejected() {
     val fixture = fixture()
     val key = VaultCrypto.bytes(fixture.getString("keyHex"))

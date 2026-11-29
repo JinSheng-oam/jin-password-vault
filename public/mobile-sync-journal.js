@@ -168,10 +168,10 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
 }
 
 // A new endpoint has its own journal timeline; never reuse the old endpoint's cursor.
-async function prepareServerChange ({transport, state, seed, encode, decrypt, randomId, assertCurrent, cursor}) {
+async function prepareServerChange ({transport, state, seed, encode, decrypt, randomId, assertCurrent, cursor, verifySeed = false, allowSeedRetry = false}) {
   const remote = await transport.read()
   assertCurrent()
-  if (seed ? remote : !remote) throw new Error(seed ? '目标已有密码库，请使用空目录；未覆盖任何数据' : '新地址没有密码库，请先在一台设备迁移当前库')
+  if (seed ? remote && !allowSeedRetry : !remote) throw new Error(seed ? '目标已有密码库，请使用空目录；未覆盖任何数据' : '新地址没有密码库，请先在一台设备迁移当前库')
   if (remote) {
     const h = core.envelopeHeader(remote.envelope)
     if (h.vaultId !== state.vaultId || h.epoch !== state.epoch || h.protocol !== state.protocol) {
@@ -195,9 +195,15 @@ async function prepareServerChange ({transport, state, seed, encode, decrypt, ra
   }
   const published = await publishJournal({remote: {etag: undefined}, transport, state, encode: async (...args) => { assertCurrent(); const result = await encode(...args); assertCurrent(); return result }, randomId})
   if (!published.ok) throw new Error('新目录已被其他设备初始化，请检查后重试')
-  const publishedCursor = published.cursor
+  if (verifySeed) {
+    const checked = await readJournalRemote({ remote: await transport.read(), transport, decrypt })
+    assertCurrent()
+    if (!checked || checked.state.vaultId !== state.vaultId || checked.state.epoch !== state.epoch || checked.cursor.revision < published.cursor.revision) throw new Error('无法读回目标密码库，原连接已保留')
+    const merged = core.merge(state, checked.state)
+    return { state: merged, cursor: checked.cursor, writeMode: capabilities.writeMode, needsUpload: core.stable(merged) !== core.stable(checked.state) }
+  }
   assertCurrent()
-  return {state, cursor: publishedCursor, writeMode: capabilities.writeMode, needsUpload: false}
+  return {state, cursor: published.cursor, writeMode: capabilities.writeMode, needsUpload: false}
 }
 
 module.exports = {MANIFEST_KIND, SEGMENT_KIND, SNAPSHOT_KIND, SNAPSHOT_INTERVAL, MAX_SEGMENTS, MAX_SEGMENT_BYTES, emptyState, toJournalState, validateManifest, makeManifest, makeSnapshot, makeSegment, applySegment, readJournalRemote, publishJournal, prepareServerChange}

@@ -60,6 +60,22 @@ jobs:
           npm run test:windows
           npm run windows:build
 
+  selfhost:
+    name: Self-hosted server tests and image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test server/selfhost.test.cjs
+      - name: Build the self-hosted image
+        working-directory: server
+        env:
+          MOXIA_ORIGIN: https://vault.example.invalid
+        run: docker compose build
+
   mobile:
     name: Android JS typecheck, lint and Jest
     runs-on: ubuntu-latest
@@ -86,6 +102,28 @@ jobs:
           npm run typecheck
           npm run lint
           npm test -- --runInBand --modulePaths "$PWD/node_modules"
+
+  android-native:
+    name: Android native build and JVM tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - run: npm ci
+        working-directory: mobile
+      - run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a --console=plain
+        working-directory: mobile/android
 
   preload-node16:
     name: Preload syntax on Node.js 16

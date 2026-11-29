@@ -229,24 +229,47 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
   }
   private fun saveConnection(connection: JSONObject) {
+    val previous = runCatching { storedConnection() }.getOrNull()
     store.writableDatabase.execSQL("INSERT OR REPLACE INTO vault(id,envelope) VALUES('connection',?)", arrayOf(encryptedConnection(connection)))
+    revokeSupersededSelfhost(previous, connection)
   }
   private fun connection(): JSONObject {
     pendingConnection?.let { return JSONObject(it.toString()) }
+    return storedConnection()
+  }
+  private fun storedConnection(): JSONObject {
     val sealed = store.readableDatabase.rawQuery("SELECT envelope FROM vault WHERE id='connection'", null).use { if (it.moveToFirst()) it.getString(0) else throw VaultFailure("CONNECTION_MISSING", "请先配置 WebDAV 连接") }
     val value = Base64.decode(sealed, Base64.NO_WRAP)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, nativeKey("utpm-connection", false), GCMParameterSpec(128, value.copyOfRange(0, 12)))
     return JSONObject(String(cipher.doFinal(value.copyOfRange(12, value.size)), Charsets.UTF_8))
   }
+  private fun revokeSupersededSelfhost(previous: JSONObject?, next: JSONObject) {
+    if (previous == null || previous.optString("provider") != "selfhost") return
+    val token = previous.optString("token")
+    if (token == next.optString("token") || !token.matches(Regex("[A-Za-z0-9_-]{43}"))) return
+    val origin = previous.optString("url").trimEnd('/')
+    networkWorker.execute {
+      runCatching {
+        val uri = URI(origin)
+        require(uri.scheme == "https" && uri.host != null && uri.rawPath.isEmpty() && uri.userInfo == null && uri.query == null && uri.fragment == null)
+        VaultHttp.request("POST", "$origin/api/v1/auth/logout", JSONObject().put("Authorization", "Bearer $token"), "", "", "", true)
+      }
+    }
+  }
   @ReactMethod fun getConnection(promise: Promise) = task(promise) {
-    try { val config = connection(); config.remove("password"); config.toString() } catch (error: VaultFailure) { if (error.code == "CONNECTION_MISSING") null else throw error }
+    try { val config = connection(); config.remove("password"); config.remove("token"); config.toString() } catch (error: VaultFailure) { if (error.code == "CONNECTION_MISSING") null else throw error }
   }
   @ReactMethod fun configure(configJson: String, promise: Promise) = task(promise) {
     val config = JSONObject(configJson)
     val uri = URI(config.getString("url"))
     require(uri.scheme == "https" || (uri.scheme == "http" && config.optBoolean("allowHttp")))
     require(uri.userInfo == null && uri.query == null && uri.fragment == null)
+    if (config.optString("provider") == "selfhost") {
+      require(uri.scheme == "https" && uri.host != null && uri.rawPath in listOf("", "/"))
+      require(config.optString("accountId").matches(Regex("[a-f0-9]{32}")) && config.optString("token").matches(Regex("[A-Za-z0-9_-]{43}")))
+      config.remove("password")
+    }
     if (uri.scheme == "http") require(isPrivate(uri.host))
     pendingConnection = config
     true
@@ -364,6 +387,34 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val current = key()
     try { encrypt(content, current, encryptionHeader(content)) } finally { current.fill(0) }
   }
+  @ReactMethod fun verifyCurrentPassword(password: String, promise: Promise) = task(promise) {
+    val active = synchronized(this) { sessionHeader ?: throw IllegalStateException() }
+    key().fill(0)
+    val candidate = SCrypt.generate(password.toByteArray(Charsets.UTF_8), bytes(active.getString("salt")), 16384, 8, 1, 32)
+    val current = key()
+    try { java.security.MessageDigest.isEqual(candidate, current) } finally { candidate.fill(0); current.fill(0) }
+  }
+  private fun selfhostKey(meta: JSONObject, password: String): ByteArray {
+    val salt = meta.getString("salt")
+    require(salt.matches(Regex("[a-fA-F0-9]{32}")))
+    if (password.isNotEmpty()) return SCrypt.generate(password.toByteArray(Charsets.UTF_8), bytes(salt), 16384, 8, 1, 32)
+    val active = synchronized(this) { sessionHeader ?: throw IllegalStateException() }
+    if (salt != active.getString("salt")) {
+      if (meta.getString("vaultId") == active.getString("vaultId")) throw VaultFailure("SYNC_EPOCH_TAKEOVER", "云端已更换主密码，请输入新主密码接管")
+      throw VaultFailure("SYNC_GENERATION_CHANGED", "目标属于其他密码库，本机数据已保留")
+    }
+    return key()
+  }
+  @ReactMethod fun sealSelfhost(content: String, metaJson: String, accountId: String, name: String, promise: Promise) = task(promise) {
+    val meta = JSONObject(metaJson)
+    val current = selfhostKey(meta, "")
+    try { VaultCrypto.sealSelfhost(content, current, meta, accountId, name) } finally { current.fill(0) }
+  }
+  @ReactMethod fun openSelfhost(wireJson: String, metaJson: String, accountId: String, name: String, password: String, promise: Promise) = task(promise) {
+    val meta = JSONObject(metaJson)
+    val current = selfhostKey(meta, password)
+    try { VaultCrypto.openSelfhost(JSONObject(wireJson), current, meta, accountId, name) } finally { current.fill(0) }
+  }
   private fun encryptionHeader(content: String): JSONObject = synchronized(this) {
     val meta = sessionHeader ?: throw IllegalStateException()
     val parsed = JSONObject(content)
@@ -379,7 +430,9 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       val sealed = encrypt(content, current, encryptionHeader(content))
       key().fill(0)
       val db = store.writableDatabase
-      val connectionCipher = pendingConnection?.let { encryptedConnection(it) }
+      val nextConnection = pendingConnection
+      val previous = nextConnection?.let { runCatching { storedConnection() }.getOrNull() }
+      val connectionCipher = nextConnection?.let { encryptedConnection(it) }
       db.beginTransaction()
       try {
         db.execSQL("INSERT OR REPLACE INTO vault(id,envelope) VALUES('local',?)", arrayOf(sealed))
@@ -387,7 +440,10 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         if (connectionCipher != null) db.delete("vault", "id IN ('pending-connection','pending-vault')", null)
         db.setTransactionSuccessful()
       } finally { db.endTransaction() }
-      if (connectionCipher != null) pendingConnection = null
+      if (nextConnection != null) {
+        pendingConnection = null
+        revokeSupersededSelfhost(previous, nextConnection)
+      }
       true
     } finally { current.fill(0) }
   }
@@ -579,7 +635,19 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val target = URI(url)
     require(base.scheme == target.scheme && base.host == target.host && base.port == target.port && target.rawPath.startsWith(base.rawPath) && target.userInfo == null && target.query == null && target.fragment == null)
     require(target.scheme == "https" || (config.optBoolean("allowHttp") && isPrivate(target.host)))
-    VaultHttp.request(method, url, JSONObject(headersJson), body, config.optString("username"), config.optString("password")).toString()
+    val headers = JSONObject(headersJson)
+    val selfhost = config.optString("provider") == "selfhost"
+    if (selfhost) {
+      require(target.scheme == "https" && target.rawPath.startsWith("/api/v1/sync/"))
+      headers.put("Authorization", "Bearer " + config.getString("token"))
+    }
+    VaultHttp.request(method, url, headers, body, config.optString("username"), config.optString("password"), selfhost).toString()
+  }
+  @ReactMethod fun selfhostAuthRequest(url: String, headersJson: String, body: String, promise: Promise) = task(promise, true) {
+    val target = URI(url)
+    require(target.scheme == "https" && target.host != null && target.userInfo == null && target.query == null && target.fragment == null)
+    require(target.rawPath in listOf("/api/v1/auth/login", "/api/v1/auth/password", "/api/v1/auth/logout"))
+    VaultHttp.request("POST", url, JSONObject(headersJson), body, "", "", true).toString()
   }
   @ReactMethod fun biometricStatus(promise: Promise) {
     val available = BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS

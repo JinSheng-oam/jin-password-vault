@@ -21,7 +21,8 @@ import type {
 } from '../../public/mobile-sync-core';
 
 const { createTransport } = require('../../public/mobile-sync-transport');
-const { createSyncRuntime } = require('../../public/mobile-sync-runtime');
+const { connectionIdentity, loginSelfhost, revokeSelfhost, createSelfhostTransport } = require('../../public/selfhost-sync');
+const { createSyncRuntime, classifyError } = require('../../public/mobile-sync-runtime');
 const { createSyncCoordinator, runSyncCoordinator, syncDiagnostics } = require('../../public/mobile-sync-coordinator');
 const maintenance = require('../../public/mobile-sync-maintenance');
 const outbox = require('../../public/mobile-sync-outbox');
@@ -65,6 +66,10 @@ export const native = NativeModules.VaultNative as {
     headers: string,
     body: string,
   ): Promise<string>;
+  selfhostAuthRequest(url: string, headers: string, body: string): Promise<string>;
+  verifyCurrentPassword(password: string): Promise<boolean>;
+  sealSelfhost(content: string, meta: string, accountId: string, name: string): Promise<string>;
+  openSelfhost(wire: string, meta: string, accountId: string, name: string, password: string): Promise<string>;
   biometricStatus(): Promise<string>;
   getScreenshotAllowed(): Promise<boolean>;
   setScreenshotAllowed(allowed: boolean): Promise<boolean>;
@@ -123,7 +128,13 @@ export interface Connection {
   password?: string;
   allowHttp: boolean;
   writeMode?: 'conditional' | 'lock';
+  provider?: 'selfhost';
+  accountId?: string;
 }
+export type SelfhostLogin = Connection & { masterPassword: string; newPassword?: string; seed?: boolean; confirmed?: boolean };
+type SelfhostSession = Connection & { provider: 'selfhost'; accountId: string; token: string };
+const selfhostRequest = async (_method: string, url: string, headers: object, body: string) =>
+  JSON.parse(await native.selfhostAuthRequest(url, JSON.stringify(headers), body));
 interface LocalVault {
   state: SyncState;
   deviceId: string;
@@ -294,18 +305,57 @@ class VaultController {
       throw new Error('密码库已锁定');
     }
   }
-  private async makeTransport(config: Connection): Promise<Transport> {
+  private async makeTransport(config: Connection, masterPassword = ''): Promise<Transport> {
+    const request = async (method: string, url: string, headers: object, body: string) =>
+      JSON.parse(await native.request(method, url, JSON.stringify(headers), body));
+    if (config.provider === 'selfhost') {
+      const codec = {
+        seal: async (content: string, meta: object, accountId: string, name: string) =>
+          JSON.parse(await native.sealSelfhost(content, JSON.stringify(meta), accountId, name)),
+        open: async (wire: object, meta: object, accountId: string, name: string) =>
+          JSON.parse(await native.openSelfhost(JSON.stringify(wire), JSON.stringify(meta), accountId, name, masterPassword)),
+      };
+      return createSelfhostTransport(request, config, codec, {}, true);
+    }
     const directory = core.syncUrl(config.url, config.allowHttp);
     const probeId = await native.randomId();
     return createTransport(
-      async (method: string, url: string, headers: object, body: string) =>
-        JSON.parse(
-          await native.request(method, url, JSON.stringify(headers), body),
-        ),
+      request,
       directory,
       () => probeId,
       {writeMode: config.writeMode},
     );
+  }
+  private async loginSelfhost(params: SelfhostLogin, previous?: Connection | null): Promise<SelfhostSession> {
+    const session = await loginSelfhost(selfhostRequest, params, previous, await resolveMobileDeviceLabel());
+    return {...session, allowHttp: false};
+  }
+  async joinSelfhost(params: SelfhostLogin): Promise<Connection> {
+    if (this.busy || await native.readLocal()) throw new Error('本机已有密码库，请解锁后在同步设置中接入同一个库');
+    if (!params.masterPassword) throw new Error('请输入密码库主密码');
+    await this.lock();
+    const generation = this.generation;
+    this.busy = true;
+    this.emit();
+    let session: SelfhostSession | undefined;
+    try {
+      session = await this.loginSelfhost(params);
+      this.assert(generation);
+      await native.configure(JSON.stringify(session));
+      const bootstrap = await this.makeTransport(session, params.masterPassword);
+      await bootstrap.probe();
+      const remote = await bootstrap.read();
+      this.assert(generation);
+      if (!remote) throw new Error('此账号还没有密码库，请选择创建新库');
+      this.connecting = remote.envelope;
+      this.transport = await this.makeTransport(session);
+      await this.unlock(params.masterPassword);
+      return { provider: 'selfhost', url: session.url, username: session.username, accountId: session.accountId, allowHttp: false };
+    } catch (failure) {
+      await revokeSelfhost(selfhostRequest, session).catch(() => {});
+      await this.lock();
+      throw failure;
+    } finally { this.busy = false; this.emit(); this.schedule(); }
   }
   async connect(config: Connection, expected?: {vaultId: string; epoch: string}) {
     if (this.busy) {
@@ -409,6 +459,73 @@ class VaultController {
       this.busy = false;
       this.emit();
     }
+  }
+  async configureSelfhost(params: SelfhostLogin): Promise<Connection> {
+    if (this.busy || !this.local) throw new Error('请解锁密码库并等待当前同步结束');
+    if (!params.masterPassword || !await native.verifyCurrentPassword(params.masterPassword)) throw new Error('请输入当前密码库的正确主密码');
+    if (params.seed && !params.confirmed) throw new Error('请确认已导出加密备份并迁移到空密码库');
+    const generation = this.generation;
+    const saved = await native.getConnection();
+    const previous = saved ? JSON.parse(saved) as Connection : null;
+    const bound = previous?.provider === 'selfhost' ? previous : null;
+    if (previous && !bound) {
+      if (this.reconnectRequired || this.syncMode() === 'paused') throw new Error('请先恢复并完成原密码库同步');
+      await this.sync();
+      if (this.local?.pending || this.view().conflicts.length) throw new Error('请先完成原密码库同步并处理冲突');
+    }
+    this.assert(generation);
+    if (this.busy || !this.local) throw new Error('请等待同步结束后再重试');
+    this.busy = true;
+    this.emit();
+    try {
+      return await this.queue(async () => {
+        this.assert(generation);
+        const current = this.local;
+        if (!current) throw new Error('密码库已锁定');
+        const session = await this.loginSelfhost(params, bound);
+        let committed = false;
+        try {
+          this.assert(generation);
+          await native.configure(JSON.stringify(session));
+          const transport = await this.makeTransport(session);
+          if (bound && connectionIdentity(bound) === connectionIdentity(session)) {
+            await transport.probe();
+            this.assert(generation);
+            await native.commitConnection();
+          } else {
+            const assertCurrent = () => this.assert(generation);
+            const next = await journal.prepareServerChange({
+              transport, state: current.state, seed: Boolean(params.seed), assertCurrent,
+              randomId: () => native.randomId(), verifySeed: true, allowSeedRetry: true,
+              encode: async (value: unknown) => JSON.parse(await native.encryptEnvelope(JSON.stringify(value))),
+              decrypt: async (envelope: Envelope) => JSON.parse(await native.decryptEnvelope(JSON.stringify(envelope))),
+            });
+            let queue = { ...outbox.normalizeOutbox(current.outbox), entries: [] };
+            if (next.needsUpload) {
+              queue = await outbox.seedSnapshotOutbox(queue, next.state, current.deviceId, {
+                encryptPayload: async (payload: unknown) => JSON.parse(await native.encryptEnvelope(JSON.stringify({
+                  state: { vaultId: next.state.vaultId, epoch: next.state.epoch, protocol: next.state.protocol, payload },
+                }))),
+              });
+            }
+            await this.persist({ ...current, state: next.state, remoteCursor: next.cursor, outbox: queue, lastSuccess: Date.now() }, generation, { preserveOutbox: true });
+          }
+          committed = true;
+          this.coordinator.stop();
+          this.transport = transport;
+          this.reconnectRequired = false;
+          this.epochTakeoverRequired = false;
+          this.error = '';
+          this.schedule();
+          return { provider: 'selfhost', url: session.url, username: session.username, accountId: session.accountId, allowHttp: false };
+        } finally {
+          if (!committed) {
+            await native.cancelConnection().catch(() => {});
+            await revokeSelfhost(selfhostRequest, session).catch(() => {});
+          }
+        }
+      });
+    } finally { this.busy = false; this.emit(); }
   }
   async resumeConnection() {
     if (this.local || this.busy) {
@@ -537,7 +654,7 @@ class VaultController {
     this.coordinator.stop();
     this.emit();
   }
-  async createLocalVault(password: string, connection?: Connection) {
+  async createLocalVault(password: string, connection?: Connection | SelfhostLogin) {
     if (this.busy) {
       throw new Error('请等待当前操作结束');
     }
@@ -556,6 +673,8 @@ class VaultController {
     this.error = '';
     this.epochTakeoverRequired = false;
     this.emit();
+    let selfhostSession: SelfhostSession | undefined;
+    let savedLocal = false;
     try {
       const vaultId = await native.randomId();
       const epoch = await native.randomId();
@@ -572,8 +691,10 @@ class VaultController {
       let local: LocalVault;
       let transport: Transport | null = null;
       if (connection?.url?.trim()) {
-        const config = { ...connection, url: new URL(connection.url.trim()).toString() };
-        core.syncUrl(config.url, config.allowHttp);
+        const selfhost = connection.provider === 'selfhost';
+        if (selfhost) selfhostSession = await this.loginSelfhost({ ...connection, masterPassword: password });
+        const config = selfhostSession || { ...connection, url: new URL(connection.url.trim()).toString() };
+        if (!selfhost) core.syncUrl(config.url, config.allowHttp);
         await native.configure(JSON.stringify(config));
         this.assert(generation);
         transport = await this.makeTransport(config);
@@ -596,12 +717,19 @@ class VaultController {
         if (!published.ok) {
           throw new Error('未能写入 WebDAV 同步目录，请检查目录读写权限');
         }
+        let cursor = published.cursor;
+        if (selfhost) {
+          const checked = await journal.readJournalRemote({ remote: await transport.read(), transport,
+            decrypt: async (envelope: Envelope) => JSON.parse(await native.decryptEnvelope(JSON.stringify(envelope))) });
+          if (!checked || checked.state.vaultId !== vaultId || checked.state.epoch !== epoch) throw new Error('无法读回服务器上的新密码库');
+          state = checked.state; cursor = checked.cursor;
+        }
         local = {
           state,
           deviceId,
           pending: 0,
           lastSuccess: Date.now(),
-          remoteCursor: published.cursor,
+          remoteCursor: cursor,
         };
       } else {
         local = {
@@ -613,6 +741,7 @@ class VaultController {
       }
       this.assert(generation);
       await native.saveLocal(JSON.stringify(local));
+      savedLocal = true;
       this.assert(generation);
       if (transport) {
         await native.commitConnection();
@@ -626,6 +755,7 @@ class VaultController {
       this.reconnectRequired = false;
       this.epochTakeoverRequired = false;
     } catch (failure) {
+      if (!savedLocal) await revokeSelfhost(selfhostRequest, selfhostSession).catch(() => {});
       await native.cancelConnection().catch(() => {});
       await native.lock().catch(() => {});
       throw failure;
@@ -647,7 +777,10 @@ class VaultController {
     }
     const generation = this.generation;
     const currentLocal = this.local;
-    const transport = this.transport;
+    const stored = await native.getConnection();
+    const connection = stored ? JSON.parse(stored) as Connection : null;
+    if (connection?.provider === 'selfhost' && currentLocal.pending) throw new Error('本机有待同步的修改，请先导出加密备份并保留本机数据');
+    const transport = connection?.provider === 'selfhost' ? await this.makeTransport(connection, newPassword) : this.transport;
     this.busy = true;
     this.error = '';
     this.epochTakeoverRequired = false;
@@ -666,7 +799,7 @@ class VaultController {
       this.assert(generation);
       const loaded = await journal.readJournalRemote({
         remote,
-        transport,
+        transport: connection?.provider === 'selfhost' ? await this.makeTransport(connection) : transport,
         decrypt: async (envelope: Envelope) => JSON.parse(await native.decryptEnvelope(JSON.stringify(envelope))),
         cursor: null,
       });
@@ -687,12 +820,16 @@ class VaultController {
       await native.saveLocal(JSON.stringify(nextLocal));
       this.assert(generation);
       this.local = nextLocal;
+      if (connection?.provider === 'selfhost') this.transport = await this.makeTransport(connection);
       this.summaries.clear();
       this.error = '';
       this.reconnectRequired = false;
       this.epochTakeoverRequired = false;
       this.schedule();
       return this.coordinator.getStatus();
+    } catch (error) {
+      if (connection?.provider === 'selfhost') await this.lock();
+      throw error;
     } finally {
       this.busy = false;
       this.emit();
@@ -1272,7 +1409,7 @@ class VaultController {
           this.reconnectRequired = code === 'SYNC_GENERATION_CHANGED';
           this.epochTakeoverRequired = code === 'SYNC_EPOCH_TAKEOVER';
           const queued = outbox.normalizeOutbox(this.local?.outbox);
-          if (queued.entries.length && code !== 'SYNC_GENERATION_CHANGED' && code !== 'SYNC_EPOCH_TAKEOVER') {
+          if (queued.entries.length && classifyError(error).retry) {
             return this.queue(async () => {
               this.assert(generation);
               if (!this.local) return false;

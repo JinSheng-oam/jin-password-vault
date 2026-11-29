@@ -1,6 +1,7 @@
 import { peerPullStatus, syncOutcome } from '../../public/save-status'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
+import { SelfhostDialog, downloadSyncBackup } from '../../src/SelfhostDialog'
 import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import { PasswordMaintenanceModal } from '../../src/PasswordMaintenanceModal'
@@ -29,6 +30,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
   const [revealedConflicts, setRevealedConflicts] = useState({})
   const [takeoverPassword, setTakeoverPassword] = useState('')
   const [editing, setEditing] = useState(false)
+  const [selfhostOpen, setSelfhostOpen] = useState(false)
   const [maintenanceOpen, setMaintenanceOpen] = useState(false)
   const [pairCode, setPairCode] = useState('')
   const unlocked = independent && snapshot.connection === 'unlocked'
@@ -263,7 +265,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
                   <Alert
                     type='warning'
                     showIcon
-                    message='云端密码库已更换主密码与同步代次，无需重填 WebDAV 地址，输入新主密码即可自动接管。'
+                    message='云端密码库已更换主密码与同步代次，请输入新主密码接管。'
                   />
                   <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                     <Input.Password
@@ -300,7 +302,8 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
               <div className='webdav-actions'>
                 <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); if (result.error) throw new Error(result.error); setNotice(syncOutcome(result, status)) })}>立即同步</Button>
                 <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
-                <Button disabled={busy || status.busy} onClick={() => setEditing(true)}>{status.enabled ? '更换 WebDAV 服务器' : '配置 WebDAV 同步'}</Button>
+                {status.provider !== 'selfhost' && <Button disabled={busy || status.busy} onClick={() => setEditing(true)}>{status.enabled ? '更换 WebDAV 服务器' : '配置 WebDAV 同步'}</Button>}
+                <Button disabled={busy || status.busy} onClick={() => setSelfhostOpen(true)}>{status.provider === 'selfhost' ? '重新登录自建服务器' : '使用自建服务器'}</Button>
                 <Button icon={<KeyOutlined />} disabled={busy || status.busy} onClick={() => setMaintenanceOpen(true)}>更换主密码</Button>
               </div>
               <Radio.Group
@@ -408,6 +411,7 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
                 { label: '连接已有 WebDAV 库', value: false }
               ]}
             />
+            <Button type='link' disabled={busy} onClick={() => setSelfhostOpen(true)}>使用自建服务器</Button>
             <label className='modal-field-label' htmlFor='dav-master'>密码库主密码</label>
             <Input.Password id='dav-master' value={masterPassword} onChange={event => setMasterPassword(event.target.value)} autoComplete={create ? 'new-password' : 'current-password'} />
             {create && (
@@ -431,6 +435,19 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
             </Button>
           </>
         )}
+
+        {selfhostOpen && <SelfhostDialog setup={!exists} connection={status} onClose={() => setSelfhostOpen(false)} onSubmit={async params => {
+          if (exists) {
+            setStatus(await callVault('sync.configure', params))
+            onSnapshot(await sendUiMessage('GET_STATE'))
+          } else {
+            if (!independent) await sendUiMessage('USE_VAULT_MODE', { mode: 'standalone' })
+            onSnapshot(await sendUiMessage('CONNECT_WEBDAV', params)); onClose()
+          }
+        }} onBackup={async () => {
+          if (status?.enabled) await callVault('sync.run')
+          downloadSyncBackup(await callVault('backup.exportEncrypted'))
+        }} />}
 
         <Collapse
           ghost

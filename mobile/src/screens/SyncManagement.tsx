@@ -261,13 +261,13 @@ export function SyncManagement({
               secondary
               icon="server"
               disabled={status.syncing || busy}
-              title="更换 WebDAV 服务器"
+              title={connection.provider === 'selfhost' ? '重新登录自建服务器' : '配置同步服务器'}
               onPress={() => {
                 close();
                 onChangeServer();
               }}
             />
-            <Button
+            {connection.provider !== 'selfhost' && <Button
               secondary
               icon="cloud"
               title={
@@ -276,7 +276,7 @@ export function SyncManagement({
                   : '连接不同密码库或代次'
               }
               onPress={onReconnect}
-            />
+            />}
           </View>
 
           <View style={styles.sectionWrap}>

@@ -7,6 +7,7 @@ import { AppIcon } from '../ui/icons';
 import { ModalScreen } from '../ui/ScreenLayout';
 import { WebdavPresetBar } from '../ui/WebdavPresetBar';
 import { useAppStyles } from '../ui/appStyles';
+import { SelfhostModal } from './SelfhostModal';
 import { colors as C, useTheme } from '../ui/theme';
 
 export function ChangeServerModal({
@@ -23,6 +24,7 @@ export function ChangeServerModal({
   const [draft, setDraft] = useState({ ...connection, password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [selfhost, setSelfhost] = useState(connection.provider === 'selfhost');
 
   const updateDraft = (patch: Partial<Connection>) => {
     setDraft(current => ({ ...current, ...patch }));
@@ -60,6 +62,8 @@ export function ChangeServerModal({
     }
   };
 
+  if (selfhost) return <SelfhostModal setup={false} connection={connection} close={close} onSaved={onSaved} />;
+
   return (
     <ModalScreen
       title="更换 WebDAV 服务器"
@@ -73,6 +77,7 @@ export function ChangeServerModal({
         ]}
       >
         <SectionHeading title="新服务器配置" icon="server" />
+        <Button secondary title="使用自建服务器" disabled={busy} onPress={() => setSelfhost(true)} />
         <Text style={[s.body, { color: colors.ink }]}>
           先在电脑把密码库迁移到新服务器。手机验证同一个库后切换，并保留本机待上传的修改。
         </Text>

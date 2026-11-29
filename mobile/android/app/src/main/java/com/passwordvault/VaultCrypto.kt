@@ -6,6 +6,7 @@ import javax.crypto.Mac
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.util.encoders.Base64
 
 /** Android-independent cipher codec, verified against desktop Node.js fixtures. */
 object VaultCrypto {
@@ -67,6 +68,36 @@ object VaultCrypto {
     cipher.updateAAD(canonical(meta).toByteArray(Charsets.UTF_8))
     val encrypted = cipher.doFinal(content.toByteArray(Charsets.UTF_8))
     return JSONObject(meta.toString()).put("iv", hex(iv)).put("tag", hex(encrypted.takeLast(16).toByteArray())).put("ciphertext", hex(encrypted.dropLast(16).toByteArray())).toString()
+  }
+  private fun selfhostCipher(mode: Int, key: ByteArray, meta: JSONObject, accountId: String, name: String, iv: ByteArray): Cipher {
+    val format = "moxia-selfhost-1"
+    require(accountId.matches(Regex("[a-f0-9]{32}")) && iv.size == 12 && meta.getString("format") == format)
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(bytes(accountId), "HmacSHA256"))
+    val extracted = mac.doFinal(key)
+    try {
+      mac.init(SecretKeySpec(extracted, "HmacSHA256"))
+      val expanded = mac.doFinal(format.toByteArray(Charsets.UTF_8) + byteArrayOf(1))
+      try {
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+          init(mode, SecretKeySpec(expanded, "AES"), GCMParameterSpec(128, iv))
+          val associated = JSONObject(meta.toString()).put("accountId", accountId).put("name", name)
+          updateAAD(canonical(associated).toByteArray(Charsets.UTF_8))
+        }
+      } finally { expanded.fill(0) }
+    } finally { extracted.fill(0) }
+  }
+  fun sealSelfhost(content: String, key: ByteArray, meta: JSONObject, accountId: String, name: String): String {
+    val iv = ByteArray(12).also { random.nextBytes(it) }
+    val cipher = selfhostCipher(Cipher.ENCRYPT_MODE, key, meta, accountId, name, iv)
+    return JSONObject(meta.toString()).put("iv", Base64.toBase64String(iv))
+      .put("ciphertext", Base64.toBase64String(cipher.doFinal(content.toByteArray(Charsets.UTF_8)))).toString()
+  }
+  fun openSelfhost(wire: JSONObject, key: ByteArray, meta: JSONObject, accountId: String, name: String): String {
+    val encoded = wire.getString("ciphertext")
+    require(encoded.length <= 44 * 1024 * 1024)
+    val cipher = selfhostCipher(Cipher.DECRYPT_MODE, key, meta, accountId, name, Base64.decode(wire.getString("iv")))
+    return String(cipher.doFinal(Base64.decode(encoded)), Charsets.UTF_8)
   }
   fun decryptField(value: String, current: ByteArray): String {
       if (value.isEmpty()) return ""

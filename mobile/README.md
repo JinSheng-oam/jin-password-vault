@@ -11,4 +11,4 @@ npm run lint
 npm test -- --runInBand
 ```
 
-共享协议位于 `../public/mobile-sync-core.js` 和 `../public/mobile-sync-transport.js`。Android 支持独立创建本地/WebDAV 密码库，也可通过配对码或 WebDAV 接入已有密码库，支持在主密码更换后原地接管新同步代次。
+共享协议位于 `../public/mobile-sync-core.js`，WebDAV 和自建服务器传输层分别位于 `../public/mobile-sync-transport.js` 和 `../public/selfhost-sync.js`。连接和迁移见[自建服务器指南](../docs/clients/SELFHOST.md#开通和连接)。

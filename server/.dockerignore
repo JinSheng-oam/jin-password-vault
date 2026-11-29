@@ -1,0 +1,6 @@
+*
+!*.cjs
+!admin.html
+!admin.js
+!admin.css
+*.test.cjs

@@ -7,6 +7,8 @@ const crypto = require('node:crypto')
 const core = require('../public/mobile-sync-core')
 const { seal, open } = require('../public/mobile-sync')
 const bcrypt = require('bcryptjs')
+const { once } = require('node:events')
+const { createVaultServer } = require('../server/http.cjs')
 
 const filename = path.resolve(__dirname, '../edge-extension/src/standalone-vault.js')
 const moduleForTest = { exports: {} }
@@ -33,6 +35,76 @@ const fixtureDav = () => {
   }
   return { files, request, offline: value => { offline = value } }
 }
+test('selfhost migration recovers from an interrupted publish and re-login preserves offline edits', async t => {
+  const origin = 'https://selfhost.example.invalid'
+  const dav = fixtureDav()
+  const { server, store } = createVaultServer({ filename: ':memory:', origin })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const port = server.address().port
+  const login = { provider: 'selfhost', url: origin, username: 'fixture-reader', password: 'test-server-passphrase', masterPassword: 'test-vault-passphrase' }
+  await store.createAccount(login.username, 'user', login.password)
+  let interrupt = true
+  const request = async (url, options) => {
+    const target = new URL(url)
+    if (target.origin !== origin) return dav.request(url, options)
+    const response = await fetch(`http://127.0.0.1:${port}${target.pathname}`, options)
+    if (interrupt && options.method === 'PUT' && target.pathname.endsWith('/manifest') && response.status === 201) {
+      interrupt = false
+      throw new Error('fixture response lost after commit')
+    }
+    return response
+  }
+  const main = createStandaloneVault(storage(), storage(), request)
+  const peer = createStandaloneVault(storage(), storage(), request)
+  t.after(async () => { await main.lock(); await peer.lock() })
+  const source = { url: 'https://webdav.example.invalid/vault/', username: 'fixture', password: 'fixture-dav', masterPassword: login.masterPassword, create: true }
+  await main.connect(source)
+  const account = await main.call('accounts.create', { groupId: 'group/default', title: 'seeded', password: 'test-entry-secret' })
+  await assert.rejects(main.call('sync.configure', { ...login, seed: true, confirmed: true }), /连接失败/)
+  assert.equal((await main.call('sync.status')).url, source.url)
+  assert.equal((await main.call('accounts.get', { id: account.id })).title, 'seeded')
+  await main.call('sync.configure', { ...login, seed: true, confirmed: true })
+  assert.equal((await main.call('sync.status')).provider, 'selfhost')
+  const accountId = store.findAccount(login.username, 'user').id
+  const oldHead = store.readObject(accountId, 'manifest').body
+  await assert.rejects(peer.connect({ ...login, masterPassword: 'fixture-wrong-passphrase' }), /主密码错误/)
+  await peer.connect(login)
+  assert.equal((await peer.call('accounts.get', { id: account.id })).title, 'seeded')
+  const fromPeer = await peer.call('accounts.get', { id: account.id })
+  await main.call('accounts.update', { id: account.id, expectedRev: (await main.call('accounts.get', { id: account.id })).rev, title: 'offline original' })
+  await peer.call('accounts.update', { id: account.id, expectedRev: fromPeer.rev, title: 'offline peer' })
+  store.logoutAll()
+  await assert.rejects(main.call('sync.run'), { code: 'SYNC_AUTH' })
+  const pending = (await main.call('sync.status')).pending
+  assert.ok(pending > 0)
+  await main.call('sync.configure', login)
+  assert.equal((await main.call('sync.status')).pending, pending)
+  await peer.call('sync.configure', login)
+  await Promise.all([main.call('sync.run'), peer.call('sync.run')])
+  await main.call('sync.run')
+  assert.equal((await main.call('sync.conflicts')).length, 1)
+  assert.equal((await peer.call('sync.conflicts')).length, 1)
+  const testSession = store.issueSession(store.findAccount(login.username, 'user'), 'fixture-recovery', Date.now())
+  const head = store.readObject(accountId, 'manifest')
+  assert.equal(store.writeObject({ token: testSession, name: 'manifest', body: oldHead, ifMatch: head.etag, quota: 1024 ** 3, now: Date.now() }), 204)
+  await assert.rejects(main.call('sync.run'), { code: 'SYNC_GENERATION_CHANGED' })
+  assert.equal((await main.call('sync.conflicts')).length, 1)
+  const rolledBack = store.readObject(accountId, 'manifest')
+  assert.equal(store.writeObject({ token: testSession, name: 'manifest', body: head.body, ifMatch: rolledBack.etag, quota: 1024 ** 3, now: Date.now() }), 204)
+  const [conflict] = await main.call('sync.conflicts')
+  await main.call('sync.resolve', { id: conflict.id, index: 0, fingerprint: conflict.fingerprint })
+  await main.call('sync.run')
+  await peer.call('sync.run')
+  const newPassword = 'fixture-new-vault-passphrase'
+  const rekeyed = await main.call('maintenance.changePassword', { currentPassword: login.masterPassword, newPassword, confirmed: true })
+  assert.equal(rekeyed.archivedRemote, true)
+  await assert.rejects(peer.call('sync.run'), { code: 'SYNC_EPOCH_TAKEOVER' })
+  assert.equal((await peer.call('sync.takeoverEpoch', { newPassword })).takenOver, true)
+  assert.equal((await peer.call('accounts.get', { id: account.id })).password, 'test-entry-secret')
+})
+
 test('standalone server migration publishes a complete journal and rejoining preserves pending edits', async t => {
   const dav = fixtureDav()
   const desktop = createStandaloneVault(storage(), storage(), dav.request)
