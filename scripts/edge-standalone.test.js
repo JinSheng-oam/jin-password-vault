@@ -84,6 +84,7 @@ test('selfhost migration recovers from an interrupted publish and re-login prese
   await peer.call('sync.configure', login)
   await Promise.all([main.call('sync.run'), peer.call('sync.run')])
   await main.call('sync.run')
+  await peer.call('sync.run')
   assert.equal((await main.call('sync.conflicts')).length, 1)
   assert.equal((await peer.call('sync.conflicts')).length, 1)
   const testSession = store.issueSession(store.findAccount(login.username, 'user'), 'fixture-recovery', Date.now())
