@@ -134,8 +134,22 @@ async function run () {
     assert.equal(await login.locator('[name=password]').inputValue(), 'fixture-account-password')
     assert.equal(loginSubmitted, false)
     await panel.getByRole('button', { name: '多端同步中心', exact: true }).click()
+    const syncBefore = await panel.evaluate(async () => chrome.runtime.sendMessage({
+      source: 'utpm-ui', type: 'VAULT_RPC', payload: { method: 'sync.status', params: {} }
+    }))
+    assert.equal(syncBefore.ok, true)
     await dialog.getByRole('button', { name: '立即同步' }).click()
-    await dialog.getByText(/^(本机同步完成|本机修改已同步到 WebDAV)/).waitFor()
+    await panel.waitForFunction(async lastSuccess => {
+      const response = await chrome.runtime.sendMessage({
+        source: 'utpm-ui', type: 'VAULT_RPC', payload: { method: 'sync.status', params: {} }
+      })
+      const status = response?.result
+      return response?.ok &&
+        status.lastSuccess > lastSuccess &&
+        !status.busy &&
+        status.pending === 0 &&
+        status.conflicts === 0
+    }, syncBefore.result.lastSuccess)
     const envelope = JSON.parse(files.get('/dav/utpm-sync-v1/vault.json').body)
     assert.equal(envelope.protocol, 3)
     const key = crypto.scryptSync('fixture-master-password', Buffer.from(envelope.salt, 'hex'), 32)
