@@ -123,7 +123,18 @@ export function App() {
   const [migration, setMigration] = useState(false)
   const [oldPassword, setOldPassword] = useState('')
   const [migrationBusy, setMigrationBusy] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [compactWindow, setCompactWindow] = useState(() => window.matchMedia('(max-width: 1000px)').matches)
+  const [sidebarOverride, setSidebarCollapsed] = useState(null)
+  const sidebarCollapsed = sidebarOverride ?? compactWindow
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1000px)')
+    const update = (event) => {
+      setCompactWindow(event.matches)
+      setSidebarCollapsed(null)
+    }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const [detailOpen, setDetailOpen] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const [selectedIds, setSelectedIds] = useState(() => new Set())
@@ -1035,14 +1046,14 @@ export function App() {
             />
 
             <div className="toolbar-actions">
-              <Button className="btn-import-csv" icon={<ImportOutlined />} onClick={() => setCsvImportOpen(true)}>
+              <Button className="btn-import-csv" aria-label="导入 CSV" title="导入 CSV" icon={<ImportOutlined />} onClick={() => setCsvImportOpen(true)}>
                 导入 CSV
               </Button>
-              <Button type="primary" className="btn-add-account" icon={<PlusOutlined />} onClick={newAccount}>
+              <Button type="primary" className="btn-add-account" aria-label="添加条目" title="添加条目" icon={<PlusOutlined />} onClick={newAccount}>
                 添加条目
               </Button>
 
-              <Button className="btn-export" icon={<ExportOutlined />} onClick={exportEncrypted}>
+              <Button className="btn-export" aria-label="导出" title="导出" icon={<ExportOutlined />} onClick={exportEncrypted}>
                 导出
               </Button>
 

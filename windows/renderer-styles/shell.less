@@ -116,7 +116,7 @@
     background: rgba(0, 0, 0, 0.06) !important;
   }
   .ant-modal-close-x {
-    font-size: 14px !important;
+    font-size: 0.875rem !important;
     line-height: 32px !important;
     width: 32px !important;
     height: 32px !important;
@@ -143,8 +143,8 @@
   box-shadow: 0 1px 3px rgba(158, 58, 52, 0.25);
   span {
     color: #fff;
-    font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
-    font-size: 14px;
+    font-family: var(--desktop-font-family, "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif);
+    font-size: 0.875rem;
     font-weight: 700;
     line-height: 1;
   }
@@ -152,7 +152,7 @@
 
 .brand-name {
   color: @ink;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   flex-shrink: 0;
@@ -160,7 +160,7 @@
 
 .brand-sub-title {
   color: @muted;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   flex-shrink: 0;
 }
@@ -168,7 +168,7 @@
 .brand-motto {
   margin-left: 18px;
   color: #6e6658;
-  font-size: 13px;
+  font-size: 0.8125rem;
   letter-spacing: 0.05em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -182,7 +182,7 @@
   padding: 0;
   color: @ink-secondary;
   border: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   -webkit-app-region: no-drag;
 }
 .app-titlebar .expanded-toggle.ant-btn {
@@ -223,7 +223,7 @@
   h2 {
     margin: 0;
     color: @ink;
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
@@ -234,7 +234,7 @@
     padding: 0;
     color: @ink-secondary;
     border: 0;
-    font-size: 15px;
+    font-size: 0.9375rem;
     &:hover { color: @vermilion !important; background: rgba(0, 0, 0, 0.05) !important; }
   }
 }
@@ -286,7 +286,7 @@
     flex: 0 0 18px;
     color: #685f50;
     stroke: currentColor;
-    font-size: 16px;
+    font-size: 1rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -300,7 +300,7 @@
     height: 14px;
     flex: 0 0 14px;
     margin-right: -2px;
-    font-size: 10px;
+    font-size: 0.625rem;
     color: #8c8273;
     cursor: pointer;
     transition: transform 0.15s ease, color 0.15s ease;
@@ -323,14 +323,14 @@
     min-width: 0;
     flex: 1;
     overflow: hidden;
-    font-size: 14px;
+    font-size: 0.875rem;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   em {
     color: #8c8273;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-style: normal;
     font-variant-numeric: tabular-nums;
   }
@@ -395,7 +395,7 @@
   margin: 6px 4px 10px;
   border: 1.5px dashed #cfc5b4;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #8c7f6b;
   background: rgba(255, 255, 255, 0.45);
   transition: all 0.15s ease;
@@ -427,7 +427,7 @@
     color: #fff;
     background: #d46859;
     border-radius: 10px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     line-height: 1.2;
   }
 
@@ -446,7 +446,7 @@
   padding: 4px 6px 0;
   color: @muted;
   border-top: 1px solid @border-rule;
-  font-size: 12px;
+  font-size: 0.75rem;
 
   .vault-status-dot {
     width: 7px;
@@ -465,7 +465,7 @@
     padding-inline: 6px;
     color: @muted;
     border: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     &:hover { color: @vermilion !important; }
   }
 }
@@ -522,7 +522,7 @@
     > .anticon, > svg {
       width: 18px;
       height: 18px;
-      font-size: 18px;
+      font-size: 1.125rem;
       margin: 0 !important;
       display: inline-flex !important;
       align-items: center;
@@ -545,7 +545,7 @@
       border-radius: 8px;
 
       > .anticon {
-        font-size: 18px;
+        font-size: 1.125rem;
         margin: 0;
       }
       > span, em { display: none !important; }

@@ -14,15 +14,6 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
 
-  @media (max-width: 1020px) {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 20;
-    box-shadow: -8px 0 24px rgba(41, 39, 32, 0.14);
-  }
-
   &::-webkit-scrollbar {
     width: 6px;
   }
@@ -66,7 +57,7 @@
     margin: 0;
     overflow: hidden;
     color: @ink;
-    font-size: 18px;
+    font-size: 1.125rem;
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -85,7 +76,7 @@
     padding: 0;
     color: @ink-secondary;
     border: 0;
-    font-size: 15px;
+    font-size: 0.9375rem;
     &:hover { color: @vermilion !important; background: rgba(0,0,0,0.05) !important; }
 
     .star-active {
@@ -104,7 +95,7 @@
   color: #554d3e;
   background: #e8dec7;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 // 字段展示卡片
@@ -115,7 +106,7 @@
     display: block;
     margin-bottom: 6px;
     color: #6a6253;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
   }
 }
@@ -141,13 +132,13 @@
     flex: 1;
     overflow: hidden;
     color: @ink;
-    font-size: 14px;
+    font-size: 0.875rem;
     text-overflow: ellipsis;
     white-space: nowrap;
 
     &.masked-password {
       letter-spacing: 0.25em;
-      font-size: 14px;
+      font-size: 0.875rem;
     }
     &.plain-password {
       color: @vermilion;
@@ -161,7 +152,7 @@
     flex: 1;
     overflow: hidden;
     color: #1a68a4;
-    font-size: 14px;
+    font-size: 0.875rem;
     text-overflow: ellipsis;
     white-space: nowrap;
     text-decoration: underline;
@@ -178,7 +169,7 @@
     border: 0;
     border-left: 1px solid rgba(190, 179, 157, 0.4);
     border-radius: 0;
-    font-size: 14px;
+    font-size: 0.875rem;
     &:hover { color: @vermilion !important; background: transparent !important; }
   }
 }
@@ -205,7 +196,7 @@
   background: rgba(255, 255, 255, 0.65);
   border: 1px solid #dcd2bf;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -229,7 +220,7 @@
 
   .empty-tags-hint {
     color: #6e6658;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-style: italic;
   }
 }
@@ -243,7 +234,7 @@
   padding: 14px 0;
   color: #797163;
   border-top: 1px solid rgba(190, 179, 157, 0.45);
-  font-size: 12px;
+  font-size: 0.75rem;
 
   b {
     color: @ink-secondary;
@@ -265,7 +256,7 @@
     background: @vermilion !important;
     border-color: @vermilion !important;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 600;
     box-shadow: 0 2px 6px rgba(158, 58, 52, 0.22);
     &:hover { background: @vermilion-hover !important; border-color: @vermilion-hover !important; }
@@ -278,7 +269,7 @@
     background: rgba(255, 255, 255, 0.65);
     border-color: #d6ccb9;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 0.875rem;
     &:hover {
       color: @vermilion !important;
       border-color: @vermilion !important;
@@ -297,7 +288,7 @@
   padding: 0 8px;
   color: #776e5e;
   border-top: 1px solid @border-rule;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .footer-status {
@@ -309,7 +300,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    .anticon { color: #587750; font-size: 13px; }
+    .anticon { color: #587750; font-size: 0.8125rem; }
   }
 
   .sync-status-indicator {
@@ -331,13 +322,13 @@
 // 标签管理样式
 .tags-overview {
   padding: 8px 0;
-  .tags-lead { color: @muted; margin-bottom: 12px; font-size: 13px; }
+  .tags-lead { color: @muted; margin-bottom: 12px; font-size: 0.8125rem; }
   .tags-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
   .clickable-tag {
     cursor: pointer;
     padding: 4px 10px;
     border-radius: 4px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     transition: transform 0.12s ease;
     &:hover { transform: translateY(-1px); }
   }

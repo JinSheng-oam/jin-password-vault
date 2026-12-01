@@ -33,10 +33,11 @@ function createDesktopShell({
     const cursor = screen.getCursorScreenPoint()
     const display = screen.getDisplayNearestPoint(cursor)
     const area = display?.workArea || { x: 0, y: 0, width: 1280, height: 800 }
-    const [width, height] = win.getSize()
+    const width = Math.min(620, area.width)
+    const height = Math.min(460, area.height)
     const x = Math.round(area.x + (area.width - width) / 2)
-    const y = Math.round(area.y + Math.max(40, Math.min(area.height - height - 40, (area.height - height) * 0.28)))
-    win.setPosition(x, y)
+    const y = Math.round(area.y + (area.height - height) * 0.28)
+    win.setBounds({ x, y, width, height })
   }
 
   const hideQuickPicker = () => {
@@ -154,11 +155,12 @@ function createDesktopShell({
   }
 
   const createWindow = () => {
+    const { workAreaSize } = screen.getPrimaryDisplay()
     mainWindow = new BrowserWindow({
-      width: 1180,
-      height: 780,
-      minWidth: 860,
-      minHeight: 600,
+      width: Math.min(1280, workAreaSize.width),
+      height: Math.min(820, workAreaSize.height),
+      minWidth: Math.min(640, workAreaSize.width),
+      minHeight: Math.min(420, workAreaSize.height),
       show: false,
       backgroundColor: '#f3ede1',
       titleBarStyle: 'hidden',

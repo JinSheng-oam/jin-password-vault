@@ -110,7 +110,15 @@ test('accounts, devices, encrypted sync, concurrent writes and offline database 
   const head = await one.read()
   assert.equal((await request('GET', origin + '/api/v1/sync/manifest', { Authorization: 'Bearer ' + a.token, 'If-None-Match': head.etag }, '')).status, 304)
   assert.deepEqual((await Promise.all([one.put(envelope, head.etag), two.put(envelope, head.etag)])).sort(), [false, true])
-  assert.deepEqual(open((await two.read()).envelope, vaultKey, { salt }, fakeHash), state)
+  const legacyHead = await two.read()
+  assert.deepEqual(open(legacyHead.envelope, vaultKey, { salt }, fakeHash), state)
+  assert.equal(legacyHead.needsRefs, true)
+  const legacyEtag = legacyHead.etag
+  await two.rememberManifest(legacyHead, published.manifest)
+  assert.equal(legacyHead.needsRefs, false)
+  assert.notEqual(legacyHead.etag, legacyEtag)
+  assert.equal(await one.put(envelope, legacyEtag), false)
+  assert.deepEqual((await one.read()).envelope, envelope)
   const device = (await (await admin('/users/' + a.accountId + '/devices')).json()).find(item => item.name === 'second')
   assert.equal((await admin('/users/' + b.accountId + '/devices/' + device.id, 'DELETE')).status, 404)
   assert.equal((await admin('/users/' + a.accountId + '/devices/' + device.id, 'DELETE')).status, 204)
@@ -157,4 +165,45 @@ test('quota and session checks run inside the guarded SQLite write', async t => 
   assert.equal(store.writeObject({ ...request, quota: 10 }), 201)
   store.logoutAll()
   assert.equal(store.writeObject({ ...request, quota: 10 }), 401)
+})
+
+test('reclaiming old objects releases quota without deleting active, archived or legacy uploads', async t => {
+  const store = openStore(':memory:')
+  t.after(() => store.db.close())
+  const id = await store.createAccount('collector', 'user', password)
+  const day = 86400000
+  let now = 10 * day
+  const token = store.issueSession(store.findAccount('collector', 'user'), 'fixture', now)
+  const old = 'snapshot-00000001.json'
+  const active = 'snapshot-00000002.json'
+  const archived = 'snapshot-00000003.json'
+  const orphan = 'segment-00000004.json'
+  const legacy = 'segment-00000005.json'
+  const fresh = 'segment-00000006.json'
+  const unknown = 'segment-00000007.json'
+  const body = Buffer.alloc(10)
+  const put = (name, additional = {}) => store.writeObject({ token, name, body, ifNoneMatch: '*', quota: 80, now, managed: true, ...additional })
+  for (const name of [old, active, archived, orphan]) assert.equal(put(name), 201)
+  assert.equal(put(legacy, { managed: false }), 201)
+  assert.equal(put('manifest', { refs: [old] }), 201)
+  assert.equal(put('archive-generation-0000000000000.json', { refs: [archived] }), 201)
+  const previous = store.readObject(id, 'manifest').etag
+  now += day / 2
+  assert.equal(put('manifest', { ifMatch: previous, body: Buffer.alloc(10, 1), refs: [active] }), 204)
+  assert.equal(put(fresh), 201)
+  now += day / 2 + 1
+  // Old head is still inside its grace period, but the orphan can make room.
+  assert.equal(put(unknown), 201)
+  assert.equal(put('segment-00000008.json'), 507)
+  assert.equal(store.readObject(id, orphan).status, 404)
+  assert.equal(store.readObject(id, old).status, 200)
+  now += day / 2
+  const current = store.readObject(id, 'manifest').etag
+  assert.equal(put('manifest', { ifMatch: current, refs: [active, orphan] }), 409)
+  assert.equal(store.readObject(id, 'manifest').etag, current)
+  assert.equal(put('manifest', { ifMatch: current, body: Buffer.alloc(10, 2), refs: [active, fresh] }), 204)
+  assert.equal(store.readObject(id, old).status, 404)
+  for (const name of [active, archived, legacy, fresh, unknown]) {
+    assert.equal(store.readObject(id, name).status, 200, name)
+  }
 })

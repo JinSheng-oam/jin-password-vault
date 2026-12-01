@@ -9,6 +9,7 @@ const MAX_WIRE_BYTES = 44 * 1024 * 1024
 const ACCOUNT_ID = /^[0-9a-f]{32}$/
 const TOKEN = /^[A-Za-z0-9_-]{43}$/
 const OBJECT = /^(snapshot|segment)-[a-f0-9-]{8,100}\.json$/i
+const objectRefs = manifest => [manifest.snapshot.file, ...manifest.segments.map(segment => segment.file)].join(',')
 
 function selfhostOrigin (value) {
   let url
@@ -88,7 +89,10 @@ function createSelfhostTransport (request, connection, codec, cache = {}, native
   const readAt = async (path, name, useCache = false) => {
     const cached = useCache && cache.identity === identity ? cache.value : null
     const response = await send('GET', path, cached ? { 'If-None-Match': cached.etag } : {})
-    if (response.status === 304 && cached) return cached
+    if (response.status === 304 && cached) {
+      cached.needsRefs = response.headers['x-moxia-needs-refs'] === '1'
+      return cached
+    }
     if (response.status === 404) { if (useCache) invalidateCache(); return null }
     if (response.status !== 200 || !/^"[a-f0-9]{64}"$/.test(response.headers.etag || '')) throw syncError('SYNC_FORMAT', '自建服务器返回了无效的同步版本')
     const wire = parseJson(response.body)
@@ -96,11 +100,11 @@ function createSelfhostTransport (request, connection, codec, cache = {}, native
     const envelope = await codec.open(wire, meta, connection.accountId, name)
     const inner = envelopeHeader(envelope)
     if (inner.vaultId !== meta.vaultId || inner.epoch !== meta.epoch || inner.salt !== meta.salt) throw syncError('SYNC_FORMAT', '自建同步文件标识不一致')
-    const value = { envelope, etag: response.headers.etag, bytes: byteLength(response.body) }
+    const value = { envelope, etag: response.headers.etag, bytes: byteLength(response.body), needsRefs: response.headers['x-moxia-needs-refs'] === '1' }
     if (useCache) Object.assign(cache, { identity, value })
     return value
   }
-  const writeAt = async (path, name, envelope, etag) => {
+  const writeAt = async (path, name, envelope, etag, manifest) => {
     const inner = envelopeHeader(envelope)
     const plain = JSON.stringify(envelope)
     if (byteLength(plain) > MAX_ENVELOPE_BYTES) throw syncError('SYNC_SIZE', '同步文件超过 32 MiB，请先备份并维护同步代次')
@@ -109,8 +113,13 @@ function createSelfhostTransport (request, connection, codec, cache = {}, native
     if (byteLength(body) > MAX_WIRE_BYTES) throw syncError('SYNC_SIZE', '同步文件超过大小限制')
     if (name === 'manifest') invalidateCache()
     const conditional = etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }
-    const response = await send('PUT', path, { 'Content-Type': 'application/json', ...conditional }, body)
-    if (response.status === 412) return false
+    const refs = manifest && objectRefs(manifest)
+    const headers = { 'Content-Type': 'application/json', ...conditional }
+    // Optional routing metadata keeps older servers and oversized legacy heads compatible.
+    if (refs && refs.length <= 7000) headers['X-Moxia-Object-Refs'] = refs
+    if (path.startsWith('/objects/')) headers['X-Moxia-Managed-Object'] = '1'
+    const response = await send('PUT', path, headers, body)
+    if (response.status === 409 || response.status === 412) return false
     if (![201, 204].includes(response.status)) throw new Error('自建服务器同步写入失败（HTTP ' + response.status + '）')
     return true
   }
@@ -121,13 +130,23 @@ function createSelfhostTransport (request, connection, codec, cache = {}, native
   const capabilities = { writeMode: 'conditional', warning: '' }
   return {
     read: () => readAt('/manifest', 'manifest', true),
-    put: (envelope, etag) => writeAt('/manifest', 'manifest', envelope, etag),
+    rememberManifest: async (remote, manifest) => {
+      if (!remote.needsRefs) return
+      const refs = objectRefs(manifest)
+      if (refs.length > 7000) return
+      const response = await send('POST', '/manifest/refs', { 'If-Match': remote.etag, 'X-Moxia-Object-Refs': refs }).catch(() => null)
+      if (response?.status === 204 && /^"[a-f0-9]{64}"$/.test(response.headers.etag || '')) {
+        remote.etag = response.headers.etag
+        remote.needsRefs = false
+      }
+    },
+    put: (envelope, etag, manifest) => writeAt('/manifest', 'manifest', envelope, etag, manifest),
     readObject: name => readAt(objectPath(name), name),
     putObject: (name, envelope) => writeAt(objectPath(name), name, envelope),
-    archiveManifest: (epoch, envelope) => {
+    archiveManifest: (epoch, envelope, manifest) => {
       if (!/^[a-zA-Z0-9-]{8,100}$/.test(epoch)) throw new Error('同步代次无效')
       const name = `archive-${epoch}-${Date.now()}.json`
-      return writeAt('/archives/' + name, name, envelope)
+      return writeAt('/archives/' + name, name, envelope, undefined, manifest)
     },
     probe: async () => {
       const response = await send('GET', '/status')

@@ -254,6 +254,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     tail = task.catch(() => {})
     return task
   }
+  const storeEnvelope = (envelope, connection) => credentialStorage
+    ? credentialStorage.commit(envelope, hasCredential(connection) ? connection : null)
+    : storage.set({ standaloneVault: envelope })
+
   const persist = async (next, expected = key, revision = generation, options = {}) => {
     assertKey(expected, revision, false)
     const previous = local
@@ -279,14 +283,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }
     const nextHeader = { ...header, protocol: next.state.protocol }
     if (local?.state && core.stable(local.state) !== core.stable(next.state)) next = { ...next, managementRevision: (local.managementRevision || 0) + 1, snapshots: maintenance.changed(local.state, next.state) ? maintenance.snapshot(next.snapshots || local.snapshots, local.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || local.snapshots }
-    let stored = next
-    if (credentialStorage && next.connection) {
-      if (hasCredential(next.connection)) await credentialStorage.save(next.connection)
-      stored = { ...next, connection: withoutCredential(next.connection) }
-    }
+    const stored = credentialStorage && next.connection ? { ...next, connection: withoutCredential(next.connection) } : next
     const envelope = await sealValue(expected, stored, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
     assertKey(expected, revision, false)
-    await storage.set({ standaloneVault: envelope })
+    await storeEnvelope(envelope, next.connection)
+    options.onStored?.()
     // A lock during persistence may save ciphertext, but never resurrect a session.
     assertKey(expected, revision, false)
     local = next; header = nextHeader
@@ -429,7 +430,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     await pendingLogout
     const { standaloneFailures = { count: 0, until: 0 } } = await sessionStorage.get('standaloneFailures')
     if (standaloneFailures.until > Date.now()) throw new Error('尝试次数过多，请 30 秒后再试')
-    const { standaloneVault } = await storage.get('standaloneVault')
+    const { standaloneVault, standaloneCredential } = await storage.get('standaloneVault')
     if (!standaloneVault || standaloneVault.app !== 'utpm-edge-local' || standaloneVault.version !== 1) throw new Error('独立密码库尚未建立')
     const revision = generation
     try {
@@ -439,7 +440,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const next = await openValue(nextKey, standaloneVault, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       core.validateState(next.state)
       if (credentialStorage && next.connection) {
-        const saved = await credentialStorage.get()
+        const saved = standaloneCredential === undefined ? await credentialStorage.get() : standaloneCredential
         next.connection = restoreCredential(next.connection, saved)
       }
       if (revision !== generation) throw new Error('解锁已取消')
@@ -460,7 +461,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     await pendingLogout
     const saved = (await sessionStorage.get('standaloneSession')).standaloneSession
     if (!saved || !/^[a-f0-9]{64}$/i.test(saved.key || '')) return { unlocked: false }
-    const { standaloneVault } = await storage.get('standaloneVault')
+    const { standaloneVault, standaloneCredential } = await storage.get('standaloneVault')
     if (!standaloneVault || standaloneVault.app !== 'utpm-edge-local' || standaloneVault.version !== 1) {
       await persistSessionState(null)
       return { unlocked: false }
@@ -473,7 +474,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const next = await openValue(nextKey, standaloneVault, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       core.validateState(next.state)
       if (credentialStorage && next.connection) {
-        const stored = await credentialStorage.get()
+        const stored = standaloneCredential === undefined ? await credentialStorage.get() : standaloneCredential
         next.connection = restoreCredential(next.connection, stored)
       }
       key = nextKey
@@ -538,6 +539,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const derive = deriveForSalt(params.masterPassword)
     const remoteTransport = transport(connection, undefined, null, revision, { derive, cache: {} })
     syncing = true
+    let committed = false
     try {
       const remote = await remoteTransport.read()
       if (!remote && !params.create) throw new Error('此目录没有同步密码库，请选择创建新库或核对地址')
@@ -582,14 +584,15 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       }
       if (revision !== generation) throw new Error('连接已取消')
       key = nextKey; sessionKey = nextSessionKey; header = nextHeader; expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0; assertKey()
-      await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), remoteCursor, pending: 0, lastSuccess: Date.now() }, nextKey, revision)
+      await persist({ state, connection, writeMode: capabilities.writeMode, deviceId: randomId(), remoteCursor, pending: 0, lastSuccess: Date.now() },
+        nextKey, revision, { onStored: () => { committed = true } })
       await storage.set({ vaultMode: 'standalone' })
       await markSessionActive(true)
       await persistSessionState()
       if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('连接已取消') }
       return status()
     } catch (failure) {
-      if (local?.connection?.token !== connection.token) await revokeSelfhost(requestFor(null, revision, true), connection).catch(() => {})
+      if (!committed) await revokeSelfhost(requestFor(null, revision, true), connection).catch(() => {})
       await lock(); throw failure
     } finally { syncing = false }
   }
@@ -1065,41 +1068,35 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const connection = await establishConnection(params, expected, revision, bound)
       const previous = local.connection
       let committed = false
+      const onStored = () => { committed = true }
       try {
         assertCurrent()
         const same = Boolean(previous && connectionIdentity(connection) === connectionIdentity(previous))
         const remoteTransport = transport(connection, undefined, expected, revision, { cache: {} })
-        const oldCredentials = credentialStorage ? await credentialStorage.get() : null
-        try {
-          if (selfhost && same) {
-            await remoteTransport.probe()
-            await persist({ ...local, connection }, expected, revision, { preserveOutbox: true })
-          } else {
-            if (seed && same) throw new Error('请输入不同的空目录')
-            const next = await journal.prepareServerChange({
-              transport: remoteTransport, state: local.state, seed, randomId, assertCurrent,
-              encode: (value, state) => encryptJournal(value, state, expected, revision),
-              decrypt: envelope => {
-                if (core.stable({...headerFor(envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标密码库密钥不匹配')
-                return decryptJournal(envelope, expected, revision)
-              },
-              cursor: same ? local.remoteCursor : undefined,
-              verifySeed: selfhost, allowSeedRetry: selfhost
-            })
-            let queued = outbox.normalizeOutbox(local.outbox)
-            if (!same) {
-              queued = { ...queued, entries: [] }
-              if (next.needsUpload) queued = await outbox.seedSnapshotOutbox(queued, next.state, local.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
-            }
-            await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
-              outbox: queued, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
-            expected, revision, { preserveOutbox: !same })
+        if (selfhost && same) {
+          await remoteTransport.probe()
+          await persist({ ...local, connection }, expected, revision, { preserveOutbox: true, onStored })
+        } else {
+          if (seed && same) throw new Error('请输入不同的空目录')
+          const next = await journal.prepareServerChange({
+            transport: remoteTransport, state: local.state, seed, randomId, assertCurrent,
+            encode: (value, state) => encryptJournal(value, state, expected, revision),
+            decrypt: envelope => {
+              if (core.stable({...headerFor(envelope), protocol: header.protocol}) !== core.stable(header)) throw new Error('目标密码库密钥不匹配')
+              return decryptJournal(envelope, expected, revision)
+            },
+            cursor: same ? local.remoteCursor : undefined,
+            verifySeed: selfhost, allowSeedRetry: selfhost
+          })
+          let queued = outbox.normalizeOutbox(local.outbox)
+          if (!same) {
+            queued = { ...queued, entries: [] }
+            if (next.needsUpload) queued = await outbox.seedSnapshotOutbox(queued, next.state, local.deviceId, { encryptPayload: encryptOutboxPayload(next.state, expected, revision) })
           }
-        } catch (failure) {
-          if (hasCredential(oldCredentials) && key === expected && generation === revision) await credentialStorage.save(oldCredentials)
-          throw failure
+          await persist({ ...local, state: next.state, connection, writeMode: next.writeMode, remoteCursor: next.cursor,
+            outbox: queued, lastSuccess: same ? local.lastSuccess : seed ? Date.now() : 0 },
+          expected, revision, { preserveOutbox: !same, onStored })
         }
-        committed = true
         remoteCache = {}; error = ''; coordinator.stop(); schedule()
         return syncStatus()
       } finally {
@@ -1156,7 +1153,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       const envelope = await sealValue(derived.key, storedLocal, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: nextPassword })
       assertKey(expected, revision, false)
-      await storage.set({ standaloneVault: envelope })
+      await storeEnvelope(envelope, nextLocal.connection)
       const saved = (await storage.get('standaloneVault')).standaloneVault
       await openValue(derived.key, saved, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
       assertKey(expected, revision, false)
@@ -1331,6 +1328,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       let workingState = local.state
       let remoteTransport = null
       let currentRemote = null
+      let currentManifest = null
       const keepRemote = Boolean(local.connection && params.keepConnection !== false)
       if (keepRemote) {
         if (!hasCredential(local.connection)) throw new Error('请先在同步设置中验证服务器凭据再修改主密码')
@@ -1347,6 +1345,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
             cursor: local.remoteCursor
           })
           workingState = core.merge(workingState, loaded.state)
+          currentManifest = loaded.manifest
         }
       } else if (local.connection && local.pending) {
         throw new Error('请先同步后再修改主密码')
@@ -1394,7 +1393,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       let nextCursor
       if (keepRemote && remoteTransport) {
         if (currentRemote?.envelope) {
-          archivedRemote = await remoteTransport.archiveManifest(header.epoch, currentRemote.envelope)
+          archivedRemote = await remoteTransport.archiveManifest(header.epoch, currentRemote.envelope, currentManifest)
+          if (!archivedRemote && local.connection.provider === 'selfhost') throw new Error('旧同步代次未能归档，请先重新同步再修改主密码')
         }
         const published = await journal.publishJournal({
           remote: { etag: currentRemote?.etag },
@@ -1433,7 +1433,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       if (maintenanceHooks?.prepareRekeyHistory) await maintenanceHooks.prepareRekeyHistory({ ...nextHeader, newPassword: params.newPassword })
       assertKey(expected, revision, false)
       try {
-        await storage.set({ standaloneVault: envelope })
+        await storeEnvelope(envelope, next.connection)
         const saved = (await storage.get('standaloneVault')).standaloneVault
         const verified = await openValue(derived.key, saved, { ...nextHeader, app: 'utpm-edge-local', version: 1 })
         if (core.stable(verified) !== core.stable(storedNext)) throw new Error('校验失败')

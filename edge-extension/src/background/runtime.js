@@ -1,8 +1,11 @@
 import { callBridge as callLocalBridge, hasStoredPairing as hasLocalPairing } from '../bridge-client'
 import { createStandaloneVault } from '../standalone-vault'
 import { normalizePreferences } from '../preferences'
+import { createVaultStorage } from './vault-storage'
 
-export const standalone = createStandaloneVault(chrome.storage.local, chrome.storage.session)
+const vaultStorage = createVaultStorage(chrome.storage.local)
+export const standalone = createStandaloneVault(vaultStorage, chrome.storage.session)
+export const hasStandaloneVault = () => vaultStorage.exists()
 
 export const getVaultMode = async () => {
   const { vaultMode } = await chrome.storage.local.get('vaultMode')
@@ -16,7 +19,7 @@ export const callBridge = async (method, params = {}) =>
 
 export const hasStoredPairing = async () =>
   (await getVaultMode()) === 'standalone'
-    ? Boolean((await chrome.storage.local.get('standaloneVault')).standaloneVault)
+    ? hasStandaloneVault()
     : hasLocalPairing()
 
 export const getPreferences = async () =>

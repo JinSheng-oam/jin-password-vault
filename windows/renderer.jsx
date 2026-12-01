@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { render } from 'react-dom'
-import { Alert, Button } from 'antd'
+import { Alert, Button, ConfigProvider } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
 import 'antd/dist/reset.css'
 import './renderer.less'
@@ -9,6 +9,45 @@ import { GateShell } from './ui/GateShell'
 import { QuickFloatingWindow } from './ui/QuickPicker'
 import { desk } from './ui/desktop'
 import { App } from './VaultWorkspace'
+import { FONT_OPTIONS, normalizeTypography } from './appearance'
+
+function Typography({ children }) {
+  const [typography, setTypography] = useState(normalizeTypography)
+  const { fontSize, fontFamily } = typography
+  const family = FONT_OPTIONS.find((option) => option.value === fontFamily)?.family
+  const theme = useMemo(() => ({ token: { fontSize, ...(family && { fontFamily: family }) } }), [fontSize, family])
+
+  useEffect(() => {
+    let active = true
+    let changed = false
+    const unsubscribe = desk.onEvent((event, payload) => {
+      if (event === 'typography-changed') {
+        changed = true
+        setTypography(normalizeTypography(payload))
+      }
+    })
+    desk.getPreferences().then((prefs) => {
+      if (active && !changed) setTypography(normalizeTypography(prefs))
+    }).catch(() => {})
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.style.fontSize = `${fontSize / 14 * 16}px`
+    if (family) root.style.setProperty('--desktop-font-family', family)
+    else root.style.removeProperty('--desktop-font-family')
+  }, [fontSize, family])
+
+  useLayoutEffect(() => {
+    ConfigProvider.config({ holderRender: (content) => <ConfigProvider theme={theme}>{content}</ConfigProvider> })
+  }, [theme])
+
+  return <ConfigProvider theme={theme}>{children}</ConfigProvider>
+}
 
 function QuickRoot() {
   const [themeStyle, setThemeStyle] = useState('windows')
@@ -79,8 +118,10 @@ const isQuickWindow =
   typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'quick'
 
 render(
-  <ErrorBoundary>
-    {isQuickWindow ? <QuickRoot /> : <App />}
-  </ErrorBoundary>,
+  <Typography>
+    <ErrorBoundary>
+      {isQuickWindow ? <QuickRoot /> : <App />}
+    </ErrorBoundary>
+  </Typography>,
   document.getElementById('root')
 )

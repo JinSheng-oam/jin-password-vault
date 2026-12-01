@@ -6,6 +6,7 @@ const { promisify } = require('node:util')
 
 const scrypt = promisify(scryptCallback)
 const DAYS = 86400000
+const OBJECT_GRACE_MS = DAYS
 const APPLICATION_ID = 0x4d4f5849
 const randomToken = () => randomBytes(32).toString('base64url')
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -32,11 +33,11 @@ async function verifyPassword (account, password) {
 function openStore (filename) {
   const db = new DatabaseSync(filename)
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;')
+  db.exec('BEGIN IMMEDIATE')
   const version = db.prepare('PRAGMA user_version').get().user_version
   const applicationId = db.prepare('PRAGMA application_id').get().application_id
-  if (version > 1 || applicationId !== 0 && applicationId !== APPLICATION_ID) { db.close(); throw new Error('数据库格式与当前服务不兼容') }
+  if (version > 2 || applicationId !== 0 && applicationId !== APPLICATION_ID) { db.close(); throw new Error('数据库格式与当前服务不兼容') }
   db.exec(`
-    BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK (role IN ('admin','user')),
       salt BLOB NOT NULL, hash BLOB NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
@@ -52,8 +53,14 @@ function openStore (filename) {
       account_id TEXT NOT NULL REFERENCES accounts(id), name TEXT NOT NULL, etag TEXT NOT NULL,
       body BLOB NOT NULL, PRIMARY KEY (account_id, name)
     ) STRICT;
+    ${version < 2 ? `
+      ALTER TABLE objects ADD COLUMN touched_at INTEGER;
+      ALTER TABLE objects ADD COLUMN refs TEXT;
+      UPDATE objects SET touched_at = -1 WHERE name LIKE 'snapshot-%' OR name LIKE 'segment-%';
+      CREATE INDEX objects_gc ON objects(account_id, touched_at) WHERE touched_at IS NOT NULL;
+    ` : ''}
     PRAGMA application_id = ${APPLICATION_ID};
-    PRAGMA user_version = 1;
+    PRAGMA user_version = 2;
     COMMIT;
   `)
   const byName = db.prepare('SELECT * FROM accounts WHERE username = ? AND role = ?')
@@ -61,12 +68,28 @@ function openStore (filename) {
   const sessionByHash = db.prepare(`SELECT s.id AS session_id, s.expires_at, a.id, a.username, a.role, a.enabled
     FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND a.role = ? AND s.expires_at > ?`)
   const deleteSessions = db.prepare('DELETE FROM sessions WHERE account_id = ?')
-  const objectMeta = db.prepare('SELECT etag, length(body) AS bytes FROM objects WHERE account_id = ? AND name = ?')
+  const objectMeta = db.prepare('SELECT etag, refs, length(body) AS bytes FROM objects WHERE account_id = ? AND name = ?')
   const objectRow = db.prepare('SELECT body FROM objects WHERE account_id = ? AND name = ?')
   const register = db.prepare('INSERT INTO accounts (id, username, role, salt, hash, must_change, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
   const sessionInsert = db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)')
   const quotaUsed = db.prepare('SELECT coalesce(sum(length(body)), 0) AS bytes FROM objects WHERE account_id = ?')
-  const upsert = db.prepare('INSERT INTO objects VALUES (?, ?, ?, ?) ON CONFLICT(account_id,name) DO UPDATE SET etag = excluded.etag, body = excluded.body')
+  const upsert = db.prepare(`INSERT INTO objects (account_id, name, etag, body, touched_at, refs) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account_id,name) DO UPDATE SET etag = excluded.etag, body = excluded.body, touched_at = excluded.touched_at, refs = excluded.refs`)
+  const touchRefs = db.prepare('UPDATE objects SET touched_at = ? WHERE account_id = ? AND touched_at >= 0 AND name IN (SELECT value FROM json_each(?))')
+  const preserveLegacy = db.prepare('UPDATE objects SET touched_at = NULL WHERE account_id = ? AND touched_at IS NOT NULL')
+  const hasOpaqueArchive = db.prepare("SELECT 1 FROM objects WHERE account_id = ? AND name LIKE 'archive-%' AND refs IS NULL LIMIT 1")
+  const adoptLegacy = db.prepare('UPDATE objects SET touched_at = ? WHERE account_id = ? AND touched_at = -1')
+  const registerRefs = db.prepare("UPDATE objects SET refs = ?, etag = ? WHERE account_id = ? AND name = 'manifest'")
+  const missingRef = db.prepare(`SELECT 1 FROM json_each(?) AS ref WHERE NOT EXISTS (
+    SELECT 1 FROM objects WHERE account_id = ? AND name = ref.value
+  ) LIMIT 1`)
+  const collect = db.prepare(`WITH protected(name) AS MATERIALIZED (
+    SELECT ref.value FROM objects AS head, json_each(head.refs) AS ref
+    WHERE head.account_id = $account AND head.refs IS NOT NULL
+  )
+  DELETE FROM objects WHERE account_id = $account AND touched_at BETWEEN 0 AND $cutoff
+    AND NOT EXISTS (SELECT 1 FROM objects WHERE account_id = $account AND name = 'manifest' AND refs IS NULL)
+    AND name NOT IN (SELECT name FROM protected)`)
   const updatePassword = db.prepare('UPDATE accounts SET salt = ?, hash = ?, must_change = ?, auth_version = auth_version + 1 WHERE id = ?')
   const transaction = fn => {
     db.exec('BEGIN IMMEDIATE')
@@ -133,17 +156,50 @@ function openStore (filename) {
     readObject (id, name, ifNoneMatch) {
       const current = objectMeta.get(id, name)
       if (!current) return { status: 404 }
-      if (ifNoneMatch === current.etag) return { status: 304, etag: current.etag }
-      return { status: 200, etag: current.etag, body: objectRow.get(id, name).body }
+      const meta = { etag: current.etag, needsRefs: name === 'manifest' && current.refs === null }
+      if (ifNoneMatch === current.etag) return { status: 304, ...meta }
+      return { status: 200, ...meta, body: objectRow.get(id, name).body }
     },
-    writeObject ({ token, name, body, ifMatch, ifNoneMatch, quota, now }) {
+    registerManifestRefs ({ token, etag, refs, now }) {
+      return transaction(() => {
+        const account = identify(token, 'user', now)
+        if (!account?.enabled) return { status: 401 }
+        const current = objectMeta.get(account.id, 'manifest')
+        if (!current || current.etag !== etag) return { status: 412 }
+        if (current.refs) return { status: 204, etag }
+        const encoded = JSON.stringify(refs)
+        if (missingRef.get(encoded, account.id)) return { status: 409 }
+        if (!hasOpaqueArchive.get(account.id)) adoptLegacy.run(now, account.id)
+        touchRefs.run(now, account.id, encoded)
+        // Invalidate older conditional writers before pre-upgrade objects can age out.
+        const nextEtag = '"' + digest(etag + encoded) + '"'
+        registerRefs.run(encoded, nextEtag, account.id)
+        return { status: 204, etag: nextEtag }
+      })
+    },
+    writeObject ({ token, name, body, ifMatch, ifNoneMatch, quota, now, refs = null, managed = false }) {
       return transaction(() => {
         const account = identify(token, 'user', now)
         if (!account?.enabled) return 401
         const current = objectMeta.get(account.id, name)
         if (current ? (!ifMatch || ifMatch !== current.etag) : ifNoneMatch !== '*') return 412
-        if (quotaUsed.get(account.id).bytes - (current?.bytes || 0) + body.length > quota) return 507
-        upsert.run(account.id, name, '"' + digest(body) + '"', body)
+        const head = name === 'manifest' || name.startsWith('archive-')
+        const encodedRefs = refs && JSON.stringify(refs)
+        if (encodedRefs && missingRef.get(encodedRefs, account.id)) return 409
+        if (head) {
+          if (encodedRefs) touchRefs.run(now, account.id, encodedRefs)
+          if (current?.refs) touchRefs.run(now, account.id, current.refs)
+        }
+        const opaqueHead = head && !encodedRefs
+        const opaqueArchive = opaqueHead && name !== 'manifest'
+        const overQuota = () => quotaUsed.get(account.id).bytes - (current?.bytes || 0) + body.length > quota
+        if (!opaqueHead && (head || overQuota())) collect.run({ account: account.id, cutoff: now - OBJECT_GRACE_MS })
+        if (overQuota()) return 507
+        if (opaqueArchive) preserveLegacy.run(account.id)
+        // Existing objects may belong to an opaque head. Start their grace period
+        // only after the first tracked manifest, and keep opaque archives intact.
+        if (name === 'manifest' && encodedRefs && !current?.refs && !hasOpaqueArchive.get(account.id)) adoptLegacy.run(now, account.id)
+        upsert.run(account.id, name, '"' + digest(body) + '"', body, !head && managed ? now : null, encodedRefs)
         return current ? 204 : 201
       })
     }

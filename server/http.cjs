@@ -71,6 +71,17 @@ function validateWire (body) {
   }
 }
 
+function readObjectRefs (header, head) {
+  if (header === undefined) return null
+  const refs = typeof header === 'string' && header.split(',')
+  if (!head || !refs || refs.length > 129 || new Set(refs).size !== refs.length ||
+      !/^snapshot-[a-f0-9-]{8,100}\.json$/i.test(refs[0]) ||
+      refs.slice(1).some(name => !/^segment-[a-f0-9-]{8,100}\.json$/i.test(name))) {
+    throw new HttpError(400, 'INVALID_OBJECT_REFS')
+  }
+  return refs
+}
+
 function createVaultServer ({ filename, origin, quota = 1024 ** 3, now = Date.now, log = () => {} }) {
   const configured = new URL(origin)
   if (configured.protocol !== 'https:' || configured.username || configured.password || configured.pathname !== '/' || configured.search || configured.hash) throw new Error('MOXIA_ORIGIN 必须是 HTTPS 源地址')
@@ -151,6 +162,13 @@ function createVaultServer ({ filename, origin, quota = 1024 ** 3, now = Date.no
       const account = requireAccount(token, 'user')
       const resource = url.slice('/api/v1/sync/'.length)
       if (method === 'GET' && resource === 'status') return send(res, 200, { format: FORMAT, hasVault: store.hasManifest(account.id) })
+      if (method === 'POST' && resource === 'manifest/refs') {
+        if (!STRONG_ETAG.test(headers['if-match'] || '')) throw new HttpError(428, 'PRECONDITION_REQUIRED')
+        const refs = readObjectRefs(headers['x-moxia-object-refs'], true)
+        if (!refs) throw new HttpError(400, 'INVALID_OBJECT_REFS')
+        const result = store.registerManifestRefs({ token, etag: headers['if-match'], refs, now: now() })
+        return send(res, result.status, undefined, result.etag ? { ETag: result.etag } : {})
+      }
       const manifest = resource === 'manifest'
       const object = /^objects\/((?:snapshot|segment)-[a-f0-9-]{8,100}\.json)$/i.exec(resource)
       const archive = /^archives\/(archive-[a-zA-Z0-9-]{8,100}-\d{13}\.json)$/.exec(resource)
@@ -158,18 +176,23 @@ function createVaultServer ({ filename, origin, quota = 1024 ** 3, now = Date.no
       const name = manifest ? 'manifest' : (object || archive)[1]
       if (method === 'GET') {
         const result = store.readObject(account.id, name, headers['if-none-match'])
-        return send(res, result.status, result.body, result.etag ? { ETag: result.etag, 'Content-Type': 'application/json; charset=utf-8' } : {})
+        return send(res, result.status, result.body, result.etag ? {
+          ETag: result.etag, 'Content-Type': 'application/json; charset=utf-8',
+          ...(result.needsRefs ? { 'X-Moxia-Needs-Refs': '1' } : {})
+        } : {})
       }
       if (method !== 'PUT') throw new HttpError(405, 'METHOD_NOT_ALLOWED')
       const ifMatch = headers['if-match']; const ifNoneMatch = headers['if-none-match']
       if (!(ifNoneMatch === '*' && !ifMatch || manifest && !ifNoneMatch && STRONG_ETAG.test(ifMatch || ''))) throw new HttpError(428, 'PRECONDITION_REQUIRED')
+      const refs = readObjectRefs(headers['x-moxia-object-refs'], manifest || archive)
+      const managed = Boolean(object && headers['x-moxia-managed-object'] === '1')
       requireJson(req)
       if (activeUploads >= 4) throw rateError()
       activeUploads++
       try {
         const body = await readBody(req, WIRE_LIMIT)
         validateWire(body)
-        return send(res, store.writeObject({ token, name, body, ifMatch, ifNoneMatch, quota, now: now() }))
+        return send(res, store.writeObject({ token, name, body, ifMatch, ifNoneMatch, quota, now: now(), refs, managed }))
       } finally { activeUploads-- }
     }
     if (url?.startsWith('/api/v1/admin/')) {

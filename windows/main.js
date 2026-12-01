@@ -7,6 +7,7 @@ const path = require('path')
 const { createStandaloneVault } = require('../edge-extension/src/standalone-vault')
 
 const { listAiModels } = require('./ai-runtime')
+const { normalizeTypography } = require('./appearance')
 
 const { decodeUtoolsBackup } = require('./utools-migration')
 
@@ -109,7 +110,8 @@ const DEFAULT_PREFERENCES = {
   autoLockMode: 'time',
   autoLockMinutes: 5,
   autoLockAction: 'lock',
-  themeStyle: 'windows'
+  themeStyle: 'windows',
+  ...normalizeTypography()
 }
 
 let preferences = { ...DEFAULT_PREFERENCES }
@@ -702,7 +704,14 @@ handle('desktop:save-preferences', (_, patch = {}) => {
     preferences.themeStyle = patch.themeStyle
     emit('theme-changed', preferences.themeStyle)
   }
-  writeJsonAtomic(dataPath(PREFS_FILE), preferences)
+  const previousTypography = normalizeTypography(preferences)
+  const nextTypography = normalizeTypography({ ...previousTypography, ...patch })
+  const nextPreferences = { ...preferences, ...nextTypography }
+  writeJsonAtomic(dataPath(PREFS_FILE), nextPreferences)
+  preferences = nextPreferences
+  if (nextTypography.fontSize !== previousTypography.fontSize || nextTypography.fontFamily !== previousTypography.fontFamily) {
+    emit('typography-changed', nextTypography)
+  }
   return { ...preferences, secureStorage: secureAvailable() }
 })
 
@@ -762,7 +771,7 @@ handle('desktop:window-close', () => {
 
 app.whenReady().then(() => {
   const savedPreferences = readJson(dataPath(PREFS_FILE), {})
-  preferences = { ...preferences, ...savedPreferences, autoLockAction: 'lock' }
+  preferences = { ...preferences, ...savedPreferences, ...normalizeTypography(savedPreferences), autoLockAction: 'lock' }
   if (savedPreferences.autoLockAction === 'logout') {
     try { writeJsonAtomic(dataPath(PREFS_FILE), preferences) } catch (_) { /* Runtime policy still locks if the preference file is read-only. */ }
   }

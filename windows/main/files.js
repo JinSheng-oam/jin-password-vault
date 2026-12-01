@@ -10,10 +10,10 @@ const readJson = (file, fallback) => {
   }
 }
 
-const writeJsonAtomic = (file, value) => {
+const writeJsonAtomic = (file, value, flush = false) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = file + '.tmp'
-  fs.writeFileSync(temporary, JSON.stringify(value), { encoding: 'utf8', mode: 0o600 })
+  fs.writeFileSync(temporary, JSON.stringify(value), { encoding: 'utf8', mode: 0o600, flush })
   fs.renameSync(temporary, file)
 }
 

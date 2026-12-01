@@ -4,25 +4,38 @@ const { safeStorage } = require('electron')
 const { readJson, writeJsonAtomic, secureAvailable } = require('./files')
 
 function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
-  let volatileCredentials = null
+  let volatileCredentials
+
+  const unpack = record => {
+    const data = record.osEncrypted
+      ? JSON.parse(safeStorage.decryptString(Buffer.from(record.data, 'base64')))
+      : record.data
+    if (!record.credentialsBundled) return { standaloneVault: data }
+    if (record.osEncrypted && (!data?.vault || !Object.hasOwn(data, 'credential'))) throw new Error('密码库与凭据文件格式异常。')
+    return {
+      standaloneVault: record.osEncrypted ? data.vault : data,
+      standaloneCredential: record.osEncrypted ? data.credential : volatileCredentials ?? null
+    }
+  }
 
   const credentials = {
-    async save(value) {
-      volatileCredentials = value.provider === 'selfhost'
-        ? { provider: value.provider, url: value.url, username: value.username, accountId: value.accountId, token: value.token }
-        : { url: value.url, username: value.username, password: value.password }
-      if (!secureAvailable()) return
-      const encrypted = safeStorage.encryptString(JSON.stringify(volatileCredentials)).toString('base64')
-      writeJsonAtomic(dataPath(CREDENTIAL_FILE), { version: 1, encrypted })
+    async commit(vault, connection) {
+      const credential = !connection ? null : connection.provider === 'selfhost'
+        ? { provider: connection.provider, url: connection.url, username: connection.username, accountId: connection.accountId, token: connection.token }
+        : { url: connection.url, username: connection.username, password: connection.password }
+      const osEncrypted = secureAvailable()
+      const data = osEncrypted
+        ? safeStorage.encryptString(JSON.stringify({ vault, credential })).toString('base64')
+        : vault
+      writeJsonAtomic(dataPath(VAULT_FILE), { version: 1, osEncrypted, credentialsBundled: true, data }, true)
+      volatileCredentials = osEncrypted ? undefined : credential
     },
     async get() {
-      if (volatileCredentials) return volatileCredentials
       if (!secureAvailable()) return null
       const record = readJson(dataPath(CREDENTIAL_FILE), null)
       if (!record || record.version !== 1 || typeof record.encrypted !== 'string') return null
       try {
-        volatileCredentials = JSON.parse(safeStorage.decryptString(Buffer.from(record.encrypted, 'base64')))
-        return volatileCredentials
+        return JSON.parse(safeStorage.decryptString(Buffer.from(record.encrypted, 'base64')))
       } catch (_) {
         return null
       }
@@ -47,7 +60,7 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
           if (!secureAvailable())
             throw new Error('Windows 安全存储暂不可用，密码库文件未被修改。请稍后重启应用或检查当前 Windows 用户会话。')
           try {
-            return { standaloneVault: JSON.parse(safeStorage.decryptString(Buffer.from(record.data, 'base64'))) }
+            return unpack(record)
           } catch (decryptErr) {
             const bakCandidates = [
               dataPath(VAULT_FILE + '.bak-dpapi'),
@@ -58,12 +71,10 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
                 try {
                   const bakRecord = JSON.parse(fs.readFileSync(bak, 'utf8'))
                   if (bakRecord && Object.prototype.hasOwnProperty.call(bakRecord, 'data')) {
-                    const recovered = bakRecord.osEncrypted
-                      ? JSON.parse(safeStorage.decryptString(Buffer.from(bakRecord.data, 'base64')))
-                      : bakRecord.data
-                    if (recovered && recovered.vaultId) {
+                    const recovered = unpack(bakRecord)
+                    if (recovered.standaloneVault?.vaultId) {
                       console.warn('[密码管理] 密码库当前文件解密失败，已从可用备份中成功恢复：', bak)
-                      return { standaloneVault: recovered }
+                      return recovered
                     }
                   }
                 } catch (_) {}
@@ -72,7 +83,7 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
             throw decryptErr
           }
         }
-        return { standaloneVault: record.data }
+        return unpack(record)
       } catch (failure) {
         throw new Error(failure.message || '密码库文件无法解密，文件未被修改。')
       }
@@ -92,6 +103,7 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
       if (key === 'standaloneVault') {
         const file = dataPath(VAULT_FILE)
         if (fs.existsSync(file)) fs.unlinkSync(file)
+        volatileCredentials = undefined
       }
     }
   }

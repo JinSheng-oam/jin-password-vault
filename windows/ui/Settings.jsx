@@ -22,6 +22,7 @@ import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import SyncManagement from '../../src/SyncManagement'
 import { AI_PRESETS } from '../../src/settings/settingsDefaults'
+import { FONT_OPTIONS, FONT_SIZES } from '../appearance'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
   const [activeTab, setActiveTab] = useState(initialTab || 'general')
@@ -150,6 +151,12 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
       setPreferences((current) => ({ ...current, ...next, themeStyle: nextStyle }))
       setSectionFeedback('theme', 'success', '主题风格已应用')
       if (typeof onThemeChange === 'function') onThemeChange(nextStyle)
+    })
+
+  const updateTypography = (patch) =>
+    run('typography', async () => {
+      const next = await desk.savePreferences(patch)
+      setPreferences((current) => ({ ...current, ...next }))
     })
 
   const saveAutoLock = () =>
@@ -331,6 +338,33 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   // Tab 1: 常规与外观
   const renderGeneralTab = () => (
     <div className="settings-tab-pane">
+      <section className="settings-section">
+        <h3>界面字体</h3>
+        <div className="typography-settings">
+          <div>
+            <label htmlFor="desktop-font-family">字体</label>
+            <Select
+              id="desktop-font-family"
+              value={preferences.fontFamily || 'theme'}
+              options={FONT_OPTIONS}
+              disabled={busy}
+              onChange={(fontFamily) => updateTypography({ fontFamily })}
+            />
+          </div>
+          <div>
+            <label htmlFor="desktop-font-size">字号</label>
+            <Select
+              id="desktop-font-size"
+              value={preferences.fontSize || 14}
+              options={FONT_SIZES.map((size) => ({ value: size, label: `${size} px` }))}
+              disabled={busy}
+              onChange={(fontSize) => updateTypography({ fontSize })}
+            />
+          </div>
+        </div>
+        {renderSectionFeedback('typography')}
+      </section>
+
       <section className="settings-section">
         <h3>
           <SkinOutlined /> 界面主题风格
@@ -1055,7 +1089,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   )
 
   return (
-    <Modal open centered width={700} title="偏好设置" footer={null} onCancel={onClose} destroyOnClose>
+    <Modal open centered className="desktop-settings-modal" width={700} title="偏好设置" footer={null} onCancel={onClose} destroyOnClose>
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}

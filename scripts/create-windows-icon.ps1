@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$sourcePath = Join-Path $repoRoot 'windows/assets/brand-mark.png'
+$sourcePath = Join-Path $repoRoot 'assets/brand-mark.png'
 $outputPath = Join-Path $repoRoot 'windows/icon.ico'
 $trayOutputPath = Join-Path $repoRoot 'windows/assets/tray-icon.png'
 $sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)

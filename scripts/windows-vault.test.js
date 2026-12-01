@@ -34,6 +34,41 @@ test('Windows session keys stay in memory and legacy disk keys are retired witho
   assert.equal((await session.get('standaloneSession')).standaloneSession, undefined)
 })
 
+test('Windows vault and credentials recover as one pair after an interrupted write', async () => {
+  const files = new Map()
+  let interrupt = false
+  const fs = require('node:fs')
+  const loaded = { exports: {} }
+  const safeStorage = { encryptString: value => Buffer.from(value), decryptString: value => value.toString() }
+  const fakeFs = { existsSync: file => files.has(file), readFileSync: file => JSON.stringify(files.get(file)) }
+  new Function('module', 'exports', 'require', fs.readFileSync(path.resolve(__dirname, '../windows/main/storage.js'), 'utf8'))(loaded, loaded.exports, name => {
+    if (name === 'fs') return fakeFs
+    if (name === 'electron') return { safeStorage }
+    if (name === './files') return {
+      readJson: (file, fallback) => files.get(file) || fallback,
+      writeJsonAtomic: (file, value) => { if (interrupt) throw new Error('interrupted'); files.set(file, value) },
+      secureAvailable: () => true
+    }
+    return require(name)
+  })
+  const open = () => loaded.exports.createStorage({ dataPath: name => name, VAULT_FILE: 'vault.dat', CREDENTIAL_FILE: 'credentials.dat' })
+  const oldVault = { vaultId: 'fictional-old' }
+  const newVault = { vaultId: 'fictional-new' }
+  const oldCredential = { url: 'https://old.example.invalid', username: 'fixture', password: 'fixture-old-secret' }
+  const newCredential = { url: 'https://new.example.invalid', username: 'fixture', password: 'fixture-new-secret' }
+  files.set('vault.dat', { version: 1, osEncrypted: true, data: safeStorage.encryptString(JSON.stringify(oldVault)).toString('base64') })
+  files.set('credentials.dat', { version: 1, encrypted: safeStorage.encryptString(JSON.stringify(oldCredential)).toString('base64') })
+  assert.deepEqual(await open().storage.get('standaloneVault'), { standaloneVault: oldVault })
+  assert.deepEqual(await open().credentials.get(), oldCredential)
+  await open().credentials.commit(oldVault, oldCredential)
+  interrupt = true
+  await assert.rejects(open().credentials.commit(newVault, newCredential), /interrupted/)
+  assert.deepEqual(await open().storage.get('standaloneVault'), { standaloneVault: oldVault, standaloneCredential: oldCredential })
+  interrupt = false
+  await open().credentials.commit(newVault, newCredential)
+  assert.deepEqual(await open().storage.get('standaloneVault'), { standaloneVault: newVault, standaloneCredential: newCredential })
+})
+
 const memoryStore = () => {
   let data = {}
   return {
@@ -268,12 +303,15 @@ test('Windows local vault creates offline, encrypts data, imports decrypted uToo
   assert.equal((await restarted.call('accounts.get', { id: account.id })).password, 'fixture-account-secret')
 })
 
-test('Windows credential adapter persists WebDAV credentials separately from the local vault envelope', async t => {
+test('Windows vault commits the encrypted envelope and WebDAV credentials together', async t => {
   const storage = memoryStore()
   const sessions = memoryStore()
   let savedCredentials = null
   const credentialStorage = {
-    save: async value => { savedCredentials = { url: value.url, username: value.username, password: value.password } },
+    commit: async (standaloneVault, value) => {
+      await storage.set({ standaloneVault })
+      savedCredentials = value
+    },
     get: async () => savedCredentials
   }
   const files = new Map()

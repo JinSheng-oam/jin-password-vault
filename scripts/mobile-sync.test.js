@@ -408,6 +408,26 @@ test('protocol 3 bootstraps an encrypted snapshot manifest and fetches only late
     snapshot: {file: full.cursor.snapshotId, revision: 1, createdAt: 1000},
     segments
   }, {vaultId: changed.vaultId, epoch: changed.epoch})
+  for (const reference of segments) {
+    objects.set(reference.file, {envelope: await encode(
+      journal.makeSegment(changed, [{recordId: account._id}], reference.revision, reference.parentRevision, reference.file, reference.createdAt), changed)})
+  }
+  let activeReads = 0
+  let maxReads = 0
+  const caughtUp = await journal.readJournalRemote({
+    remote: {envelope: await encode(crowdedManifest, changed)},
+    transport: {readObject: async name => {
+      maxReads = Math.max(maxReads, ++activeReads)
+      await Promise.resolve()
+      activeReads--
+      return objects.get(name)
+    }},
+    decrypt,
+    cursor: full.cursor
+  })
+  assert.equal(maxReads, 4)
+  assert.equal(caughtUp.cursor.revision, crowdedManifest.revision)
+  assert.deepEqual(core.merge(full.state, caughtUp.state), changed)
   const compacted = await journal.publishJournal({remote: {...head, manifest: crowdedManifest}, transport, state: changed, outboxEntries: [{deviceId: deviceA, counter: 2, recordId: account._id}], encode, randomId: ids, now: () => 5000})
   assert.equal(compacted.manifest.revision, journal.SNAPSHOT_INTERVAL + 1)
   assert.equal(compacted.manifest.segments.length, 0)

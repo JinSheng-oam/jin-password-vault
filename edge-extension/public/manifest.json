@@ -1,18 +1,18 @@
 {
   "manifest_version": 3,
   "name": "墨匣",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "墨匣浏览器助手：使用本地密码库、自建服务器或 WebDAV 加密同步，在浏览器中安全管理和填充账号。",
   "icons": {
-    "16": "brand-mark.png",
-    "32": "brand-mark.png",
-    "48": "brand-mark.png",
-    "128": "brand-mark.png"
+    "16": "logo.png",
+    "32": "logo.png",
+    "48": "logo.png",
+    "128": "logo.png"
   },
   "action": {
     "default_title": "墨匣",
     "default_popup": "popup.html",
-    "default_icon": "brand-mark.png"
+    "default_icon": "logo.png"
   },
   "side_panel": {
     "default_path": "sidepanel.html"
@@ -23,6 +23,7 @@
   "permissions": [
     "alarms",
     "storage",
+    "unlimitedStorage",
     "sidePanel",
     "tabs",
     "clipboardWrite",

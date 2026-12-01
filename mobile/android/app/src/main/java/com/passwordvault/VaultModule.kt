@@ -48,6 +48,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private class VaultFailure(val code: String, override val message: String) : Exception(message)
   private val worker = Executors.newSingleThreadExecutor()
   private val networkWorker = Executors.newSingleThreadExecutor()
+  private val networkReadWorker = Executors.newFixedThreadPool(4)
   private val handler = Handler(Looper.getMainLooper())
   private val random = SecureRandom()
   private var sessionKey: ByteArray? = null
@@ -167,9 +168,14 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     connectivity.registerDefaultNetworkCallback(networkCallback)
   }
   override fun getName() = "VaultNative"
-  private fun task(promise: Promise, network: Boolean = false, action: () -> Any?) {
+  private fun task(promise: Promise, network: Boolean = false, parallelRead: Boolean = false, action: () -> Any?) {
     val generation = synchronized(this) { sessionGeneration }
-    (if (network) networkWorker else worker).execute {
+    val executor = when {
+      parallelRead -> networkReadWorker
+      network -> networkWorker
+      else -> worker
+    }
+    executor.execute {
       try {
         if (generation != synchronized(this) { sessionGeneration }) throw VaultFailure("VAULT_LOCKED", "密码库已锁定，请重新解锁")
         val result = action()
@@ -628,8 +634,8 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       promise.resolve(true)
     } catch (_: Exception) { promise.reject("LOCKED", "请先解锁密码库") }
   }
-  @ReactMethod fun request(method: String, url: String, headersJson: String, body: String, promise: Promise) = task(promise, true) {
-    require(method in listOf("GET", "PUT", "MKCOL", "DELETE", "LOCK", "UNLOCK"))
+  @ReactMethod fun request(method: String, url: String, headersJson: String, body: String, promise: Promise) =
+    task(promise, network = true, parallelRead = method == "GET") {
     val config = connection()
     val base = URI(config.getString("url").trimEnd('/') + "/")
     val target = URI(url)
@@ -639,7 +645,10 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val selfhost = config.optString("provider") == "selfhost"
     if (selfhost) {
       require(target.scheme == "https" && target.rawPath.startsWith("/api/v1/sync/"))
+      require(method == "GET" || method == "PUT" || (method == "POST" && target.rawPath == "/api/v1/sync/manifest/refs"))
       headers.put("Authorization", "Bearer " + config.getString("token"))
+    } else {
+      require(method in listOf("GET", "PUT", "MKCOL", "DELETE", "LOCK", "UNLOCK"))
     }
     VaultHttp.request(method, url, headers, body, config.optString("username"), config.optString("password"), selfhost).toString()
   }
@@ -865,5 +874,5 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     }
   }
   override fun onHostDestroy() { clearSession() }
-  override fun invalidate() { clearSession(); connectivity.unregisterNetworkCallback(networkCallback); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
+  override fun invalidate() { clearSession(); connectivity.unregisterNetworkCallback(networkCallback); scanPromise?.reject("PAIR_SCAN_CANCELLED", "已取消扫描"); scanPromise = null; filePromise?.reject("BACKUP_FILE_CANCELLED", "已取消文件操作"); filePromise = null; fileContent = null; worker.shutdownNow(); networkWorker.shutdownNow(); networkReadWorker.shutdownNow(); ctx.removeActivityEventListener(scanListener); ctx.removeLifecycleEventListener(this); super.invalidate() }
 }

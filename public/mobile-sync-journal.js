@@ -9,6 +9,7 @@ const SNAPSHOT_INTERVAL = 64
 const MAX_SEGMENTS = 128
 const MAX_SEGMENT_BYTES = 4 * 1024 * 1024
 const MAX_RECORDS_PER_SEGMENT = 1000
+const SEGMENT_READ_CONCURRENCY = 4
 const emptyState = (vaultId, epoch, minWriter = core.JOURNAL_WRITER) => ({protocol: core.JOURNAL_PROTOCOL, minWriter, vaultId, epoch, records: {}})
 const toJournalState = state => core.validateState({...core.clone(state), protocol: core.JOURNAL_PROTOCOL, minWriter: Math.max(core.JOURNAL_WRITER, state.minWriter || core.JOURNAL_WRITER)})
 const safeFile = value => typeof value === 'string' && /^(snapshot|segment)-[a-f0-9-]{8,100}\.json$/i.test(value)
@@ -108,15 +109,20 @@ async function readJournalRemote ({remote, transport, decrypt, cursor = null}) {
     state = core.validateState(emptyState(identity.vaultId, identity.epoch, manifest.minWriter || core.JOURNAL_WRITER))
     appliedRevision = cursor.revision
   }
-  for (const reference of manifest.segments) {
-    if (reference.revision <= appliedRevision) continue
-    if (reference.parentRevision !== appliedRevision) throw new Error('同步日志缺少连续版本')
-    const file = await transport.readObject(reference.file)
-    if (!file) throw new Error('同步清单引用的日志分段不存在')
-    state = applySegment(state, await decrypt(file.envelope), reference)
-    appliedRevision = reference.revision
+  const pending = manifest.segments.filter(reference => reference.revision > appliedRevision)
+  for (let offset = 0; offset < pending.length; offset += SEGMENT_READ_CONCURRENCY) {
+    const batch = pending.slice(offset, offset + SEGMENT_READ_CONCURRENCY)
+    const files = await Promise.all(batch.map(reference => transport.readObject(reference.file)))
+    for (let index = 0; index < batch.length; index++) {
+      const reference = batch[index]
+      if (reference.parentRevision !== appliedRevision) throw new Error('同步日志缺少连续版本')
+      if (!files[index]) throw new Error('同步清单引用的日志分段不存在')
+      state = applySegment(state, await decrypt(files[index].envelope), reference)
+      appliedRevision = reference.revision
+    }
   }
   if (appliedRevision !== manifest.revision) throw new Error('同步日志未到达清单头部')
+  await transport.rememberManifest?.(remote, manifest)
   return {...remote, state, manifest, cursor: {revision: manifest.revision, snapshotId: manifest.snapshot.file}, legacy: false}
 }
 
@@ -135,7 +141,7 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
   if (!remote.manifest) {
     const file = await putImmutable(transport, 'snapshot', encode, nextState, randomId, target => makeSnapshot(nextState, target, 1))
     const manifest = makeManifest(nextState, file, 1, now())
-    const ok = await transport.put(await encode(manifest, nextState), remote.etag)
+    const ok = await transport.put(await encode(manifest, nextState), remote.etag, manifest)
     return {ok, cursor: {revision: 1, snapshotId: file}, manifest}
   }
   const current = remote.manifest
@@ -146,7 +152,7 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
   if (needsSnapshot) {
     const file = await putImmutable(transport, 'snapshot', encode, nextState, randomId, target => makeSnapshot(nextState, target, revision))
     const manifest = makeManifest(nextState, file, revision, now())
-    const ok = await transport.put(await encode(manifest, nextState), remote.etag)
+    const ok = await transport.put(await encode(manifest, nextState), remote.etag, manifest)
     return {ok, cursor: {revision, snapshotId: file}, manifest}
   }
   const segment = await putImmutable(transport, 'segment', encode, nextState, randomId,
@@ -154,7 +160,7 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
   if (!segment) {
     const snapshotFile = await putImmutable(transport, 'snapshot', encode, nextState, randomId, target => makeSnapshot(nextState, target, revision))
     const manifest = makeManifest(nextState, snapshotFile, revision, now())
-    const ok = await transport.put(await encode(manifest, nextState), remote.etag)
+    const ok = await transport.put(await encode(manifest, nextState), remote.etag, manifest)
     return {ok, cursor: {revision, snapshotId: snapshotFile}, manifest}
   }
   const manifest = validateManifest({
@@ -163,7 +169,7 @@ async function publishJournal ({remote, transport, state, outboxEntries = [], en
     revision,
     segments: [...current.segments, {file: segment, revision, parentRevision: current.revision, createdAt: now()}]
   }, {vaultId: current.vaultId, epoch: current.epoch})
-  const ok = await transport.put(await encode(manifest, nextState), remote.etag)
+  const ok = await transport.put(await encode(manifest, nextState), remote.etag, manifest)
   return {ok, cursor: {revision, snapshotId: current.snapshot.file}, manifest}
 }
 

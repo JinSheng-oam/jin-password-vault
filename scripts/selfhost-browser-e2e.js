@@ -26,6 +26,30 @@ function createCertificate (directory) {
   return { key: readFileSync(key), cert: readFileSync(cert) }
 }
 
+async function checkVaultStorageUpgrade (page) {
+  const source = readFileSync(resolve(__dirname, '../edge-extension/src/background/vault-storage.js'), 'utf8')
+    .replace('export function', 'function')
+  await page.evaluate(`(async () => {
+    ${source}
+    const legacy = { ciphertext: 'fixture-legacy-vault' }
+    const values = { standaloneVault: legacy }
+    const local = {
+      get: async key => ({ [key]: values[key] }),
+      remove: async key => { delete values[key] }
+    }
+    const storage = createVaultStorage(local)
+    if (!(await storage.exists()) || (await storage.get('standaloneVault')).standaloneVault.ciphertext !== legacy.ciphertext) throw new Error('Legacy vault was not migrated')
+    if (values.standaloneVault) throw new Error('Legacy copy was not removed after commit')
+    const large = { ciphertext: 'x'.repeat(11 * 1024 * 1024) }
+    await storage.set({ standaloneVault: large })
+    const restarted = createVaultStorage(local)
+    if ((await restarted.get('standaloneVault')).standaloneVault.ciphertext !== large.ciphertext) throw new Error('Large vault did not survive reopening')
+    await restarted.remove('standaloneVault')
+    values.standaloneVault = legacy
+    if (await createVaultStorage(local).exists()) throw new Error('A deleted vault must not be restored from a legacy copy')
+  })()`)
+}
+
 async function listen (server) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -51,9 +75,11 @@ async function checkWindows (directory, origin, password, master) {
     await form.getByLabel('密码库主密码', { exact: true }).fill(master)
     await form.getByRole('button', { name: /确认连接/ }).click()
     await window.getByText('自建端到端测试条目', { exact: true }).first().waitFor()
-    const secretStore = JSON.parse(readFileSync(join(appData, '墨匣-dev', 'webdav-credentials.dat'), 'utf8'))
-    assert.ok(secretStore.encrypted)
-    assert.deepEqual(Object.keys(secretStore).sort(), ['encrypted', 'version'])
+    const secretStore = JSON.parse(readFileSync(join(appData, '墨匣-dev', 'vault.dat'), 'utf8'))
+    assert.equal(secretStore.osEncrypted, true)
+    assert.equal(secretStore.credentialsBundled, true)
+    assert.equal(typeof secretStore.data, 'string')
+    assert.ok(!existsSync(join(appData, '墨匣-dev', 'webdav-credentials.dat')))
   } finally { await app.close() }
 }
 
@@ -97,6 +123,7 @@ async function run () {
     contexts.push(context)
     const admin = await adminContext.newPage()
     await admin.goto(origin + '/admin')
+    await checkVaultStorageUpgrade(admin)
     await admin.getByLabel('管理员账号').fill('fixture-admin')
     await admin.getByLabel('登录密码', { exact: true }).fill(adminPassword)
     await admin.getByRole('button', { name: '登录', exact: true }).click()

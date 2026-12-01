@@ -3,7 +3,7 @@
 // -------------------------------------------------------------
 [data-theme-style="windows"],
 .theme-windows {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif !important;
+  font-family: var(--desktop-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif) !important;
   -webkit-font-smoothing: antialiased;
 
   .ant-btn,
@@ -17,7 +17,7 @@
 
 [data-theme-style="classic"],
 .theme-classic {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+  font-family: var(--desktop-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif) !important;
   background: #f4f4f6 !important;
   color: #18181b !important;
   --gate-background: #f4f4f6;
@@ -47,7 +47,7 @@
 
     .brand-name {
       color: #18181b !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif !important;
+      font-family: var(--desktop-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif) !important;
       font-weight: 700;
     }
     .brand-seal {
@@ -697,7 +697,7 @@
     }
     .ant-modal-title {
       color: #18181b !important;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif !important;
+      font-family: var(--desktop-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif) !important;
       font-weight: 600 !important;
     }
     .ant-modal-body {

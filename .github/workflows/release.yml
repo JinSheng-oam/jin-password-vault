@@ -26,6 +26,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify release commit
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
   package:
     name: Test and package desktop clients
     if: ${{ !inputs.android_backfill_tag }}
@@ -203,7 +208,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [package, android]
+    needs: [verify, package, android]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

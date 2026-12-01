@@ -1,0 +1,120 @@
+.workspace { container: desktop-workspace / inline-size; }
+.register-layout { container: desktop-register / inline-size; }
+.register-main { container: desktop-list / inline-size; }
+
+.toolbar {
+  flex: 0 0 auto;
+  padding-block: 8px;
+  .search-field { min-width: 0; }
+  .search-field input { min-width: 0; }
+}
+
+.bulk-strip, .trash-strip, .tag-filter-strip {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-block: 6px;
+}
+
+.account-pagination, .workspace-foot, .footer-status { flex-wrap: wrap; }
+.workspace-foot {
+  flex: 0 0 auto;
+  gap: 4px 12px;
+  padding-block: 6px;
+}
+.footer-status { gap: 4px 12px; }
+.account-list, .account-table-head { scrollbar-gutter: stable; }
+.account-table-head { overflow: hidden; scrollbar-width: thin; }
+.account-inspector { min-width: 0; }
+
+@container desktop-register (width < 1000px) {
+  .account-inspector {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(400px, 100%);
+    box-shadow: -8px 0 24px rgba(41, 39, 32, 0.14);
+  }
+}
+
+@container desktop-workspace (width < 740px) {
+  .toolbar, .group-tabs, .content-area { padding-inline: 12px; }
+  .toolbar { gap: 8px; }
+  .toolbar .search-kbd { display: none; }
+  .toolbar-actions > .ant-btn:not(.more-button) {
+    width: 40px;
+    padding-inline: 0 !important;
+    > span:not(.ant-btn-icon) { display: none; }
+  }
+}
+
+.typography-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+
+  .ant-select { width: 100%; }
+}
+
+.ant-modal:not(.ai-vault-modal) > .ant-modal-content {
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.ant-modal.desktop-settings-modal > .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  > .ant-modal-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .settings-tabs { min-height: 0; }
+  .ant-tabs-content-holder {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
+.ant-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .ant-btn + .ant-btn { margin-inline-start: 0; }
+}
+
+.quick-floating-shell { overflow-y: auto; }
+.quick-locked-head, .quick-unlock-row { flex-wrap: wrap; }
+.quick-unlock-row > .ant-input-affix-wrapper { flex: 1 1 12rem; }
+.modal-footer-actions, .file-picker-row { flex-wrap: wrap; }
+.file-picker-row > .ant-input { flex: 1 1 12rem; }
+
+@media (max-width: 760px) {
+  .app-body { position: relative; }
+  .app-body > .sidebar:not(.collapsed) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 25;
+    box-shadow: 8px 0 24px rgba(41, 39, 32, 0.14);
+  }
+}
+
+@media (max-width: 700px) {
+  .theme-cards-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+  .desktop-ai-grid { grid-template-columns: minmax(0, 1fr); }
+  .desktop-ai-model-row, .settings-actions, .shortcut-row { flex-wrap: wrap; }
+  .shortcut-row > .ant-input { flex: 1 1 10rem; margin-left: 0; }
+}
+
+@media (max-height: 560px) {
+  .gate-wrap { padding-block: 12px; }
+  .gate-panel { padding-block: 18px; }
+  .account-list .empty-accounts { margin-block: 12px !important; padding-block: 12px; }
+}

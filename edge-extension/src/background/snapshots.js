@@ -1,5 +1,5 @@
 import { isInsecurePage, rankAccountForUrl, sortAccountsForUrl } from '../matching'
-import { hasStoredPairing, callBridge, getPreferences, getVaultMode } from './runtime'
+import { hasStoredPairing, callBridge, getPreferences, getVaultMode, hasStandaloneVault } from './runtime'
 import { activeTab, sanitizeTab } from './tabs'
 import { getSessionMaps, captureIsFresh } from './state'
 
@@ -76,18 +76,18 @@ export const getSnapshotCurrent = async (preferencesRequest = null) => {
 
 export const getSnapshot = async () => {
   const preferencesRequest = getPreferences()
-  const [snapshot, preferences, shortcuts, vaultMode, local] = await Promise.all([
+  const [snapshot, preferences, shortcuts, vaultMode, standaloneExists] = await Promise.all([
     getSnapshotCurrent(preferencesRequest),
     preferencesRequest,
     chrome.commands.getAll(),
     getVaultMode(),
-    chrome.storage.local.get('standaloneVault')
+    hasStandaloneVault()
   ])
   return {
     ...snapshot,
     preferences,
     shortcuts,
     vaultMode,
-    standaloneExists: Boolean(local.standaloneVault)
+    standaloneExists
   }
 }
