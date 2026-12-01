@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "墨匣",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "墨匣浏览器助手：使用本地密码库、自建服务器或 WebDAV 加密同步，在浏览器中安全管理和填充账号。",
   "icons": {
     "16": "brand-mark.png",

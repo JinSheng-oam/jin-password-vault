@@ -2356,7 +2356,7 @@ export function Main() {
           {/* 精简版关于信息 */}
           <View style={{ alignItems: 'center', marginTop: 8, gap: 2 }}>
             <Text style={[s.footnote, { marginTop: 0, fontWeight: '600' }]}>
-              墨匣 v2.4.0
+              墨匣 v2.4.1
             </Text>
             <Text style={[s.footnote, { marginTop: 0 }]}>
               AES-256-GCM 本地零知识加密 · WebDAV 多端同步
