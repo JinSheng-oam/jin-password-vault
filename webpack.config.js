@@ -14,7 +14,9 @@ module.exports = {
     path: outputPath,
     publicPath: './'
   },
-  plugins: [new CopyWebpackPlugin({ patterns: [{ from: 'public', to: outputPath }] })],
+  plugins: [new CopyWebpackPlugin({
+    patterns: [{ from: 'public', to: outputPath, globOptions: { ignore: ['**/release-update.js', '**/release-update.d.ts'] } }]
+  })],
   performance: {
     hints: false
   },

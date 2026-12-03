@@ -23,7 +23,7 @@ for (const field of ['main', 'logo', 'preload']) {
 assert.ok(Array.isArray(builtPlugin.features) && builtPlugin.features.length > 0, 'plugin.json 缺少功能入口')
 const sharedModules = fs
   .readdirSync(publicDir)
-  .filter(file => file.endsWith('.js'))
+  .filter(file => file.endsWith('.js') && file !== 'release-update.js')
   .sort()
 for (const file of sharedModules) {
   assert.equal(sha256(path.join(publicDir, file)), sha256(path.join(distDir, file)), file + ' 在构建时被改写或缺失')

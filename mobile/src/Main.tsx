@@ -8,6 +8,7 @@ import { computeTotp, core, native, vault } from "./vault";
 import { useAutoBiometricUnlock } from "./useAutoBiometricUnlock";
 import { useConnectionSetup } from './useConnectionSetup';
 import { SelfhostModal } from './screens/SelfhostModal';
+import { ApplicationUpdate } from './screens/ApplicationUpdate';
 import { VaultHome, VaultTabs } from "./VaultHome";
 import { colors as C, useTheme } from "./ui/theme";
 import { feedback } from "./ui/feedback";
@@ -1799,6 +1800,8 @@ export function Main() {
               </View>
             </View>
           </View>
+
+          <ApplicationUpdate />
 
           {/* 一级设置分类 3：外观与主题 */}
           <Text style={s.settingSectionHeader}>外观与主题</Text>

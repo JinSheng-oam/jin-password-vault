@@ -1,6 +1,8 @@
 services:
   vault:
-    build: .
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     environment:
       MOXIA_ORIGIN: ${MOXIA_ORIGIN:?Set the public HTTPS address}

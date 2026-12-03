@@ -15,6 +15,7 @@ import {
 import { desk, AUTO_LOCK_MINUTES } from './desktop'
 import { ClientBackupActions } from '../../src/ClientBackupActions'
 import { PairingPanel } from './PairingPanel'
+import { ApplicationUpdate } from './ApplicationUpdate'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
 import { SelfhostDialog, downloadSyncBackup } from '../../src/SelfhostDialog'
@@ -1134,7 +1135,8 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
               </span>
             ),
             children: renderAiTab()
-          }
+          },
+          { key: 'update', label: '应用更新', children: <ApplicationUpdate /> }
         ]}
       />
 

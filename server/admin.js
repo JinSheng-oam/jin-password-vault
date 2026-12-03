@@ -9,6 +9,7 @@ let deviceOwner = null
 const messages = {
   INVALID_CREDENTIALS: '管理员账号或密码不正确。', LOGIN_REQUIRED: '登录已过期，请重新登录。',
   USERNAME_TAKEN: '账号已存在。', INVALID_USERNAME: '请输入 2–64 位字母、数字、点、下划线或连字符。',
+  UPDATE_UNAVAILABLE: '无法读取 GitHub 发布版本，请检查服务器网络后重试。',
   RATE_LIMIT: '操作过于频繁，请稍后重试。', NOT_FOUND: '记录已不存在，请刷新后重试。'
 }
 
@@ -46,6 +47,10 @@ function loginOnly () {
   deviceButtons.clear()
   $('users').replaceChildren()
   $('admin-name').textContent = ''
+  $('update-version').textContent = ''
+  $('update-result').hidden = true
+  $('update-release').hidden = true
+  $('update-release').removeAttribute('href')
   $('session').hidden = true
   $('panel').hidden = true
   $('login').hidden = false
@@ -174,10 +179,31 @@ async function enter () {
   csrf = session.csrf
   await loadUsers()
   $('admin-name').textContent = session.username
+  $('update-version').textContent = '当前版本 v' + session.version
   $('login').hidden = true
   $('panel').hidden = false
   $('session').hidden = false
 }
+
+$('check-update').addEventListener('click', () => run(async () => {
+  const status = $('update-result')
+  const link = $('update-release')
+  link.hidden = true
+  status.hidden = false
+  status.textContent = '正在检查…'
+  try {
+    const update = await api('/update')
+    status.textContent = update.status === 'available'
+      ? `发现 v${update.version}。请在部署主机备份数据库，再更新到该版本并重建容器。`
+      : update.status === 'current' ? '已是最新稳定版。' : '当前构建不在稳定更新通道。'
+    if (update.status === 'available') {
+      link.href = update.page
+      link.hidden = false
+    }
+  } catch (failure) {
+    status.textContent = failure.message
+  }
+}, $('check-update')))
 
 $('login').addEventListener('submit', event => {
   event.preventDefault()

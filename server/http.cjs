@@ -5,6 +5,9 @@ const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { openStore, normalizeUsername, usernamePattern, validPassword, verifyPassword, randomToken, digest } = require('./store.cjs')
 
+const { checkRelease } = require('../public/release-update.js')
+const { version } = require('../package.json')
+
 const FORMAT = 'moxia-selfhost-1'
 const WIRE_LIMIT = 44 * 1024 * 1024
 const ID = '[a-f0-9]{32}'
@@ -208,7 +211,11 @@ function createVaultServer ({ filename, origin, quota = 1024 ** 3, now = Date.no
       const admin = requireAccount(token, 'admin')
       const csrf = digest('moxia-admin-csrf:' + token)
       if (method !== 'GET' && headers['x-csrf-token'] !== csrf) throw new HttpError(403, 'INVALID_CSRF')
-      if (method === 'GET' && path === '/session') return send(res, 200, { csrf, username: admin.username })
+      if (method === 'GET' && path === '/session') return send(res, 200, { csrf, username: admin.username, version })
+      if (method === 'GET' && path === '/update') {
+        try { return send(res, 200, await checkRelease(version, 'server')) }
+        catch (_) { throw new HttpError(502, 'UPDATE_UNAVAILABLE') }
+      }
       if (method === 'POST' && path === '/logout') {
         store.revoke(admin.id, admin.session_id)
         return send(res, 204, undefined, { 'Set-Cookie': setAdminCookie('', 0) })

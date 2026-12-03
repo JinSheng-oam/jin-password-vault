@@ -1,6 +1,6 @@
 {
   "name": "utools-password-manager",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "main": "windows-build/main.cjs",
   "private": true,
   "description": "墨匣（MoXia）：本地优先的跨端开源密码管理器（Windows 独立客户端、浏览器扩展与 Android）",
@@ -26,7 +26,7 @@
     "verify:edge": "npm run test:edge && npm run build:edge && npm run validate:edge && npm run test:edge:e2e",
     "package:edge": "npm run build:edge && node scripts/package-edge.js",
     "package:edge:crx": "npm run build:edge && node scripts/package-edge-crx.js",
-    "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/cli-compatibility.test.js scripts/mobile-sync.test.js",
+    "test": "node --test scripts/smoke-test.js scripts/ai-vault.test.js scripts/codex-models.test.js scripts/cli-compatibility.test.js scripts/mobile-sync.test.js scripts/release-update.test.js",
     "lint": "eslint src edge-extension/src windows public scripts server webpack.config.js webpack.edge.config.js webpack.windows.config.js",
     "validate:plugin": "node scripts/validate-build.js",
     "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",

@@ -1,0 +1,9 @@
+**
+!server/
+!server/*.cjs
+!server/admin.html
+!server/admin.js
+!server/admin.css
+!public/
+!public/release-update.js
+!package.json

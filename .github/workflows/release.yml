@@ -192,6 +192,8 @@ jobs:
           [[ "$badging" == *"native-code: 'arm64-v8a'"* ]]
           version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          expected="$(node -p "require('../../package.json').version")"
+          [[ "$version" == "$expected" ]] || { echo "Expected APK version $expected, got $version"; exit 1; }
           target="$GITHUB_WORKSPACE/artifacts/android-release"
           mkdir -p "$target"
           name="password-vault-android-v$version-arm64-v8a.apk"

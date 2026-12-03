@@ -8,6 +8,7 @@ const { createStandaloneVault } = require('../edge-extension/src/standalone-vaul
 
 const { listAiModels } = require('./ai-runtime')
 const { normalizeTypography } = require('./appearance')
+const { registerUpdates } = require('./main/update')
 
 const { decodeUtoolsBackup } = require('./utools-migration')
 
@@ -185,6 +186,8 @@ const handle = (channel, callback) =>
     assertTrustedSender(event)
     return callback(event, ...args)
   })
+
+registerUpdates({ handle, app, shell, folder: () => dataPath('updates') })
 
 const safeSnapshot = async () => {
   const heartbeat = vault.heartbeat()

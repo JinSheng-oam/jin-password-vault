@@ -9,6 +9,14 @@ ipcRenderer.on('desktop:event', (_, message) => {
 
 contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   status: () => ipcRenderer.invoke('desktop:status'),
+  checkUpdate: () => ipcRenderer.invoke('desktop:update-check'),
+  downloadUpdate: version => ipcRenderer.invoke('desktop:update-download', String(version || '')),
+  installUpdate: version => ipcRenderer.invoke('desktop:update-install', String(version || '')),
+  onUpdateProgress: listener => {
+    const forward = (_, percent) => listener(percent)
+    ipcRenderer.on('desktop:update-progress', forward)
+    return () => ipcRenderer.removeListener('desktop:update-progress', forward)
+  },
   heartbeat: () => ipcRenderer.invoke('desktop:heartbeat'),
   createLocal: password => ipcRenderer.invoke('desktop:create-local', String(password || '')),
   connect: options => ipcRenderer.invoke('desktop:connect', options),

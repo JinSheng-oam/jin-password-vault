@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import ExtensionUpdate from './ExtensionUpdate'
 import { Alert, Button, InputNumber, Modal, Select, Switch, Input } from 'antd'
 import { AUTO_LOCK_MINUTES, DEFAULT_PREFERENCES, normalizePreferences } from './preferences'
 import { sendUiMessage } from './ui-api'
@@ -99,6 +100,7 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
           {(snapshot.shortcuts || []).filter(item => item.description).map(item => <div key={item.name}><span>{item.description}</span><kbd>{item.shortcut || '未设置'}</kbd></div>)}
           <Button size='small' onClick={async () => { try { await sendUiMessage('OPEN_SHORTCUT_SETTINGS') } catch (failure) { setError(failure.message) } }}>管理浏览器快捷键</Button>
         </div>
+        <ExtensionUpdate />
         <Button type='text' disabled={busy} onClick={() => { setDraft(normalizePreferences(DEFAULT_PREFERENCES)); setSites('') }}>恢复默认选项</Button>
       </div>
     </Modal>
