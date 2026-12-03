@@ -90,8 +90,8 @@ android {
         applicationId "com.passwordvault"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 23
-        versionName "2.4.2"
+        versionCode 24
+        versionName "2.4.3"
         externalNativeBuild {
             cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=260" }
         }

@@ -412,7 +412,7 @@ class VaultController {
         config = {...config, url: new URL(config.url.trim()).toString()};
         const saved = await native.getConnection();
         const old = saved ? JSON.parse(saved) as Connection : null;
-        const same = old && core.syncUrl(old.url, old.allowHttp) === core.syncUrl(config.url, config.allowHttp);
+        const same = old && old.provider === config.provider && core.syncUrl(old.url, old.allowHttp) === core.syncUrl(config.url, config.allowHttp);
         const assertCurrent = () => this.assert(generation);
         const transport = await this.makeTransport({...config, writeMode: undefined});
         try {
@@ -420,6 +420,8 @@ class VaultController {
           assertCurrent();
           const next = await journal.prepareServerChange({
             transport, state: current.state, seed: !old, assertCurrent,
+            randomId: () => native.randomId(), verifySeed: true, allowSeedRetry: !old,
+            encode: async (value: unknown) => JSON.parse(await native.encryptEnvelope(JSON.stringify(value))),
             cursor: same ? current.remoteCursor : undefined,
             decrypt: async (envelope: Envelope) => {
               const h = core.envelopeHeader(envelope);
@@ -1057,18 +1059,41 @@ class VaultController {
     const { envelope, currentEnvelope } = await this.readBackup(backupText);
     await this.lock();
     const generation = this.generation;
+    const config = await native.getConnection();
     const content = await native.unlock(JSON.stringify(envelope), password);
     this.assert(generation);
-    const localContent = this.validateBackupContent(envelope, content);
+    const localContent: LocalVault = this.validateBackupContent(envelope, content);
+    let queue = outbox.emptyOutbox();
     if (currentEnvelope) {
       const current = JSON.parse(await native.decryptEnvelope(currentEnvelope));
       core.validateState(current.state);
       localContent.state = core.merge(current.state, localContent.state);
       localContent.deviceId = current.deviceId;
-      localContent.pending = (Number(current.pending) || 0) + 1;
       localContent.snapshots = maintenance.snapshot(maintenance.mergeSnapshots(current.snapshots, localContent.snapshots), current.state, '文件恢复前', await native.randomId());
       localContent.lastSuccess = Number(current.lastSuccess) || 0;
+      localContent.remoteCursor = current.remoteCursor;
+      localContent.syncMode = current.syncMode;
+      localContent.managementRevision = (current.managementRevision || 0) + 1;
+      queue = {...outbox.normalizeOutbox(current.outbox), entries: []};
+    } else {
+      localContent.deviceId = await native.randomId();
+      localContent.lastSuccess = 0;
+      localContent.remoteCursor = undefined;
+      localContent.syncMode = undefined;
+      localContent.managementRevision = 0;
     }
+    const transport = config ? await this.makeTransport(JSON.parse(config)) : null;
+    if (transport) {
+      const {vaultId, epoch, protocol} = localContent.state;
+      queue = await outbox.seedSnapshotOutbox(queue, localContent.state, localContent.deviceId, {
+        encryptPayload: async (payload: unknown) => JSON.parse(await native.encryptEnvelope(JSON.stringify({
+          state: {vaultId, epoch, protocol, payload},
+        }))),
+      });
+    }
+    localContent.outbox = queue;
+    localContent.pending = queue.entries.length;
+    this.assert(generation);
     await native.saveLocal(JSON.stringify(localContent));
     this.assert(generation);
     await native.commitConnection();
@@ -1077,11 +1102,9 @@ class VaultController {
     this.connecting = null;
     this.error = '';
     this.reconnectRequired = false;
-    const config = await native.getConnection();
-    this.assert(generation);
-    if (config) {
-      this.transport = await this.makeTransport(JSON.parse(config));
-    }
+    this.transport = transport;
+    if (this.syncMode() === 'paused') this.coordinator.pause();
+    else this.coordinator.resume();
     this.emit();
     this.schedule();
     const accountCount = core

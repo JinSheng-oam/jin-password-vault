@@ -21,7 +21,7 @@ export const AccountRow = React.memo(function AccountRow({
   isChecked,
   detailOpen,
   viewTrash,
-  sidebarCollapsed,
+  visible,
   groupName,
   actionsRef,
   modelRef
@@ -31,6 +31,7 @@ export const AccountRow = React.memo(function AccountRow({
     <article
       className={'account-row' + (isSelected ? ' selected' : '')}
       tabIndex={0}
+      aria-label={account.title || '未命名账号'}
       draggable={!viewTrash}
       onDragStart={(e) => {
         const selectedIds = modelRef.current.selectedIds
@@ -71,7 +72,7 @@ export const AccountRow = React.memo(function AccountRow({
         />
       </span>
 
-      <div
+      {visible.has('title') && <div
         className="account-name"
         onClick={(e) => {
           if (isSelected && detailOpen) {
@@ -106,31 +107,29 @@ export const AccountRow = React.memo(function AccountRow({
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
-      <span className="account-user">{account.username || <i className="empty-placeholder">未填写</i>}</span>
-      <a className="account-link" href="#" title={account.link} onClick={(e) => actionsRef.current.handleOpenLink(account.link, e)}>
-        {account.link || '—'}
-      </a>
+      {visible.has('username') && <span className="account-user">{account.username || <i className="empty-placeholder">未填写</i>}</span>}
+      {visible.has('link') && (
+        <a className="account-link" href="#" title={account.link} onClick={(e) => actionsRef.current.handleOpenLink(account.link, e)}>
+          {account.link || '—'}
+        </a>
+      )}
 
-      <span className="account-group">
+      {visible.has('group') && <span className="account-group">
         <span
           className={'account-group-tag tone-' + groupTone(account.groupId)}
           title={account.groupPath?.join(' / ')}
         >
           {account.groupPath?.at(-1) || groupName || '未分组'}
         </span>
-      </span>
+      </span>}
 
-      <span className="account-updated">{actionsRef.current.formatDate(account.lastUsedAt)}</span>
-      {sidebarCollapsed && !detailOpen && (
-        <>
-          <span className="account-created">{actionsRef.current.formatDate(account.createAt)}</span>
-          <span className="account-remark">{account.remark || '—'}</span>
-        </>
-      )}
+      {visible.has('lastUsedAt') && <span className="account-updated">{actionsRef.current.formatDate(account.lastUsedAt)}</span>}
+      {visible.has('createAt') && <span className="account-created">{actionsRef.current.formatDate(account.createAt)}</span>}
+      {visible.has('remark') && <span className="account-remark">{account.remark || '—'}</span>}
 
-      <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+      {!detailOpen && <div className="row-actions" onClick={(e) => e.stopPropagation()}>
         {viewTrash ? (
           <>
             <Button
@@ -216,7 +215,7 @@ export const AccountRow = React.memo(function AccountRow({
             </Dropdown>
           </>
         )}
-      </div>
+      </div>}
     </article>
   )
 })

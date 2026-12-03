@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Alert, Checkbox, Input, Modal, Radio } from 'antd'
 import { WebdavPresetBar } from './WebdavPresetBar'
+import { httpOrigin } from '../public/webdav-presets'
 
 const normalizeUrl = value => String(value || '').trim().replace(/\/+$/, '')
 
@@ -16,7 +17,7 @@ export function ChangeWebdavDialog ({
   const [username, setUsername] = useState(initialUsername)
   const [password, setPassword] = useState('')
   const [allowHttp, setAllowHttp] = useState(
-    typeof initialAllowHttp === 'boolean' ? initialAllowHttp : /^http:\/\//i.test(initialUrl || '')
+    Boolean(httpOrigin(currentUrl) && httpOrigin(currentUrl) === httpOrigin(initialUrl) && initialAllowHttp !== false)
   )
   const [seed, setSeed] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
@@ -27,7 +28,7 @@ export function ChangeWebdavDialog ({
   const normalizedCurrent = normalizeUrl(currentUrl)
   const normalizedUrl = normalizeUrl(trimmedUrl)
   const sameUrlOnSeed = Boolean(seed && normalizedCurrent && normalizedUrl === normalizedCurrent)
-  const needsHttpOptIn = /^http:\/\//i.test(trimmedUrl) && !allowHttp
+  const needsHttpOptIn = Boolean(httpOrigin(trimmedUrl)) && !allowHttp
   const canSubmit = Boolean(trimmedUrl && (!seed || confirmed) && !sameUrlOnSeed && !needsHttpOptIn)
 
   const clearError = () => {
@@ -106,7 +107,7 @@ export function ChangeWebdavDialog ({
               url={url}
               onSelect={preset => {
                 setUrl(preset.url)
-                setAllowHttp(Boolean(preset.allowHttp))
+                if (httpOrigin(url) !== httpOrigin(preset.url)) setAllowHttp(false)
                 setConfirmed(false)
                 clearError()
               }}
@@ -117,6 +118,7 @@ export function ChangeWebdavDialog ({
               autoComplete='off'
               placeholder='https://nas.example.com/dav/passwords/'
               onChange={event => {
+                if (httpOrigin(url) !== httpOrigin(event.target.value)) setAllowHttp(false)
                 setUrl(event.target.value)
                 setConfirmed(false)
                 clearError()
@@ -154,6 +156,7 @@ export function ChangeWebdavDialog ({
 
           <div className='change-webdav-options'>
             <Checkbox
+              disabled={!httpOrigin(trimmedUrl)}
               checked={allowHttp}
               onChange={event => {
                 setAllowHttp(event.target.checked)

@@ -14,6 +14,7 @@ type Props = {
   onSync: () => void;
   onReconnect: () => void;
   onChangeServer: () => void;
+  onRelogin: () => void;
   onConflicts: () => void;
   onInteract: () => void;
 };
@@ -56,6 +57,7 @@ export function SyncManagement({
   onSync,
   onReconnect,
   onChangeServer,
+  onRelogin,
   onConflicts,
   onInteract,
 }: Props) {
@@ -261,12 +263,21 @@ export function SyncManagement({
               secondary
               icon="server"
               disabled={status.syncing || busy}
-              title={connection.provider === 'selfhost' ? '重新登录自建服务器' : '配置同步服务器'}
+              title="更换同步服务"
               onPress={() => {
                 close();
                 onChangeServer();
               }}
             />
+            {connection.provider === 'selfhost' && <Button
+              secondary
+              disabled={status.syncing || busy}
+              title="重新登录自建服务器"
+              onPress={() => {
+                close();
+                onRelogin();
+              }}
+            />}
             {connection.provider !== 'selfhost' && <Button
               secondary
               icon="cloud"

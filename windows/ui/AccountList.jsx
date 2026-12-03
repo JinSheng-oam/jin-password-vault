@@ -2,14 +2,14 @@ import React from 'react'
 import { Button, Empty } from 'antd'
 import { PlusOutlined } from '@ant-design/icons'
 import { AccountRow } from './AccountRow'
+import { AccountColumnResize, accountGrid } from './AccountColumns'
 
-export function AccountList({ model, actions }) {
+export function AccountList({ model, actions, columns, widths, onResize, sortButton, selection }) {
   const {
     pageAccounts,
     viewTrash,
     detailOpen,
     snapshot,
-    sidebarCollapsed,
     visibleAccounts,
     query,
     favoritesOnly,
@@ -21,6 +21,12 @@ export function AccountList({ model, actions }) {
     selectedIds
   } = model
   const { newAccount, setPage } = actions
+  const tableRef = React.useRef(null)
+  const visible = React.useMemo(() => new Set(columns.map(column => column.id)), [columns])
+  const previewWidth = (id, width) => {
+    const style = accountGrid(columns, { ...widths, [id]: width ?? widths[id] }, detailOpen)
+    for (const [property, value] of Object.entries(style)) tableRef.current.style.setProperty(property, value)
+  }
   const actionsRef = React.useRef(actions)
   actionsRef.current = actions
   const modelRef = React.useRef(model)
@@ -31,20 +37,37 @@ export function AccountList({ model, actions }) {
   )
   return (
     <div className="account-list">
-      {pageAccounts.map((account) => (
-        <AccountRow
-          key={account.id}
-          account={account}
-          isSelected={selectedId === account.id}
-          isChecked={selectedIds.has(account.id) || (selectedId === account.id && detailOpen)}
-          detailOpen={detailOpen}
-          viewTrash={viewTrash}
-          sidebarCollapsed={sidebarCollapsed}
-          groupName={groupNameById.get(account.groupId)}
-          actionsRef={actionsRef}
-          modelRef={modelRef}
-        />
-      ))}
+      <div ref={tableRef} className="account-table-content" style={accountGrid(columns, widths, detailOpen)}>
+        <div className="account-table-head">
+          <span className="select-column">{selection}</span>
+          {columns.map(({ id, label, sortable, min }) => (
+            <div className="account-column-heading" key={id} data-field={id}>
+              {sortable ? sortButton(id, label) : <span className="account-column-label">{label}</span>}
+              <AccountColumnResize
+                width={widths[id] || min}
+                label={label}
+                onPreview={width => previewWidth(id, width)}
+                onCommit={width => onResize(id, width)}
+              />
+            </div>
+          ))}
+          {!detailOpen && <span className="actions-heading">操作</span>}
+        </div>
+        {pageAccounts.map((account) => (
+          <AccountRow
+            key={account.id}
+            account={account}
+            isSelected={selectedId === account.id}
+            isChecked={selectedIds.has(account.id) || (selectedId === account.id && detailOpen)}
+            detailOpen={detailOpen}
+            viewTrash={viewTrash}
+            visible={visible}
+            groupName={groupNameById.get(account.groupId)}
+            actionsRef={actionsRef}
+            modelRef={modelRef}
+          />
+        ))}
+      </div>
       {!visibleAccounts.length && (
         <Empty
           className="empty-accounts"

@@ -45,7 +45,17 @@ function detectWebdavPreset (url) {
   return null
 }
 
+function httpOrigin (url) {
+  try {
+    const parsed = new URL(url.trim())
+    return parsed.protocol === 'http:' ? parsed.origin : ''
+  } catch {
+    return ''
+  }
+}
+
 module.exports = {
+  httpOrigin,
   WEBDAV_PRESETS,
   detectWebdavPreset
 }

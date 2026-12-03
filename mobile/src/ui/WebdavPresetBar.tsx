@@ -8,9 +8,11 @@ import { useAppStyles } from './appStyles';
 
 export function WebdavPresetBar({
   url,
+  disabled = false,
   onSelect,
 }: {
   url: string;
+  disabled?: boolean;
   onSelect: (preset: (typeof WEBDAV_PRESETS)[number]) => void;
 }) {
   const s = useAppStyles();
@@ -24,7 +26,8 @@ export function WebdavPresetBar({
             <Pressable
               key={preset.key}
               accessibilityRole="button"
-              accessibilityState={{ selected }}
+              disabled={disabled}
+              accessibilityState={{ selected, disabled }}
               onPress={() => onSelect(preset)}
               style={[s.presetChip, selected && s.presetChipActive]}
             >

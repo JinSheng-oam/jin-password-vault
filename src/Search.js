@@ -18,18 +18,30 @@ export default class Search extends React.Component {
   keydownAction = (event) => {
     if (event.code !== 'ArrowUp' && event.code !== 'ArrowDown') return
     if (event.target && ['INPUT', 'TEXTAREA'].includes(event.target.nodeName)) return
-    const { accounts } = searchVault(this.props.searchKey, this.props.groupTree, this.props.decryptAccountDic)
+    const { accounts } = this.results
     if (accounts.length < 2) return
     event.preventDefault()
     const selectedIndex = Math.max(0, accounts.findIndex(item => item.account._id === this.state.selectedAccountId))
     const offset = event.code === 'ArrowUp' ? -1 : 1
     const nextIndex = (selectedIndex + offset + accounts.length) % accounts.length
-    this.setState({ selectedAccountId: accounts[nextIndex].account._id })
+    this.selectAccount(accounts[nextIndex].account._id)
+  }
+
+  selectAccount = accountId => {
+    if (accountId === this.renderedSelectedAccountId) return
+    if (this.accountFormRef?.flushPendingChanges() === false) return
+    this.setState({ selectedAccountId: accountId })
   }
 
   render () {
     const { keyIV, onAccountUpdate, decryptAccountDic, groupTree, group2Accounts, searchKey, onOpenGroup } = this.props
-    const { groups, accounts } = searchVault(searchKey, groupTree, decryptAccountDic)
+    // Home can update its dictionaries in place. A parent render refreshes
+    // the results, while changing the selection reuses them.
+    if (this.resultProps !== this.props) {
+      this.results = searchVault(searchKey, groupTree, decryptAccountDic)
+      this.resultProps = this.props
+    }
+    const { groups, accounts } = this.results
     const selectedAccount = accounts.find(item => item.account._id === this.state.selectedAccountId) || accounts[0]
     this.renderedSelectedAccountId = selectedAccount?.account._id
     return (
@@ -57,7 +69,7 @@ export default class Search extends React.Component {
                   type='button'
                   className={'search-result' + (selectedAccount && selectedAccount.account._id === item.account._id ? ' search-selected' : '')}
                   key={item.account._id}
-                  onClick={() => this.setState({ selectedAccountId: item.account._id })}
+                  onClick={() => this.selectAccount(item.account._id)}
                   aria-current={selectedAccount && selectedAccount.account._id === item.account._id ? 'true' : undefined}
                 >
                   <span className='search-result-icon' aria-hidden='true'>

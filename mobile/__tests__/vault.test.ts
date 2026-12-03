@@ -207,6 +207,47 @@ test('server change merges the same vault and keeps the original connection if s
   expect((await vault.decrypt(vault.view().docs.find(doc => doc._id === original._id)!)).password).toBe('fictional-local-change');
 });
 
+test('switching from selfhost to WebDAV clears the old provider and keeps local edits', async () => {
+  await setup();
+  const old = {provider: 'selfhost', url: 'https://selfhost.example.invalid',
+    username: 'selfhost-test', accountId: 'a'.repeat(32), token: 'A'.repeat(43), allowHttp: false};
+  bridge.__test.connection = old;
+  await vault.lock();
+  await vault.unlock(fixture.password);
+  const account = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  await vault.saveAccount({...await vault.decrypt(account), remark: 'pending edit', _base: core.stable(account)});
+  const next = {url: 'https://new.example.invalid/dav/', username: 'dav-test', password: 'fictional-dav', allowHttp: false};
+  setRemoteV3(stateV3, next.url);
+  await expect(vault.changeServer(next)).resolves.toMatchObject({url: next.url, username: next.username});
+  expect(bridge.__test.connection).not.toHaveProperty('provider');
+  expect(bridge.__test.connection).not.toHaveProperty('token');
+  await vault.sync();
+  expect(vault.view().pending).toBe(0);
+  expect((await vault.decrypt(vault.view().docs.find(doc => doc._id === account._id)!)).remark).toBe('pending edit');
+});
+
+test('first WebDAV binding publishes the local vault and can retry a failed local commit', async () => {
+  await setup();
+  const oldConnection = bridge.__test.connection;
+  const readConnection = jest.spyOn(native, 'getConnection').mockResolvedValue(null);
+  bridge.__test.remote = null;
+  const next = {url: 'https://new.example.invalid/dav/', username: 'dav-test', password: 'fixture-dav', allowHttp: false};
+  try {
+    bridge.__test.failSave = true;
+    await expect(vault.changeServer(next)).rejects.toThrow('disk full');
+    expect(bridge.__test.connection).toEqual(oldConnection);
+    expect(bridge.__test.remote).toBeTruthy();
+
+    await expect(vault.changeServer(next)).resolves.toMatchObject({url: next.url});
+    expect(bridge.__test.connection.url).toBe(next.url);
+    const manifest = JSON.parse(bridge.__decrypt(bridge.__test.remote));
+    const file = bridge.__test.objects.get(core.syncUrl(next.url) + manifest.snapshot.file);
+    expect(JSON.parse(bridge.__decrypt(JSON.parse(file!.body))).state).toEqual(stateV3);
+  } finally {
+    readConnection.mockRestore();
+  }
+});
+
 test('offline unlock, edit and restart retain encrypted pending changes and password history', async () => {
   await setup();
   const original = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
@@ -381,6 +422,48 @@ test('exportEncryptedBackup and importEncryptedBackup correctly backup and resto
   expect(count).toBeGreaterThan(0);
   expect(vault.view().unlocked).toBe(true);
   expect(vault.view().docs.some(d => d._id === 'account/fixture')).toBe(true);
+});
+
+test('restoring an older backup uploads edits that were pending before restore', async () => {
+  await setup();
+  await vault.sync();
+  const older = await vault.exportEncryptedBackup();
+  const account = vault.view().docs.find(doc => doc._id === 'account/fixture')!;
+  await vault.saveAccount({...await vault.decrypt(account), remark: 'pending restore edit', _base: core.stable(account)});
+  await vault.setSyncMode('pull-only');
+
+  await vault.importEncryptedBackup(older, fixture.password);
+  expect(vault.view().syncMode).toBe('pull-only');
+  expect(vault.view().pending).toBeGreaterThan(0);
+  await vault.setSyncMode('bidirectional');
+  await vault.sync();
+  expect(vault.view().pending).toBe(0);
+
+  const manifest = JSON.parse(bridge.__decrypt(bridge.__test.remote));
+  const file = bridge.__test.objects.get(core.syncUrl('https://nas.example.invalid/dav/') + manifest.snapshot.file);
+  const snapshot = JSON.parse(bridge.__decrypt(JSON.parse(file!.body)));
+  const remoteAccount = core.materialize(snapshot.state).find(doc => doc._id === account._id)!;
+  expect((await vault.decrypt(remoteAccount)).remark).toBe('pending restore edit');
+});
+
+test('restoring on an empty device assigns its own writer identity', async () => {
+  await setup();
+  const backup = await vault.exportEncryptedBackup();
+  const original = JSON.parse(bridge.__decrypt(JSON.parse(bridge.__test.local)));
+  bridge.__test.local = null;
+  const readConnection = jest.spyOn(native, 'getConnection').mockResolvedValue(null);
+  try {
+    await vault.importEncryptedBackup(backup, fixture.password);
+    const restored = JSON.parse(bridge.__decrypt(JSON.parse(bridge.__test.local)));
+    expect(restored.deviceId).not.toBe(original.deviceId);
+    expect(restored.remoteCursor).toBeUndefined();
+    const group = vault.view().docs.find(doc => doc._id.startsWith('group/'))!;
+    const onOriginal = core.write(original.state, original.deviceId, group._id, {...group, name: 'Original edit'});
+    const onRestored = core.write(restored.state, restored.deviceId, group._id, {...group, name: 'Restored edit'});
+    expect(core.merge(onOriginal, onRestored).records[group._id]).toHaveLength(2);
+  } finally {
+    readConnection.mockRestore();
+  }
 });
 
 test('editing and backup roundtrips preserve tags, type and unknown fields without replacing unsynced data', async () => {

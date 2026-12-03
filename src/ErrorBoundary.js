@@ -29,25 +29,31 @@ export default class ErrorBoundary extends React.Component {
     ].filter(Boolean).join('\n')
   }
 
-  handleCopy = () => {
+  handleCopy = async () => {
     const text = this.buildErrorText()
     try {
-      window.utools.copyText(text)
+      if (await window.utools.copyText(text) === false) throw new Error('复制失败')
     } catch (error) {
       try {
         const area = document.createElement('textarea')
         area.value = text
         document.body.appendChild(area)
         area.select()
-        document.execCommand('copy')
-        document.body.removeChild(area)
-      } catch (fallbackError) {}
+        try {
+          if (!document.execCommand('copy')) throw new Error('复制失败')
+        } finally {
+          area.remove()
+        }
+      } catch {
+        this.setState({ copied: false, copyFailed: true })
+        return
+      }
     }
-    this.setState({ copied: true })
+    this.setState({ copied: true, copyFailed: false })
   }
 
   handleRetry = () => {
-    this.setState({ error: null, componentStack: '', copied: false })
+    this.setState({ error: null, componentStack: '', copied: false, copyFailed: false })
   }
 
   handleReload = () => {
@@ -70,6 +76,7 @@ export default class ErrorBoundary extends React.Component {
             <button type='button' className='app-crash-button' onClick={this.handleReload}>重新加载界面</button>
             <button type='button' className='app-crash-button' onClick={this.handleCopy}>{this.state.copied ? '已复制' : '复制错误详情'}</button>
           </div>
+          {this.state.copyFailed && <div role='alert'>复制失败，请手动选择上方错误详情并复制。</div>}
           <div className='app-crash-hint'>若重试后仍然出错，可以在「设置 → 诊断日志」里复制日志反馈问题。</div>
         </div>
       </div>

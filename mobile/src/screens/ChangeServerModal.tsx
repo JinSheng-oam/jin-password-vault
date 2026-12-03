@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
+import { httpOrigin } from '../../../public/webdav-presets';
 import { native, vault } from '../vault';
 import type { Connection } from '../vault';
 import { Button, Field, SectionHeading } from '../ui/controls';
@@ -12,23 +13,34 @@ import { colors as C, useTheme } from '../ui/theme';
 
 export function ChangeServerModal({
   connection,
+  relogin,
   close,
   onSaved,
 }: {
   connection: Connection;
+  relogin: boolean;
   close: () => void;
   onSaved: (next: Connection) => void;
 }) {
   const s = useAppStyles();
   const { colors } = useTheme();
-  const [draft, setDraft] = useState({ ...connection, password: '' });
+  const [draft, setDraft] = useState<Connection>({
+    url: connection.provider ? '' : connection.url,
+    username: connection.provider ? '' : connection.username,
+    allowHttp: !connection.provider && Boolean(httpOrigin(connection.url)) && connection.allowHttp,
+    password: '',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [selfhost, setSelfhost] = useState(connection.provider === 'selfhost');
+  const [selfhost, setSelfhost] = useState(false);
 
   const updateDraft = (patch: Partial<Connection>) => {
     setDraft(current => ({ ...current, ...patch }));
     if (error) setError('');
+  };
+
+  const updateUrl = (url: string) => {
+    updateDraft({ url, allowHttp: draft.allowHttp && httpOrigin(url) === httpOrigin(draft.url) });
   };
 
   const save = async () => {
@@ -62,7 +74,7 @@ export function ChangeServerModal({
     }
   };
 
-  if (selfhost) return <SelfhostModal setup={false} connection={connection} close={close} onSaved={onSaved} />;
+  if (relogin || selfhost) return <SelfhostModal setup={false} connection={connection} close={relogin ? close : () => setSelfhost(false)} onSaved={onSaved} />;
 
   return (
     <ModalScreen
@@ -77,9 +89,13 @@ export function ChangeServerModal({
         ]}
       >
         <SectionHeading title="新服务器配置" icon="server" />
-        <Button secondary title="使用自建服务器" disabled={busy} onPress={() => setSelfhost(true)} />
+        {connection.provider !== 'selfhost' && (
+          <Button secondary title="使用自建服务器" disabled={busy} onPress={() => setSelfhost(true)} />
+        )}
         <Text style={[s.body, { color: colors.ink }]}>
-          先在电脑把密码库迁移到新服务器。手机验证同一个库后切换，并保留本机待上传的修改。
+          {connection.url
+            ? '先把密码库迁移到新服务器。手机验证同一个库后切换，并保留本机待上传的修改。'
+            : '使用一个空的 WebDAV 目录。验证后会把本机密码库加密上传，并开启同步。'}
         </Text>
         {connection.url ? (
           <View
@@ -97,9 +113,10 @@ export function ChangeServerModal({
           </View>
         ) : null}
         <WebdavPresetBar
+          disabled={busy}
           url={draft.url}
           onSelect={preset =>
-            updateDraft({ url: preset.url, allowHttp: Boolean(preset.allowHttp) })
+            updateUrl(preset.url)
           }
         />
         <Field
@@ -108,7 +125,7 @@ export function ChangeServerModal({
           keyboardType="url"
           value={draft.url}
           editable={!busy}
-          onChange={url => updateDraft({ url })}
+          onChange={updateUrl}
         />
         <Field
           label="用户名"
@@ -133,7 +150,7 @@ export function ChangeServerModal({
             accessibilityLabel="允许受信任局域网 HTTP"
             trackColor={{ false: colors.line, true: colors.accent }}
             thumbColor="#FFFFFF"
-            disabled={busy}
+            disabled={busy || !httpOrigin(draft.url)}
             value={draft.allowHttp}
             onValueChange={allowHttp => updateDraft({ allowHttp })}
           />
@@ -171,7 +188,7 @@ export function ChangeServerModal({
         ) : null}
         <Button
           icon="cloud"
-          title={busy ? '正在验证…' : '验证并切换'}
+          title={busy ? '正在验证…' : connection.url ? '验证并切换' : '上传并启用同步'}
           disabled={busy || !draft.url.trim()}
           onPress={save}
         />

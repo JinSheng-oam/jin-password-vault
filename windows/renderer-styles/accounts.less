@@ -1,45 +1,14 @@
-// 表格头部与行定义
+// 表头和行共享可调整列宽。
+.account-table-content {
+  min-width: var(--account-grid-min);
+}
 .account-table-head, .account-row {
   display: grid;
   width: 100%;
   min-width: 0;
-  grid-template-columns: 36px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .65fr) minmax(0, .75fr) 132px;
+  grid-template-columns: var(--account-grid);
   align-items: center;
   padding: 0 8px;
-}
-
-.ledger-mode:not(.detail-open) :is(.account-table-head, .account-row) {
-  grid-template-columns: 36px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .65fr) minmax(0, .75fr) minmax(0, .75fr) minmax(0, 1fr) 132px;
-}
-
-@container desktop-list (width < 1040px) {
-  .ledger-mode:not(.detail-open) :is(.account-table-head, .account-row) {
-    grid-template-columns: 36px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .65fr) minmax(0, .75fr) 132px;
-  }
-  :is(.account-table-head, .account-row) > :is(.column-created-heading, .account-created, .column-remark-heading, .account-remark) {
-    display: none;
-  }
-}
-
-@container desktop-list (width < 800px) {
-  :is(.desktop-shell, .ledger-mode:not(.detail-open)) :is(.account-table-head, .account-row) {
-    grid-template-columns: 32px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, .65fr) 132px;
-  }
-  :is(.account-table-head, .account-row) > :is(.column-last-used-heading, .account-updated) { display: none; }
-}
-
-@container desktop-list (width < 640px) {
-  :is(.desktop-shell, .ledger-mode:not(.detail-open)) :is(.account-table-head, .account-row) {
-    grid-template-columns: 32px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .65fr) 132px;
-  }
-  :is(.account-table-head, .account-row) > :is(.column-url-heading, .account-link) { display: none; }
-}
-
-@container desktop-list (width < 500px) {
-  :is(.desktop-shell, .ledger-mode:not(.detail-open)) :is(.account-table-head, .account-row) {
-    grid-template-columns: 32px minmax(0, 1.25fr) minmax(0, 1fr) 132px;
-  }
-  :is(.account-table-head, .account-row) > :is(.column-group-heading, .account-group) { display: none; }
 }
 
 .account-table-head {
@@ -58,6 +27,75 @@
     box-shadow: inset 1px 0 0 rgba(190, 179, 157, 0.35);
     padding-left: 12px;
   }
+}
+
+.account-column-heading {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  padding-right: 9px;
+
+  .sort-heading {
+    flex: 1;
+    min-height: 30px;
+  }
+}
+
+.account-column-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-column-resize {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+
+  &::after {
+    position: absolute;
+    top: 6px;
+    right: 2px;
+    bottom: 6px;
+    width: 1px;
+    background: currentColor;
+    content: '';
+    opacity: 0.35;
+  }
+
+  &:hover, &:focus-visible, &:active {
+    background: rgba(127, 127, 127, 0.16);
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+}
+
+.account-column-popover {
+  --antd-arrow-background-color: var(--gate-surface);
+
+  .ant-popover-inner {
+    color: var(--gate-text);
+    background: var(--gate-surface);
+  }
+
+  .ant-popover-title {
+    color: var(--gate-text);
+  }
+}
+
+.account-column-options {
+  display: flex;
+  min-width: 144px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 .select-column {
@@ -101,13 +139,13 @@
 .account-list {
   min-height: 0;
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.15) transparent;
 
   &::-webkit-scrollbar {
     width: 6px;
+    height: 8px;
   }
   &::-webkit-scrollbar-thumb {
     background: rgba(0, 0, 0, 0.15);

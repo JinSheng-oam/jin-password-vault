@@ -72,7 +72,7 @@ export function Main() {
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
-  const [changeServerOpen, setChangeServerOpen] = useState(false);
+  const [changeServerMode, setChangeServerMode] = useState<'change' | 'relogin' | null>(null);
   const [selfhostOpen, setSelfhostOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [backupFileText, setBackupFileText] = useState('');
@@ -244,7 +244,7 @@ export function Main() {
       setGeneratorOpen(false);
       setHealthOpen(false);
       setRestoreOpen(false);
-      setChangeServerOpen(false);
+      setChangeServerMode(null);
       setSummaries([]);
       setQuery('');
       setSelectedGroup('');
@@ -838,7 +838,9 @@ export function Main() {
                           await vault.createLocalVault(master, davConfig);
                           setNewMasterPassword('');
                           setNewMasterConfirm('');
-                          setConfig({ ...config, password: '' });
+                          setConfig(davConfig
+                            ? { ...davConfig, password: '' }
+                            : { url: '', username: '', password: '', allowHttp: false });
                           setHasLocal(true);
                           setSetup(false);
                         })
@@ -1693,7 +1695,8 @@ export function Main() {
                   ToastAndroid.show(syncOutcome({...current, conflicts: current.conflicts.length}, view), ToastAndroid.SHORT);
                 });
               }}
-              onChangeServer={() => setChangeServerOpen(true)}
+              onChangeServer={() => setChangeServerMode('change')}
+              onRelogin={() => setChangeServerMode('relogin')}
               onReconnect={() =>
                 Alert.alert(
                   view.reconnectRequired ? '重新连接密码库？' : '重新连接？',
@@ -2401,13 +2404,14 @@ export function Main() {
           }}
         />
       ) : null}
-      {changeServerOpen ? (
+      {changeServerMode ? (
         <ChangeServerModal
           connection={config}
-          close={() => setChangeServerOpen(false)}
+          relogin={changeServerMode === 'relogin'}
+          close={() => setChangeServerMode(null)}
           onSaved={connection => {
             setConfig(connection);
-            setChangeServerOpen(false);
+            setChangeServerMode(null);
             Alert.alert('已更新同步连接', connection.url);
           }}
         />

@@ -4,6 +4,7 @@ import { buildExternalAiImportPrompt, parseAiImportResultText } from '../public/
 import { parseHeuristicAccounts } from '../public/preload/heuristic-import'
 import { GroupTabs } from './ui/GroupTabs'
 import { AccountList } from './ui/AccountList'
+import { AccountColumnSettings, readAccountColumns, saveAccountColumns, visibleAccountColumns } from './ui/AccountColumns'
 import { AccountInspector } from './ui/AccountInspector'
 import { GroupSidebar } from './ui/GroupSidebar'
 import React from 'react'
@@ -136,6 +137,12 @@ export function App() {
     return () => media.removeEventListener('change', update)
   }, [])
   const [detailOpen, setDetailOpen] = useState(false)
+  const [columnPreferences, setColumnPreferences] = useState(readAccountColumns)
+  const columns = useMemo(
+    () => visibleAccountColumns(columnPreferences.shown, sidebarCollapsed && !detailOpen),
+    [columnPreferences.shown, sidebarCollapsed, detailOpen]
+  )
+  useEffect(() => saveAccountColumns(columnPreferences), [columnPreferences])
   const [selectedId, setSelectedId] = useState('')
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [bulkGroup, setBulkGroup] = useState(undefined)
@@ -658,9 +665,9 @@ export function App() {
     }
   }
 
-  const sortButton = (field, label, className = '') => (
+  const sortButton = (field, label) => (
     <button
-      className={'sort-heading ' + className + (sort.field === field ? ' active' : '')}
+      className={'sort-heading' + (sort.field === field ? ' active' : '')}
       onClick={() => toggleSort(field)}
       aria-label={`按${label}${sort.field === field && sort.direction === 'asc' ? '降序' : '升序'}排序`}
     >
@@ -1057,6 +1064,12 @@ export function App() {
                 导出
               </Button>
 
+              <AccountColumnSettings
+                columns={columns}
+                onToggle={(id, shown) => setColumnPreferences(value => ({ ...value, shown: { ...value.shown, [id]: shown } }))}
+                onReset={() => setColumnPreferences({ shown: {}, widths: {} })}
+              />
+
               <Dropdown
                 menu={{
                   items: [
@@ -1179,38 +1192,24 @@ export function App() {
                   </div>
                 )}
 
-                {/* 表头 */}
-                <div className="account-table-head">
-                  <span className="select-column">
+                <AccountList
+                  columns={columns}
+                  widths={columnPreferences.widths}
+                  onResize={(id, width) => setColumnPreferences(value => ({ ...value, widths: { ...value.widths, [id]: width } }))}
+                  sortButton={sortButton}
+                  selection={
                     <Checkbox
                       checked={allVisibleSelected}
                       indeterminate={visibleSelectedCount > 0 && !allVisibleSelected}
                       onChange={(event) => toggleVisible(event.target.checked)}
                       aria-label="选择当前页全部账号"
                     />
-                  </span>
-                  {sortButton('title', '名称')}
-                  {sortButton('username', '用户名')}
-                  {sortButton('link', '网站 / 地址', 'column-url-heading')}
-                  <span className="column-group-heading">分组</span>
-                  {sortButton('lastUsedAt', '上次使用', 'column-last-used-heading')}
-                  {sidebarCollapsed && !detailOpen && (
-                    <>
-                      {sortButton('createAt', '创建时间', 'column-created-heading')}
-                      <span className="column-remark-heading">备注</span>
-                    </>
-                  )}
-                  <span className="actions-heading">操作</span>
-                </div>
-
-                {/* 账号列表行 */}
-                <AccountList
+                  }
                   model={{
                     pageAccounts,
                     viewTrash,
                     detailOpen,
                     snapshot,
-                    sidebarCollapsed,
                     trashList,
                     visibleAccounts,
                     query,

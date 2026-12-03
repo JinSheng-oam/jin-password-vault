@@ -18,6 +18,7 @@ import { PairingPanel } from './PairingPanel'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
 import { SelfhostDialog, downloadSyncBackup } from '../../src/SelfhostDialog'
+import { httpOrigin } from '../../public/webdav-presets'
 import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import SyncManagement from '../../src/SyncManagement'
@@ -828,12 +829,15 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           url={url}
           onSelect={(preset) => {
             setUrl(preset.url)
-            setAllowHttp(Boolean(preset.allowHttp))
+            if (httpOrigin(url) !== httpOrigin(preset.url)) setAllowHttp(false)
           }}
         />
         <Input
           value={url}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            if (httpOrigin(url) !== httpOrigin(event.target.value)) setAllowHttp(false)
+            setUrl(event.target.value)
+          }}
           placeholder="https://nas.example.com/dav/passwords/"
         />
         <div className="gate-two">
@@ -856,7 +860,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         </div>
 
         <div style={{ marginTop: 12 }}>
-          <Checkbox checked={allowHttp} onChange={(event) => setAllowHttp(event.target.checked)}>
+          <Checkbox disabled={!httpOrigin(url)} checked={allowHttp} onChange={(event) => setAllowHttp(event.target.checked)}>
             允许受信任局域网 HTTP（非加密传输）
           </Checkbox>
         </div>
@@ -874,7 +878,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           {syncStatus?.provider !== 'selfhost' && <Button
             type="primary"
             loading={busy}
-            disabled={!url || !username || !password}
+            disabled={!url || !username || !password || Boolean(httpOrigin(url) && !allowHttp)}
             onClick={saveWebdav}
           >
             {syncStatus?.enabled ? '验证并更新连接' : '启用同步'}
