@@ -1,21 +1,22 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Input, InputNumber, Modal, Select, Slider, Tooltip, message } from 'antd'
-import { KeyOutlined, PlusOutlined, QrcodeOutlined, SettingOutlined } from '@ant-design/icons'
+import { KeyOutlined, QrcodeOutlined, SettingOutlined } from '@ant-design/icons'
 import { extractTags, getPureRemark } from '../vault/tags'
 import { savedLocally } from '../../public/save-status'
 import { desk } from './desktop'
-import {
-  ENTRY_TYPES,
-  TOTP_ALGORITHMS,
-  URI_MATCH_MODES,
-  entryType,
-  normalizeTotpConfig,
-  typeLabel
-} from '../../public/entry-policy'
+import { entryType, typeLabel } from '../../public/entry-policy'
 import { evaluatePasswordStrength } from '../../public/password-health'
 import { parseTotpInput } from '../../public/totp-web'
 import { readTotpImage } from '../../src/totpImage'
-import { generatePassword } from '../../edge-extension/src/ui-api'
+import { generatePassword } from '../../web-shared/password-generator'
+import {
+  CustomFieldsEditor,
+  ENTRY_TYPE_OPTIONS,
+  NonLoginEntryFields,
+  PasskeysListEditor,
+  TotpConfigFields,
+  UriRulesEditor
+} from '../../web-shared/entry-fields'
 
 const STRENGTH_LEVELS = [
   { label: '极弱', color: '#cf1322' },
@@ -24,16 +25,6 @@ const STRENGTH_LEVELS = [
   { label: '较强', color: '#389e0d' },
   { label: '极强', color: '#15803d' }
 ]
-
-const ENTRY_TYPE_OPTIONS = ENTRY_TYPES.map((item) => ({ value: item, label: typeLabel({ templateType: item }) }))
-const MATCH_MODE_LABELS = {
-  domain: '主域名',
-  host: '主机名',
-  origin: '同源',
-  exact: '精确网址',
-  regex: '正则',
-  never: '从不匹配'
-}
 
 export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSaved }) {
   const [draft, setDraft] = useState({ templateType: entryType(value), ...value })
@@ -127,7 +118,6 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
     const name = typeof t === 'string' ? t : t.name
     return { value: name, label: `#${name}` }
   })
-  const totpConfig = normalizeTotpConfig(draft.totpConfig)
   const uris = Array.isArray(draft.uris) ? draft.uris : []
   const customFields = Array.isArray(draft.customFields) ? draft.customFields : []
 
@@ -316,142 +306,27 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
               )}
             </div>
             <label>TOTP 参数</label>
-            <div className="editor-input-with-action">
-              <Select
-                value={totpConfig.algorithm}
-                onChange={(algorithm) => set('totpConfig', { ...totpConfig, algorithm })}
-                options={TOTP_ALGORITHMS.map((value) => ({ value, label: value }))}
-                style={{ width: 110 }}
-              />
-              <Select
-                value={totpConfig.digits}
-                onChange={(digits) => set('totpConfig', { ...totpConfig, digits })}
-                options={[{ value: 6, label: '6 位' }, { value: 8, label: '8 位' }]}
-                style={{ width: 90 }}
-              />
-              <Input
-                type="number"
-                min={10}
-                max={300}
-                value={totpConfig.period}
-                onChange={(event) => set('totpConfig', { ...totpConfig, period: Number(event.target.value || 30) })}
-                suffix="秒"
-                style={{ width: 110 }}
-              />
-            </div>
+            <TotpConfigFields config={draft.totpConfig} onChange={(next) => set('totpConfig', next)} showSuffix />
             <label>主网址</label>
             <Input value={draft.link || ''} onChange={(event) => set('link', event.target.value)} placeholder="https://" />
             <label>附加网址</label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {uris.map((item, index) => (
-                <div key={index} className="editor-input-with-action">
-                  <Input
-                    value={item.uri || ''}
-                    placeholder="https://example.com"
-                    onChange={(event) => set('uris', uris.map((row, idx) => idx === index ? { ...row, uri: event.target.value } : row))}
-                  />
-                  <Select
-                    value={item.match || 'domain'}
-                    style={{ width: 110 }}
-                    onChange={(match) => set('uris', uris.map((row, idx) => idx === index ? { ...row, match } : row))}
-                    options={URI_MATCH_MODES.map((mode) => ({ value: mode, label: MATCH_MODE_LABELS[mode] || mode }))}
-                  />
-                  <Button onClick={() => set('uris', uris.filter((_, idx) => idx !== index))}>删</Button>
-                </div>
-              ))}
-              <Button icon={<PlusOutlined />} size="small" onClick={() => set('uris', [...uris, { uri: '', match: 'domain' }])}>
-                添加网址规则
-              </Button>
+              <UriRulesEditor uris={uris} onChange={(next) => set('uris', next)} />
             </div>
             {Array.isArray(draft.passkeys) && draft.passkeys.length > 0 && (
               <>
                 <label>通行密钥 ({draft.passkeys.length})</label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {draft.passkeys.map((item) => (
-                    <div key={item.id} className="editor-input-with-action">
-                      <Input
-                        readOnly
-                        value={`${item.rpId}${item.userName ? ` (${item.userName})` : ''}`}
-                      />
-                      <Button danger onClick={() => set('passkeys', draft.passkeys.filter((row) => row.id !== item.id))}>
-                        删
-                      </Button>
-                    </div>
-                  ))}
+                  <PasskeysListEditor passkeys={draft.passkeys} onChange={(next) => set('passkeys', next)} />
                 </div>
               </>
             )}
           </>
         )}
-        {currentType === 'card' && (
-          <>
-            <label>持卡人</label>
-            <Input value={draft.cardholder || ''} onChange={(event) => set('cardholder', event.target.value)} placeholder="姓名" />
-            <label>卡号</label>
-            <Input.Password value={draft.number || ''} onChange={(event) => set('number', event.target.value)} placeholder="银行卡或信用卡号" />
-            <label>有效期</label>
-            <div className="editor-input-with-action">
-              <Input value={draft.expMonth || ''} onChange={(event) => set('expMonth', event.target.value)} placeholder="月 (MM)" />
-              <Input value={draft.expYear || ''} onChange={(event) => set('expYear', event.target.value)} placeholder="年 (YYYY)" />
-            </div>
-            <label>安全码 / PIN</label>
-            <div className="editor-input-with-action">
-              <Input.Password value={draft.cvv || ''} onChange={(event) => set('cvv', event.target.value)} placeholder="CVV" />
-              <Input.Password value={draft.pin || ''} onChange={(event) => set('pin', event.target.value)} placeholder="PIN" />
-            </div>
-          </>
-        )}
-        {currentType === 'note' && (
-          <>
-            <label>笔记正文</label>
-            <Input.TextArea
-              rows={5}
-              value={draft.content || ''}
-              onChange={(event) => set('content', event.target.value)}
-              placeholder="恢复短语、许可证密钥或其他敏感说明"
-            />
-          </>
-        )}
-        {currentType === 'identity' && (
-          <>
-            <label>姓名</label>
-            <Input value={draft.fullName || ''} onChange={(event) => set('fullName', event.target.value)} placeholder="真实姓名" />
-            <label>证件号</label>
-            <Input.Password value={draft.idNumber || ''} onChange={(event) => set('idNumber', event.target.value)} placeholder="身份证 / 护照号" />
-            <label>电话</label>
-            <Input value={draft.phone || ''} onChange={(event) => set('phone', event.target.value)} placeholder="联系电话" />
-            <label>邮箱</label>
-            <Input value={draft.email || ''} onChange={(event) => set('email', event.target.value)} placeholder="联系邮箱" />
-            <label>地址</label>
-            <Input value={draft.address || ''} onChange={(event) => set('address', event.target.value)} placeholder="常用地址" />
-          </>
-        )}
+        <NonLoginEntryFields type={currentType} draft={draft} setField={set} />
         <label>自定义字段</label>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {customFields.map((field, index) => (
-            <div key={index} className="editor-input-with-action">
-              <Input
-                value={field.name || ''}
-                placeholder="字段名"
-                onChange={(event) => set('customFields', customFields.map((row, idx) => idx === index ? { ...row, name: event.target.value } : row))}
-              />
-              <Input
-                value={field.value || ''}
-                placeholder="字段值"
-                onChange={(event) => set('customFields', customFields.map((row, idx) => idx === index ? { ...row, value: event.target.value } : row))}
-              />
-              <Checkbox
-                checked={Boolean(field.hidden)}
-                onChange={(event) => set('customFields', customFields.map((row, idx) => idx === index ? { ...row, hidden: event.target.checked } : row))}
-              >
-                隐藏
-              </Checkbox>
-              <Button onClick={() => set('customFields', customFields.filter((_, idx) => idx !== index))}>删</Button>
-            </div>
-          ))}
-          <Button icon={<PlusOutlined />} size="small" onClick={() => set('customFields', [...customFields, { name: '', value: '', hidden: false }])}>
-            添加字段
-          </Button>
+          <CustomFieldsEditor fields={customFields} onChange={(next) => set('customFields', next)} />
         </div>
         <label>标签</label>
         <Select

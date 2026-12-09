@@ -1,16 +1,8 @@
 import { OneTimeCode } from '../../../src/OneTimeCode'
 import { callVault, copySensitiveText } from '../ui-api'
-import {
-  ENTRY_TYPES,
-  TOTP_ALGORITHMS,
-  URI_MATCH_MODES,
-  entryType,
-  isLoginEntry,
-  normalizeTotpConfig,
-  typeLabel
-} from '../../../public/entry-policy'
+import { entryType, isLoginEntry, typeLabel } from '../../../public/entry-policy'
 import React, { useEffect, useState } from 'react'
-import { Alert, Button, Checkbox, Input, Select, Tooltip, message } from 'antd'
+import { Alert, Button, Input, Select, Tooltip, message } from 'antd'
 import {
   PlusOutlined,
   CopyOutlined,
@@ -28,16 +20,15 @@ import {
   StarOutlined
 } from '@ant-design/icons'
 import { AccountMark } from '../../../web-shared/service-icons'
-
-const ENTRY_TYPE_OPTIONS = ENTRY_TYPES.map((value) => ({ value, label: typeLabel({ templateType: value }) }))
-const MATCH_MODE_LABELS = {
-  domain: '主域名',
-  host: '主机名',
-  origin: '同源',
-  exact: '精确网址',
-  regex: '正则',
-  never: '从不匹配'
-}
+import {
+  CustomFieldsEditor,
+  ENTRY_TYPE_OPTIONS,
+  MATCH_MODE_LABELS,
+  NonLoginEntryFields,
+  PasskeysListEditor,
+  TotpConfigFields,
+  UriRulesEditor
+} from '../../../web-shared/entry-fields'
 
 export function AccountInspector({ model, actions }) {
   const {
@@ -522,45 +513,14 @@ export function AccountInspector({ model, actions }) {
                 onChange={updateDraft('link')}
                 placeholder="https://example.com/login"
               />
-              <div className="editor-group-header">
-                <label>附加网址规则</label>
-                <Button
-                  type="link"
-                  size="small"
-                  icon={<PlusOutlined />}
-                  onClick={() => updateDraft('uris')([...(accountDraft.uris || []), { uri: '', match: 'domain' }])}
-                >
-                  添加网址
-                </Button>
-              </div>
-              {(accountDraft.uris || []).map((item, index) => (
-                <div key={index} className="editor-inline-new-group">
-                  <Input
-                    size="small"
-                    placeholder="https://..."
-                    value={item.uri}
-                    onChange={(event) => {
-                      const next = (accountDraft.uris || []).map((row, idx) => idx === index ? { ...row, uri: event.target.value } : row)
-                      updateDraft('uris')(next)
-                    }}
-                  />
-                  <Select
-                    size="small"
-                    value={item.match || 'domain'}
-                    onChange={(value) => {
-                      const next = (accountDraft.uris || []).map((row, idx) => idx === index ? { ...row, match: value } : row)
-                      updateDraft('uris')(next)
-                    }}
-                    options={URI_MATCH_MODES.map((mode) => ({ value: mode, label: MATCH_MODE_LABELS[mode] || mode }))}
-                  />
-                  <Button
-                    size="small"
-                    onClick={() => updateDraft('uris')((accountDraft.uris || []).filter((_, idx) => idx !== index))}
-                  >
-                    删
-                  </Button>
-                </div>
-              ))}
+              <UriRulesEditor
+                uris={accountDraft.uris}
+                onChange={updateDraft('uris')}
+                rowClassName="editor-inline-new-group"
+                size="small"
+                addButtonLabel="添加网址"
+                inlineHeader
+              />
               <label htmlFor="account-totp">TOTP 密钥 / otpauth:// URI</label>
               <Input
                 id="account-totp"
@@ -569,125 +529,39 @@ export function AccountInspector({ model, actions }) {
                 placeholder="Base32 密钥或 otpauth://totp/..."
                 autoComplete="off"
               />
-              <div className="editor-inline-new-group">
-                <Select
-                  size="small"
-                  value={normalizeTotpConfig(accountDraft.totpConfig).algorithm}
-                  onChange={(algorithm) => updateDraft('totpConfig')({ ...normalizeTotpConfig(accountDraft.totpConfig), algorithm })}
-                  options={TOTP_ALGORITHMS.map((value) => ({ value, label: value }))}
-                />
-                <Select
-                  size="small"
-                  value={normalizeTotpConfig(accountDraft.totpConfig).digits}
-                  onChange={(digits) => updateDraft('totpConfig')({ ...normalizeTotpConfig(accountDraft.totpConfig), digits })}
-                  options={[{ value: 6, label: '6 位' }, { value: 8, label: '8 位' }]}
-                />
-                <Input
-                  size="small"
-                  type="number"
-                  min={10}
-                  max={300}
-                  value={normalizeTotpConfig(accountDraft.totpConfig).period}
-                  onChange={(event) => updateDraft('totpConfig')({ ...normalizeTotpConfig(accountDraft.totpConfig), period: Number(event.target.value || 30) })}
-                />
-              </div>
+              <TotpConfigFields
+                config={accountDraft.totpConfig}
+                onChange={updateDraft('totpConfig')}
+                rowClassName="editor-inline-new-group"
+                size="small"
+              />
             </>
           )}
           {entryType(accountDraft) === 'login' && Array.isArray(accountDraft.passkeys) && accountDraft.passkeys.length > 0 && (
             <>
               <label>通行密钥 ({accountDraft.passkeys.length})</label>
-              {accountDraft.passkeys.map((item) => (
-                <div key={item.id} className="editor-inline-new-group">
-                  <Input
-                    size="small"
-                    readOnly
-                    value={`${item.rpId}${item.userName ? ` (${item.userName})` : ''}`}
-                  />
-                  <Button
-                    size="small"
-                    danger
-                    onClick={() => updateDraft('passkeys')((accountDraft.passkeys || []).filter((row) => row.id !== item.id))}
-                  >
-                    删
-                  </Button>
-                </div>
-              ))}
-            </>
-          )}
-          {entryType(accountDraft) === 'card' && (
-            <>
-              <label htmlFor="account-cardholder">持卡人</label>
-              <Input id="account-cardholder" value={accountDraft.cardholder || ''} onChange={updateDraft('cardholder')} />
-              <label htmlFor="account-number">卡号</label>
-              <Input.Password id="account-number" value={accountDraft.number || ''} onChange={updateDraft('number')} visibilityToggle />
-              <label htmlFor="account-exp-month">有效期 (月 / 年)</label>
-              <div className="editor-inline-new-group">
-                <Input id="account-exp-month" placeholder="MM" value={accountDraft.expMonth || ''} onChange={updateDraft('expMonth')} />
-                <Input id="account-exp-year" placeholder="YYYY" value={accountDraft.expYear || ''} onChange={updateDraft('expYear')} />
-              </div>
-              <label htmlFor="account-cvv">安全码 / PIN</label>
-              <div className="editor-inline-new-group">
-                <Input.Password id="account-cvv" placeholder="CVV" value={accountDraft.cvv || ''} onChange={updateDraft('cvv')} visibilityToggle />
-                <Input.Password id="account-pin" placeholder="PIN" value={accountDraft.pin || ''} onChange={updateDraft('pin')} visibilityToggle />
-              </div>
-            </>
-          )}
-          {entryType(accountDraft) === 'note' && (
-            <>
-              <label htmlFor="account-content">笔记正文</label>
-              <Input.TextArea id="account-content" rows={5} value={accountDraft.content || ''} onChange={updateDraft('content')} />
-            </>
-          )}
-          {entryType(accountDraft) === 'identity' && (
-            <>
-              <label htmlFor="account-fullname">姓名</label>
-              <Input id="account-fullname" value={accountDraft.fullName || ''} onChange={updateDraft('fullName')} />
-              <label htmlFor="account-idnumber">证件号</label>
-              <Input.Password id="account-idnumber" value={accountDraft.idNumber || ''} onChange={updateDraft('idNumber')} visibilityToggle />
-              <label htmlFor="account-phone">电话</label>
-              <Input id="account-phone" value={accountDraft.phone || ''} onChange={updateDraft('phone')} />
-              <label htmlFor="account-email">邮箱</label>
-              <Input id="account-email" value={accountDraft.email || ''} onChange={updateDraft('email')} />
-              <label htmlFor="account-address">地址</label>
-              <Input id="account-address" value={accountDraft.address || ''} onChange={updateDraft('address')} />
-            </>
-          )}
-          <div className="editor-group-header">
-            <label>自定义字段</label>
-            <Button
-              type="link"
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => updateDraft('customFields')([...(accountDraft.customFields || []), { name: '', value: '', hidden: false }])}
-            >
-              添加字段
-            </Button>
-          </div>
-          {(accountDraft.customFields || []).map((field, index) => (
-            <div key={index} className="editor-inline-new-group">
-              <Input
+              <PasskeysListEditor
+                passkeys={accountDraft.passkeys}
+                onChange={updateDraft('passkeys')}
+                rowClassName="editor-inline-new-group"
                 size="small"
-                placeholder="名称"
-                value={field.name}
-                onChange={(event) => updateDraft('customFields')((accountDraft.customFields || []).map((row, idx) => idx === index ? { ...row, name: event.target.value } : row))}
               />
-              <Input
-                size="small"
-                placeholder="值"
-                value={field.value}
-                onChange={(event) => updateDraft('customFields')((accountDraft.customFields || []).map((row, idx) => idx === index ? { ...row, value: event.target.value } : row))}
-              />
-              <Checkbox
-                checked={Boolean(field.hidden)}
-                onChange={(event) => updateDraft('customFields')((accountDraft.customFields || []).map((row, idx) => idx === index ? { ...row, hidden: event.target.checked } : row))}
-              >
-                隐藏
-              </Checkbox>
-              <Button size="small" onClick={() => updateDraft('customFields')((accountDraft.customFields || []).filter((_, idx) => idx !== index))}>
-                删
-              </Button>
-            </div>
-          ))}
+            </>
+          )}
+          <NonLoginEntryFields
+            type={entryType(accountDraft)}
+            draft={accountDraft}
+            setField={(field, val) => updateDraft(field)(val)}
+            rowClassName="editor-inline-new-group"
+            withIds
+          />
+          <CustomFieldsEditor
+            fields={accountDraft.customFields}
+            onChange={updateDraft('customFields')}
+            rowClassName="editor-inline-new-group"
+            size="small"
+            inlineHeader
+          />
           <label htmlFor="account-tags">标签（逗号分隔）</label>
           <Input
             id="account-tags"

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Button, Checkbox, Input, Slider, Tooltip } from 'antd'
 import { FontSizeOutlined, KeyOutlined, ReloadOutlined, VerticalAlignMiddleOutlined } from '@ant-design/icons'
+import { generateFromSources } from '../web-shared/password-generator'
 
 export default class RandomPassword extends React.Component {
   defaultSpecialCharacters = '!@#$%^&*()_+-=,.<>?/\\|[]{}:;"\'`~'
@@ -77,32 +78,7 @@ export default class RandomPassword extends React.Component {
       charTypes.includes('0-9') ? '0123456789' : '',
       charTypes.includes('*') ? this.state.specialCharacters : ''
     ].filter(Boolean)
-    if (sources.length === 0) return this.setState({ passwordValue: '' })
-    const sourceStr = sources.join('')
-    const passwordChars = sources
-      .slice(0, this.state.lengthValue)
-      .map(source => source[this.secureRandomIndex(source.length)])
-    while (passwordChars.length < this.state.lengthValue) {
-      passwordChars.push(sourceStr[this.secureRandomIndex(sourceStr.length)])
-    }
-    for (let i = passwordChars.length - 1; i > 0; i--) {
-      const targetIndex = this.secureRandomIndex(i + 1)
-      const current = passwordChars[i]
-      passwordChars[i] = passwordChars[targetIndex]
-      passwordChars[targetIndex] = current
-    }
-    this.setState({ passwordValue: passwordChars.join('') })
-  }
-
-  secureRandomIndex = (length) => {
-    if (length <= 1) return 0
-    const range = 0x100000000
-    const limit = range - (range % length)
-    const values = new Uint32Array(1)
-    do {
-      window.crypto.getRandomValues(values)
-    } while (values[0] >= limit)
-    return values[0] % length
+    this.setState({ passwordValue: generateFromSources(sources, this.state.lengthValue) })
   }
 
   handleReplay = () => {

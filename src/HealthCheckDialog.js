@@ -2,7 +2,7 @@ import { isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import { Alert, Button, Empty, Modal, Segmented, Spin, Tag } from 'antd'
 import { SafetyCertificateOutlined } from '@ant-design/icons'
-import { evaluatePasswordStrength } from '../public/password-health'
+import { analyzePasswordIssues } from '../public/password-health'
 
 const ISSUE_TYPES = {
   weak: { label: '弱密码', color: 'orange' },
@@ -72,54 +72,28 @@ export default class HealthCheckDialog extends React.Component {
     }
 
     const accounts = window.utools.db.allDocs('account/').filter(isLoginEntry)
-    const passwordOwners = new Map()
-    const missing = []
-    accounts.forEach(account => {
-      const base = {
-        id: account._id,
-        groupId: account.groupId,
-        title: decrypt(account.title) || '未命名帐号',
-        username: decrypt(account.username),
-        groupPath: readPath(account.groupId)
-      }
-      const password = decrypt(account.password)
-      if (!password) {
-        missing.push(base)
-        return
-      }
-      const owners = passwordOwners.get(password)
-      if (owners) owners.push(base)
-      else passwordOwners.set(password, [base])
-    })
-
-    const scoreCache = new Map()
-    const readScore = (password) => {
-      if (scoreCache.has(password)) return scoreCache.get(password)
-      let score = 3
-      try {
-        score = evaluatePasswordStrength(password).score
-      } catch (error) {
-        score = 3
-      }
-      scoreCache.set(password, score)
-      return score
-    }
-
-    const issues = []
-    passwordOwners.forEach((owners, password) => {
-      const score = readScore(password)
-      owners.forEach(owner => {
-        if (score <= 1) {
-          issues.push({ ...owner, type: 'weak', detail: '密码强度过低，容易被猜到或爆破' })
-        }
-        if (owners.length > 1) {
-          issues.push({ ...owner, type: 'reused', detail: '和另外 ' + (owners.length - 1) + ' 个帐号使用了相同密码' })
-        }
-      })
-    })
-    missing.forEach(owner => {
-      issues.push({ ...owner, type: 'empty', detail: '该帐号没有保存密码' })
-    })
+    const entries = accounts.map(account => ({
+      id: account._id,
+      groupId: account.groupId,
+      title: decrypt(account.title) || '未命名帐号',
+      username: decrypt(account.username),
+      groupPath: readPath(account.groupId),
+      password: decrypt(account.password)
+    }))
+    const analyzed = analyzePasswordIssues(entries)
+    const issues = analyzed.issues.map(({ entry, type, reuseCount }) => ({
+      id: entry.id,
+      groupId: entry.groupId,
+      title: entry.title,
+      username: entry.username,
+      groupPath: entry.groupPath,
+      type,
+      detail: type === 'weak'
+        ? '密码强度过低，容易被猜到或爆破'
+        : type === 'reused'
+          ? '和另外 ' + (reuseCount - 1) + ' 个帐号使用了相同密码'
+          : '该帐号没有保存密码'
+    }))
 
     const typeOrder = { weak: 0, reused: 1, empty: 2 }
     issues.sort((left, right) => {

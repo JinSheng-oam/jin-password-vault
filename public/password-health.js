@@ -83,5 +83,42 @@ function evaluatePasswordStrength(password) {
   return { score: calculatedScore, feedback };
 }
 
+/**
+ * 对一组已解密的登录条目统一执行弱密码 / 重复密码 / 空密码检测
+ */
+function analyzePasswordIssues(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const passwordOwners = new Map();
+  const emptyEntries = [];
+  for (const entry of list) {
+    const pwd = typeof entry?.password === 'string' ? entry.password : '';
+    if (!pwd) {
+      emptyEntries.push(entry);
+      continue;
+    }
+    const owners = passwordOwners.get(pwd);
+    if (owners) owners.push(entry);
+    else passwordOwners.set(pwd, [entry]);
+  }
+  const issues = [];
+  let weakCount = 0;
+  let reusedCount = 0;
+  passwordOwners.forEach((owners, pwd) => {
+    const evalResult = evaluatePasswordStrength(pwd);
+    const isWeak = evalResult.score <= 1;
+    const isReused = owners.length > 1;
+    if (isWeak) weakCount += owners.length;
+    if (isReused) reusedCount += owners.length;
+    for (const entry of owners) {
+      if (isWeak) issues.push({ entry, type: 'weak', score: evalResult.score, feedback: evalResult.feedback, reuseCount: owners.length });
+      if (isReused) issues.push({ entry, type: 'reused', score: evalResult.score, feedback: evalResult.feedback, reuseCount: owners.length });
+    }
+  });
+  for (const entry of emptyEntries) {
+    issues.push({ entry, type: 'empty', score: 0, feedback: '该账号未设置密码', reuseCount: 0 });
+  }
+  passwordOwners.clear();
+  return { total: list.length, weakCount, reusedCount, emptyCount: emptyEntries.length, issues };
+}
 
-module.exports = { evaluatePasswordStrength }
+module.exports = { evaluatePasswordStrength, analyzePasswordIssues }

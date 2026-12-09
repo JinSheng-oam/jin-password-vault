@@ -28,7 +28,7 @@ export interface VaultHealthReport {
 }
 
 export { evaluatePasswordStrength } from '../../public/password-health';
-import { evaluatePasswordStrength } from '../../public/password-health';
+import { analyzePasswordIssues } from '../../public/password-health';
 
 /**
  * 对已解密的账号列表进行全面安全健康检查与评分
@@ -53,86 +53,24 @@ export function analyzeVaultHealth(
     };
   }
 
-  const passwordMap = new Map<string, VaultDoc[]>();
-  const emptyAccounts: VaultDoc[] = [];
-
-  accounts.forEach(acc => {
-    const pwd = acc.password || '';
-    if (!pwd) {
-      emptyAccounts.push(acc);
-      return;
-    }
-    const existing = passwordMap.get(pwd);
-    if (existing) {
-      existing.push(acc);
-    } else {
-      passwordMap.set(pwd, [acc]);
-    }
-  });
-
-  const issues: HealthIssue[] = [];
-  let weakCount = 0;
-  let reusedCount = 0;
+  const analyzed = analyzePasswordIssues(accounts);
+  const issues: HealthIssue[] = analyzed.issues.map(({ entry: acc, type, feedback, reuseCount }) => ({
+    id: `${acc._id}-${type}`,
+    accountId: acc._id,
+    title: acc.title || '未命名账号',
+    username: acc.username || '',
+    groupId: acc.groupId,
+    type,
+    titleText: type === 'empty' ? '缺少密码' : type === 'weak' ? '弱密码警告' : '跨账号重复复用',
+    detail: type === 'empty'
+      ? '该账号未设置密码凭据，无法提供身份保护'
+      : type === 'weak'
+        ? feedback
+        : `与另外 ${reuseCount - 1} 个账号共用了相同密码`,
+    severity: type === 'reused' ? 'warning' : 'danger',
+  }));
+  const { weakCount, reusedCount, emptyCount } = analyzed;
   let noTotpCount = 0;
-  const emptyCount = emptyAccounts.length;
-
-  // 1. 空密码检测
-  emptyAccounts.forEach(acc => {
-    issues.push({
-      id: `${acc._id}-empty`,
-      accountId: acc._id,
-      title: acc.title || '未命名账号',
-      username: acc.username || '',
-      groupId: acc.groupId,
-      type: 'empty',
-      titleText: '缺少密码',
-      detail: '该账号未设置密码凭据，无法提供身份保护',
-      severity: 'danger',
-    });
-  });
-
-  // 2. 弱密码与重复密码检测
-  passwordMap.forEach((matchedDocs, pwd) => {
-    const evalResult = evaluatePasswordStrength(pwd);
-    const isWeak = evalResult.score <= 1;
-    const isReused = matchedDocs.length > 1;
-
-    if (isWeak) {
-      weakCount += matchedDocs.length;
-    }
-    if (isReused) {
-      reusedCount += matchedDocs.length;
-    }
-
-    matchedDocs.forEach(acc => {
-      if (isWeak) {
-        issues.push({
-          id: `${acc._id}-weak`,
-          accountId: acc._id,
-          title: acc.title || '未命名账号',
-          username: acc.username || '',
-          groupId: acc.groupId,
-          type: 'weak',
-          titleText: '弱密码警告',
-          detail: evalResult.feedback,
-          severity: 'danger',
-        });
-      }
-      if (isReused) {
-        issues.push({
-          id: `${acc._id}-reused`,
-          accountId: acc._id,
-          title: acc.title || '未命名账号',
-          username: acc.username || '',
-          groupId: acc.groupId,
-          type: 'reused',
-          titleText: '跨账号重复复用',
-          detail: `与另外 ${matchedDocs.length - 1} 个账号共用了相同密码`,
-          severity: 'warning',
-        });
-      }
-    });
-  });
 
   // 3. TOTP / 双重认证覆盖率检测（针对常规登录账号）
   accounts.forEach(acc => {

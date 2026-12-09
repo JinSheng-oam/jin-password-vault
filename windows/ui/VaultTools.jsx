@@ -21,7 +21,7 @@ import {
   ReloadOutlined,
   SafetyCertificateOutlined
 } from '@ant-design/icons'
-import { generatePassword } from '../../edge-extension/src/ui-api'
+import { estimatePasswordEntropy, generatePassword } from '../../web-shared/password-generator'
 import { desk } from './desktop'
 import { AccountMark } from './AccountMark'
 
@@ -128,28 +128,7 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
     }
   }, [mode, account?.id])
 
-  // --- 密码强度评估与熵值估算 ---
-  const poolSize = useMemo(() => {
-    let size = 0
-    if (options.uppercase) size += 26
-    if (options.lowercase) size += 26
-    if (options.numbers) size += 10
-    if (options.symbols) size += 17
-    if (options.excludeAmbiguous) size = Math.max(1, size - 8)
-    return size
-  }, [options])
-
-  const entropyBits = useMemo(() => {
-    if (!poolSize || !options.length) return 0
-    return Math.round(options.length * Math.log2(poolSize))
-  }, [options.length, poolSize])
-
-  const strengthInfo = useMemo(() => {
-    if (entropyBits >= 90) return { label: '极强', status: 'very-strong', percent: 100 }
-    if (entropyBits >= 65) return { label: '强', status: 'strong', percent: 75 }
-    if (entropyBits >= 45) return { label: '一般', status: 'medium', percent: 50 }
-    return { label: '较弱', status: 'weak', percent: 25 }
-  }, [entropyBits])
+  const { entropyBits, strength: strengthInfo } = useMemo(() => estimatePasswordEntropy(options), [options])
 
   // --- 健康检查分组统计 ---
   const issues = report?.issues || []

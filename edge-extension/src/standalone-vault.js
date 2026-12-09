@@ -20,7 +20,7 @@ import {
   normalizeUrisInput
 } from '../../public/entry-policy'
 import { parseTotpInput, totpCode } from '../../public/totp-web'
-import { evaluatePasswordStrength } from '../../public/password-health'
+import { analyzePasswordIssues } from '../../public/password-health'
 import { entryTags, normalizeTags } from '../../public/entry-tags'
 import { browserLoginKey, planBrowserImport, selectBrowserImports } from '../../public/browser-import-plan'
 import { readBrowserPasswordCsv } from '../../public/preload/browser-import'
@@ -1077,19 +1077,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }
     if (method === 'tools.health') {
       const accounts = documents().filter(doc => doc._id.startsWith('account/') && isLoginEntry(doc))
-      const passwords = new Map(); const issues = []
-      for (const doc of accounts) {
-        const account = await view(doc)
-        const password = await decodeField(doc.password)
-        if (!password) issues.push({ id: account.id, title: account.title, type: 'empty', detail: '本库未保存密码' })
-        else {
-          if (evaluatePasswordStrength(password).score <= 1) issues.push({ id: account.id, title: account.title, type: 'weak', detail: '密码强度较低' })
-          const owners = passwords.get(password) || []; owners.push(account); passwords.set(password, owners)
-        }
+      const entries = await Promise.all(accounts.map(async doc => ({ ...(await view(doc)), password: await decodeField(doc.password) })))
+      const { issues } = analyzePasswordIssues(entries)
+      return {
+        total: accounts.length,
+        issues: issues.map(({ entry, type, reuseCount }) => ({
+          id: entry.id,
+          title: entry.title,
+          type,
+          detail: type === 'empty' ? '本库未保存密码' : type === 'weak' ? '密码强度较低' : '与另外 ' + (reuseCount - 1) + ' 个账号使用相同密码'
+        }))
       }
-      passwords.forEach(owners => { if (owners.length > 1) owners.forEach(account => issues.push({ id: account.id, title: account.title, type: 'reused', detail: '与另外 ' + (owners.length - 1) + ' 个账号使用相同密码' })) })
-      passwords.clear()
-      return { total: accounts.length, issues }
     }
     if (method === 'trash.list') {
       const shared = maintenance.rows(local.state, 'recovery/').filter(item => item.original._id.startsWith('account/')).map(item => ({ trashId: item._id, doc: item.original, deletedAt: item.deletedAt }))
