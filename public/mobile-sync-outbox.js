@@ -121,4 +121,24 @@ function retryOutbox (outbox, ids) {
   return result
 }
 
-module.exports = { collectLocalChanges, emptyOutbox, normalizeOutbox, appendOutbox, appendOutboxSync, seedSnapshotOutbox, seedSnapshotOutboxSync, acknowledgeOutbox, retryOutbox }
+function prepareSyncOutbox (outbox) {
+  const queued = normalizeOutbox(outbox)
+  return {
+    changed: queued.entries.length > 0,
+    outboxIds: queued.entries.map(entry => entry.id),
+    outboxEntries: queued.entries
+  }
+}
+
+function commitSyncOutbox (outbox, ids, uploaded) {
+  const queued = normalizeOutbox(outbox)
+  return uploaded ? acknowledgeOutbox(queued, ids) : queued
+}
+
+function retryAllOutbox (outbox) {
+  const queued = normalizeOutbox(outbox)
+  if (!queued.entries.length) return null
+  return retryOutbox(queued, queued.entries.map(entry => entry.id))
+}
+
+module.exports = { collectLocalChanges, emptyOutbox, normalizeOutbox, appendOutbox, appendOutboxSync, seedSnapshotOutbox, seedSnapshotOutboxSync, acknowledgeOutbox, retryOutbox, prepareSyncOutbox, commitSyncOutbox, retryAllOutbox }

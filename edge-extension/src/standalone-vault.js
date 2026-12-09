@@ -371,8 +371,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
             : await detectBrowserClientIdentity(clientOptions?.platform || (credentialStorage ? 'Windows' : ''))
           const merged = maintenance.recordSyncCursor(core.merge(local.state, remoteState), remoteState, local.deviceId, clientIdentity.name, syncStatus().syncMode, undefined, { platform: clientIdentity.platform })
           await persist({ ...local, state: merged }, expected, revision)
-          const queued = outbox.normalizeOutbox(local.outbox)
-          return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
+          return { merged, remoteState, remoteJournal: remote, ...outbox.prepareSyncOutbox(local.outbox) }
         },
         writeRemote: async (prepared, remote) => {
           const published = await journal.publishJournal({remote, transport: remoteTransport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encryptJournal(value, state, expected, revision), randomId})
@@ -385,8 +384,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         invalidateRemoteCache: () => remoteTransport.invalidateCache?.(),
         commit: async (prepared, remote, context) => {
           const unchanged = core.stable(local.state) === core.stable(prepared.merged)
-          const queued = outbox.normalizeOutbox(local.outbox)
-          const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
+          const remaining = outbox.commitSyncOutbox(local.outbox, prepared.outboxIds, context.uploaded)
           epochTakeoverRequired = false
           await persist({ ...local, outbox: remaining, remoteCursor: prepared.remoteCursor || remote.cursor || local.remoteCursor, pending: remaining.entries.length, lastSuccess: Date.now() }, expected, revision, { preserveOutbox: true })
           if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
@@ -397,10 +395,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           remoteCache = {}
           error = failure.message
           epochTakeoverRequired = failure?.code === 'SYNC_EPOCH_TAKEOVER'
-          if (classifyError(failure).retry && local?.outbox?.entries?.length) {
-            const retried = outbox.retryOutbox(local.outbox, local.outbox.entries.map(entry => entry.id))
-            await persist({ ...local, outbox: retried, pending: retried.entries.length }, expected, revision, { preserveOutbox: true })
-          }
+          const retried = classifyError(failure).retry ? outbox.retryAllOutbox(local?.outbox) : null
+          if (retried) await persist({ ...local, outbox: retried, pending: retried.entries.length }, expected, revision, { preserveOutbox: true })
           return true
         }
       })
@@ -1131,16 +1127,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         if (!params.confirmed || params.revision !== (local.managementRevision || 0)) throw new Error('密码库已变化或尚未确认，请重新预览')
         return rpc('backup.importEncrypted', params)
       }
-      if (params.action === 'status') {
-        const result = maintenance.inspect(local, local.deviceId)
-        const rows = maintenance.rows(local.state, 'recovery/')
-        for (const row of result.recovery) { const doc = rows.find(item => item._id === row.id).original; row.title = doc.name || await decodeField(doc.title) }
-        return result
-      }
-      if (params.action === 'preview') {
-        const { rows, ...meta } = maintenance.preview(local, params)
-        return { ...meta, items: await Promise.all(rows.map(async row => ({ id: row.id, title: row.doc.name || await decodeField(row.doc.title), type: entryType(row.doc) }))) }
-      }
+      if (params.action === 'status') return maintenance.inspectWithTitles(local, local.deviceId, doc => decodeField(doc.title))
+      if (params.action === 'preview') return maintenance.previewWithTitles(local, params, doc => decodeField(doc.title))
       await persist(maintenance.apply(local, local.deviceId, params))
       schedule()
       return maintenance.inspect(local, local.deviceId)

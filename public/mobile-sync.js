@@ -454,8 +454,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           transaction({ ...current, state: merged, pending: current.pending || 0 }, nextDocs, null, false, !docsChanged, prevDocs)
           if (docsChanged) onChanged()
           const saved = load()
-          const queued = readOutbox(saved)
-          return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
+          return { merged, remoteState, remoteJournal: remote, ...outbox.prepareSyncOutbox(readOutbox(saved)) }
         },
         writeRemote: async (prepared, remote) => {
           const published = await journal.publishJournal({remote, transport, state: prepared.merged, outboxEntries: prepared.outboxEntries, encode: (value, state) => encodeJournal(value, state, key), randomId})
@@ -468,8 +467,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         invalidateRemoteCache: () => transport.invalidateCache?.(),
         commit: (prepared, remote, context) => {
           const latest = load()
-          const queued = readOutbox(latest)
-          const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued
+          const remaining = outbox.commitSyncOutbox(readOutbox(latest), prepared.outboxIds, context.uploaded)
           const unchanged = core.stable(latest.state) === core.stable(prepared.merged)
           save({ ...latest, outboxEnvelope: sealOutbox(latest, remaining), remoteCursor: prepared.remoteCursor || remote.cursor || latest.remoteCursor, pending: remaining.entries.length, lastSuccess: Date.now() })
           if (context.mode === 'bidirectional' && (!unchanged || remaining.entries.length)) schedule()
@@ -481,9 +479,8 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           status.error = error.message
           if (classifyError(error).retry) {
             const latest = load()
-            const queued = readOutbox(latest)
-            const retried = outbox.retryOutbox(queued, queued.entries.map(entry => entry.id))
-            if (retried.entries.length) save({ ...latest, outboxEnvelope: sealOutbox(latest, retried), pending: retried.entries.length })
+            const retried = outbox.retryAllOutbox(readOutbox(latest))
+            if (retried) save({ ...latest, outboxEnvelope: sealOutbox(latest, retried), pending: retried.entries.length })
           }
           return true
         }

@@ -347,4 +347,24 @@ function apply (local, deviceId, params) {
   } else throw new Error('不支持的同步维护操作')
   return { ...local, state, pending: (local.pending || 0) + 1 }
 }
-module.exports = { stats, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, deviceList, isDeviceRetired, changed, inspect, apply, differences, selectable, preview, formatDeviceLabel }
+async function inspectWithTitles (local, deviceId, readTitle) {
+  const result = inspect(local, deviceId)
+  const recoveryRows = rows(local.state, 'recovery/')
+  for (const row of result.recovery) {
+    const doc = recoveryRows.find(item => item._id === row.id).original
+    row.title = doc.name || (await readTitle(doc)) || ''
+  }
+  return result
+}
+
+async function previewWithTitles (local, params, readTitle) {
+  const { rows: previewRows, ...meta } = preview(local, params)
+  const items = await Promise.all(previewRows.map(async row => ({
+    id: row.id,
+    title: row.doc.name || (await readTitle(row.doc)) || '',
+    type: row.doc.templateType || 'login'
+  })))
+  return { ...meta, items }
+}
+
+module.exports = { stats, heartbeat, contentClock, recordSyncCursor, snapshot, mergeSnapshots, restore, checkpoint, recoveryRestore, rows, deviceList, isDeviceRetired, changed, inspect, inspectWithTitles, apply, differences, selectable, preview, previewWithTitles, formatDeviceLabel }

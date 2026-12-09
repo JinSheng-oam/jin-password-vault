@@ -893,17 +893,14 @@ class VaultController {
       this.assert(generation);
       if (!this.local) { throw new Error('密码库已锁定'); }
       if (params.action === 'status') {
-        const result = maintenance.inspect(this.local, this.local.deviceId);
-        const rows: { _id: string; original: VaultDoc }[] = maintenance.rows(this.local.state, 'recovery/');
-        for (const row of result.recovery) { const doc = rows.find(item => item._id === row.id)!.original; row.title = doc.name || (await this.summary(doc)).title || ''; }
+        const result = await maintenance.inspectWithTitles(this.local, this.local.deviceId, async (doc: VaultDoc) => (await this.summary(doc)).title || '');
         this.assert(generation);
         return result;
       }
       if (params.action === 'preview') {
-        const result = maintenance.preview(this.local, params);
-        const items = await Promise.all((result.rows as {id: string; doc: VaultDoc}[]).map(async row => ({id: row.id, title: row.doc.name || (await this.summary(row.doc)).title || '', type: row.doc.templateType || 'login'})));
+        const result = await maintenance.previewWithTitles(this.local, params, async (doc: VaultDoc) => (await this.summary(doc)).title || '');
         this.assert(generation);
-        return {revision: result.revision, offset: result.offset, total: result.total, items};
+        return result;
       }
       await this.persist(maintenance.apply(this.local, this.local.deviceId, params), generation);
       this.schedule();
@@ -1394,8 +1391,7 @@ class VaultController {
             merged = maintenance.recordSyncCursor(core.merge(this.local.state, remoteState), remoteState, this.local.deviceId, deviceLabel, this.syncMode(), undefined, { platform: 'Android' });
             await this.persist({ ...this.local, state: merged }, generation);
           });
-          const queued = outbox.normalizeOutbox(this.local?.outbox);
-          return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map((entry: {id: string}) => entry.id), outboxEntries: queued.entries };
+          return { merged, remoteState, remoteJournal: remote, ...outbox.prepareSyncOutbox(this.local?.outbox) };
         },
         writeRemote: async (prepared: PreparedSync, remote: Remote) => {
           const published = await journal.publishJournal({
@@ -1419,8 +1415,7 @@ class VaultController {
             throw new Error('密码库已锁定');
           }
           const unchanged = core.stable(this.local.state) === core.stable(prepared.merged);
-          const queued = outbox.normalizeOutbox(this.local.outbox);
-          const remaining = context.uploaded ? outbox.acknowledgeOutbox(queued, prepared.outboxIds) : queued;
+          const remaining = outbox.commitSyncOutbox(this.local.outbox, prepared.outboxIds, context.uploaded);
           await this.persist(
             {
               ...this.local,
@@ -1441,14 +1436,12 @@ class VaultController {
           this.error = error instanceof Error ? error.message : '同步失败';
           this.reconnectRequired = code === 'SYNC_GENERATION_CHANGED';
           this.epochTakeoverRequired = code === 'SYNC_EPOCH_TAKEOVER';
-          const queued = outbox.normalizeOutbox(this.local?.outbox);
-          if (queued.entries.length && classifyError(error).retry) {
+          if (classifyError(error).retry && outbox.normalizeOutbox(this.local?.outbox).entries.length) {
             return this.queue(async () => {
               this.assert(generation);
               if (!this.local) return false;
-              const latest = outbox.normalizeOutbox(this.local.outbox);
-              const retried = outbox.retryOutbox(latest, latest.entries.map((entry: {id: string}) => entry.id));
-              await this.persist({...this.local, outbox: retried, pending: retried.entries.length}, generation, {preserveOutbox: true});
+              const retried = outbox.retryAllOutbox(this.local.outbox);
+              if (retried) await this.persist({...this.local, outbox: retried, pending: retried.entries.length}, generation, {preserveOutbox: true});
               return true;
             });
           }
