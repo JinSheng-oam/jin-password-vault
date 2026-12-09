@@ -1,17 +1,12 @@
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const webpack = require('webpack')
-const { chromium } = require('@playwright/test')
+const { bundleUiFixture, launchTestBrowser } = require('./fixtures/ui-test-helpers')
 
 async function main () {
   const root = path.resolve(__dirname, '..')
   const out = path.join(root, 'tmp', 'account-drag-ui')
-  const config = require('../webpack.config')
-  await new Promise((resolve, reject) => {
-    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/account-drag-ui.js'), output: { path: out, filename: 'ui.js', publicPath: 'http://account-drag.test/' }, plugins: [], optimization: { minimize: false } })
-    compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
-  })
-  const browser = await chromium.launch({ headless: true })
+  await bundleUiFixture(path.join(__dirname, 'fixtures/account-drag-ui.js'), out, 'http://account-drag.test/')
+  const browser = await launchTestBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
     const errors = []

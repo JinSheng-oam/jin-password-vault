@@ -174,15 +174,6 @@ export function createAppStyles(tc: SemanticColors) {
     color: C.ink,
     lineHeight: 22,
   },
-  groupCaption: { fontSize: 12, color: C.muted, lineHeight: 18, marginTop: 2 },
-  addBar: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 10,
-    backgroundColor: C.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: C.line,
-  },
   switchRow: {
     flexDirection: 'row',
     gap: 12,
@@ -398,17 +389,6 @@ export function createAppStyles(tc: SemanticColors) {
     borderColor: C.line,
     gap: 12,
   },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 46,
-    paddingVertical: 4,
-  },
-  settingRowContent: {
-    flex: 1,
-    marginRight: 10,
-  },
   settingRowTitle: {
     fontSize: 15,
     fontWeight: '600',
@@ -418,24 +398,6 @@ export function createAppStyles(tc: SemanticColors) {
     fontSize: 12.5,
     color: C.muted,
     marginTop: 2,
-    lineHeight: 18,
-  },
-  warningCallout: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: C.warningSurface,
-    borderWidth: 1,
-    borderColor: C.warningBorder,
-    gap: 4,
-  },
-  warningCalloutTitle: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: C.warning,
-  },
-  warningCalloutText: {
-    fontSize: 12.5,
-    color: C.warning,
     lineHeight: 18,
   },
   syncSummaryCard: {
@@ -468,39 +430,6 @@ export function createAppStyles(tc: SemanticColors) {
     fontSize: 12,
     color: C.muted,
     marginTop: 2,
-  },
-  themeSelectorRow: {
-    flexDirection: 'row',
-    backgroundColor: C.soft,
-    borderRadius: 12,
-    padding: 4,
-    gap: 6,
-  },
-  themeSegment: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-  },
-  themeSegmentActive: {
-    backgroundColor: C.surface,
-    elevation: 2,
-    shadowColor: '#000000',
-    shadowOpacity: 0.08,
-    shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 3,
-  },
-  themeSegmentText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: C.muted,
-  },
-  themeSegmentTextActive: {
-    color: C.primary,
-    fontWeight: '700',
   },
   settingCardDivider: {
     height: 1,
@@ -568,33 +497,6 @@ export function createAppStyles(tc: SemanticColors) {
     height: 10,
     borderRadius: 5,
     backgroundColor: C.primary,
-  },
-  qualitySelectorRow: {
-    flexDirection: 'row',
-    gap: 6,
-    backgroundColor: C.soft,
-    borderRadius: 10,
-    padding: 4,
-  },
-  qualitySegment: {
-    flex: 1,
-    minHeight: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-  },
-  qualitySegmentActive: {
-    backgroundColor: C.surface,
-    elevation: 1,
-  },
-  qualitySegmentText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: C.muted,
-  },
-  qualitySegmentTextActive: {
-    color: C.primary,
-    fontWeight: '700',
   },
   });
 }

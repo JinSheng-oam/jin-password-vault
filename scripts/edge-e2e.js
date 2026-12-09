@@ -5,6 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { chromium, expect } = require('@playwright/test')
 const { screenshot, refreshOnForeground } = require('./fixtures/edge-e2e-helpers')
+const { resolveBrowserExecutable } = require('./fixtures/ui-test-helpers')
 const { createEdgeBridge } = require('../public/edge-bridge.js')
 
 const root = path.resolve(__dirname, '..')
@@ -43,32 +44,6 @@ const editCaptureField = async (page, name, value) => {
   await clickCaptureControl(page, name, 'textbox')
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.insertText(value)
-}
-
-const resolveBrowserExecutable = () => {
-  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
-    return process.env.UTPM_TEST_BROWSER_EXECUTABLE
-  }
-  const candidates = [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/microsoft-edge',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium'
-  ]
-  for (const candidate of candidates) {
-    try {
-      if (candidate && fs.existsSync(candidate)) return candidate
-    } catch (_) {}
-  }
-  return undefined
 }
 
 const run = async () => {

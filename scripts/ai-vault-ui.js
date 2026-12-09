@@ -1,30 +1,12 @@
 const path = require('node:path')
-
 const assert = require('node:assert/strict')
-const webpack = require('webpack')
-const { chromium } = require('@playwright/test')
+const { bundleUiFixture, launchTestBrowser } = require('./fixtures/ui-test-helpers')
 
 async function main () {
   const root = path.resolve(__dirname, '..')
   const out = path.join(root, 'artifacts', 'qa', 'ai-vault')
-  const config = require('../webpack.config')
-  await new Promise((resolve, reject) => {
-    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/ai-vault-ui.js'), output: { path: out, filename: 'ui.js', publicPath: 'http://ai-vault.test/' }, plugins: [], optimization: { minimize: false } })
-    compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
-  })
-  let browser
-  try {
-    browser = await chromium.launch({ headless: true })
-  } catch (err) {
-    if (process.platform !== 'win32') throw err
-    for (const channel of ['msedge', 'chrome']) {
-      try {
-        browser = await chromium.launch({ headless: true, channel })
-        break
-      } catch (_) {}
-    }
-    if (!browser) throw err
-  }
+  await bundleUiFixture(path.join(__dirname, 'fixtures/ai-vault-ui.js'), out, 'http://ai-vault.test/')
+  const browser = await launchTestBrowser()
   try {
     for (const viewport of [{ width: 800, height: 600 }, { width: 683, height: 358 }, { width: 360, height: 600 }]) {
       const page = await browser.newPage({ viewport })

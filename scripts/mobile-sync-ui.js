@@ -2,43 +2,15 @@ const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const webpack = require('webpack')
-const { chromium } = require('@playwright/test')
-
-const resolveBrowserExecutable = () => {
-  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) {
-    return process.env.UTPM_TEST_BROWSER_EXECUTABLE
-  }
-  const candidates = [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/microsoft-edge',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium-browser'
-  ]
-  return candidates.find(candidate => fs.existsSync(candidate))
-}
+const { bundleUiFixture, launchTestBrowser } = require('./fixtures/ui-test-helpers')
 
 async function main () {
   const root = path.resolve(__dirname, '..')
   const out = process.env.UTPM_SYNC_UI_OUTPUT_DIR
     ? path.resolve(process.env.UTPM_SYNC_UI_OUTPUT_DIR)
     : path.join(root, 'artifacts', 'qa', 'mobile-sync')
-  const config = require('../webpack.config')
-  await new Promise((resolve, reject) => {
-    const compiler = webpack({ ...config, mode: 'development', devtool: false, entry: path.join(__dirname, 'fixtures/mobile-sync-ui.js'), output: { path: out, filename: 'ui.js' }, plugins: [], optimization: { minimize: false } })
-    compiler.run((error, stats) => compiler.close(() => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()))
-  })
-  const executablePath = resolveBrowserExecutable()
-  const launchOptions = { headless: true }
-  if (executablePath) launchOptions.executablePath = executablePath
-  const browser = await chromium.launch(launchOptions)
+  await bundleUiFixture(path.join(__dirname, 'fixtures/mobile-sync-ui.js'), out)
+  const browser = await launchTestBrowser()
   try {
     const pairingCode = 'utpm-pair:' + crypto.randomBytes(450).toString('base64url')
     for (const scenario of [{ unlocked: false, lock: false }, { unlocked: true, lock: false }, { unlocked: false, lock: true }]) {

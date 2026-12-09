@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { resolveBrowserExecutable } = require('./fixtures/ui-test-helpers')
 
 const root = path.resolve(__dirname, '..')
 const dist = path.join(root, 'dist-edge')
@@ -19,15 +20,7 @@ const outputPath = path.join(artifacts, `utools-password-manager-edge-v${manifes
 const signingRoot = process.env.EDGE_CRX_KEY_DIR || path.join(process.env.LOCALAPPDATA || process.env.APPDATA || os.homedir(), '墨匣', 'edge-signing')
 const keyPath = path.join(signingRoot, 'edge-extension-pkcs8.pem')
 
-const browserCandidates = [
-  process.env.EDGE_BROWSER_PATH,
-  path.join(process.env['ProgramFiles(x86)'] || '', 'Microsoft Edge', 'Application', 'msedge.exe'),
-  path.join(process.env.ProgramFiles || '', 'Microsoft Edge', 'Application', 'msedge.exe'),
-  path.join(process.env.ProgramFiles || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-  path.join(process.env['ProgramFiles(x86)'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe')
-].filter(Boolean)
-
-const findBrowser = () => browserCandidates.find(candidate => fs.existsSync(candidate))
+const findBrowser = () => (process.env.EDGE_BROWSER_PATH && fs.existsSync(process.env.EDGE_BROWSER_PATH) ? process.env.EDGE_BROWSER_PATH : resolveBrowserExecutable())
 
 const ensureSigningKey = () => {
   fs.mkdirSync(signingRoot, { recursive: true })

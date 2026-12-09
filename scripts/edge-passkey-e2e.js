@@ -5,31 +5,10 @@ const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { chromium, expect } = require('@playwright/test')
+const { resolveBrowserExecutable } = require('./fixtures/ui-test-helpers')
 
 const root = path.resolve(__dirname, '..')
 const extensionPath = path.join(root, 'dist-edge')
-
-const resolveBrowserExecutable = () => {
-  if (process.env.UTPM_TEST_BROWSER_EXECUTABLE) return process.env.UTPM_TEST_BROWSER_EXECUTABLE
-  const candidates = [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Edge/Application/msedge.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'),
-    '/usr/bin/microsoft-edge',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium'
-  ]
-  return candidates.find((candidate) => {
-    try {
-      return Boolean(candidate && fs.existsSync(candidate))
-    } catch (_) {
-      return false
-    }
-  })
-}
 
 const clickPasskeyControl = async (page, name, role) => {
   const roles = Array.isArray(role) ? role : [role]
