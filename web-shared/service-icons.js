@@ -1,6 +1,6 @@
 import React from 'react'
 
-// 高保真原生矢量彩色品牌图标库，对齐 Windows 客户端设计
+// 高保真原生矢量彩色品牌图标库（Windows 客户端与 Edge 扩展共享）
 export function GmailIcon ({ size = 20, className = '' }) {
   return (
     <svg className={className} width={size} height={size} viewBox='0 0 24 24' fill='none'>
@@ -242,47 +242,46 @@ export function VaultBoxIcon ({ size = 18, color = 'currentColor', className = '
   )
 }
 
-// 智能匹配账号对应的服务图标
+const SERVICE_ICON_RULES = [
+  [/gmail|google/, GmailIcon],
+  [/outlook|hotmail|live\.com|office/, OutlookIcon],
+  [/qq\.com|qq邮箱/, QqMailIcon],
+  [/163|126|网易邮箱|yeah\.net/, NetEaseMailIcon],
+  [/github/, GitHubIcon],
+  [/gitlab/, GitLabIcon],
+  [/docker/, DockerIcon],
+  [/tencent|腾讯云/, TencentCloudIcon],
+  [/aliyun|阿里云/, AliyunIcon],
+  [/群晖|synology/, SynologyIcon],
+  [/极空间|zspace/, ZSpaceIcon],
+  [/飞牛|fnos/, FnosIcon],
+  [/招商银行|cmbchina|cmb/, CmbBankIcon],
+  [/工商银行|icbc/, IcbcBankIcon],
+  [/alipay|支付宝/, AlipayIcon],
+  [/wechat|weixin|微信/, WeChatPayIcon],
+  [/jd\.com|京东/, JdIcon],
+  [/taobao|淘宝/, TaobaoIcon],
+  [/pinduoduo|拼多多/, PinduoduoIcon],
+  [/music\.163|网易云音乐/, NeteaseMusicIcon],
+  [/apple|icloud/, AppleIcon],
+  [/baidu|百度/, BaiduIcon]
+]
+
 export function getServiceIcon (account) {
   const text = `${account?.title || ''} ${account?.link || ''}`.toLowerCase()
-  if (/gmail|google/.test(text)) return GmailIcon
-  if (/outlook|hotmail|live\.com|office/.test(text)) return OutlookIcon
-  if (/qq\.com|qq邮箱/.test(text)) return QqMailIcon
-  if (/163|126|网易邮箱|yeah\.net/.test(text)) return NetEaseMailIcon
-  if (/github/.test(text)) return GitHubIcon
-  if (/gitlab/.test(text)) return GitLabIcon
-  if (/docker/.test(text)) return DockerIcon
-  if (/tencent|腾讯云/.test(text)) return TencentCloudIcon
-  if (/aliyun|阿里云/.test(text)) return AliyunIcon
-  if (/群晖|synology/.test(text)) return SynologyIcon
-  if (/极空间|zspace/.test(text)) return ZSpaceIcon
-  if (/飞牛|fnos/.test(text)) return FnosIcon
-  if (/招商银行|cmbchina|cmb/.test(text)) return CmbBankIcon
-  if (/工商银行|icbc/.test(text)) return IcbcBankIcon
-  if (/alipay|支付宝/.test(text)) return AlipayIcon
-  if (/wechat|weixin|微信/.test(text)) return WeChatPayIcon
-  if (/jd\.com|京东/.test(text)) return JdIcon
-  if (/taobao|淘宝/.test(text)) return TaobaoIcon
-  if (/pinduoduo|拼多多/.test(text)) return PinduoduoIcon
-  if (/music\.163|网易云音乐/.test(text)) return NeteaseMusicIcon
-  if (/apple|icloud/.test(text)) return AppleIcon
-  if (/baidu|百度/.test(text)) return BaiduIcon
-  return null
+  const hit = SERVICE_ICON_RULES.find(([pattern]) => pattern.test(text))
+  return hit ? hit[1] : null
 }
 
-// 账号徽标渲染：优先彩色高保真矢量品牌图标，未匹配展示精致首字方印
-export function AccountMark ({ account, large = false }) {
+export function AccountMark ({ account, large = false, size = 22, largeSize = 44 }) {
   const ServiceIcon = getServiceIcon(account)
-  const size = large ? 44 : 22
-
   if (ServiceIcon) {
     return (
       <span className={'account-mark-box' + (large ? ' large' : '')} aria-hidden='true'>
-        <ServiceIcon size={size} />
+        <ServiceIcon size={large ? largeSize : size} />
       </span>
     )
   }
-
   const initial = (account?.title || '?').trim().slice(0, 1).toUpperCase()
   return (
     <span className={'account-mark-seal' + (large ? ' large' : '')} aria-hidden='true'>

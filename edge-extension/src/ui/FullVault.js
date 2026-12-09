@@ -23,7 +23,7 @@ import {
   UploadOutlined
 } from '@ant-design/icons'
 import { ACCOUNT_SORT_OPTIONS } from './vaultPresentation'
-import { AccountMark } from '../service-icons'
+import { AccountMark } from '../../../web-shared/service-icons'
 import { AccountInspector } from './AccountInspector'
 import { BrowserImportPreview } from './BrowserImportPreview'
 

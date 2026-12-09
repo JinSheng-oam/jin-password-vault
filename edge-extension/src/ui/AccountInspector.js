@@ -27,7 +27,7 @@ import {
   StarFilled,
   StarOutlined
 } from '@ant-design/icons'
-import { AccountMark } from '../service-icons'
+import { AccountMark } from '../../../web-shared/service-icons'
 
 const ENTRY_TYPE_OPTIONS = ENTRY_TYPES.map((value) => ({ value, label: typeLabel({ templateType: value }) }))
 const MATCH_MODE_LABELS = {

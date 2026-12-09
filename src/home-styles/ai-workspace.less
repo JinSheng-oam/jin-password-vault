@@ -1079,11 +1079,24 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ai-vault-modal * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
-  html[data-theme-style="extension"] {
+  html[data-theme-style="extension"],
+  body[data-theme-style="extension"] {
   .ai-vault-modal {
+    .ant-modal-content {
+      background: #111827 !important;
+      border-color: #334155 !important;
+    }
     .ant-modal-header {
-      border-bottom-color: #334155;
+      background: #111827 !important;
+      border-bottom-color: #334155 !important;
     }
     .ai-vault-modal-title {
       color: #f1f5f9;

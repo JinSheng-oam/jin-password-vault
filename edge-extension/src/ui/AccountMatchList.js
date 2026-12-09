@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Button, Empty } from 'antd'
 import { CopyOutlined, FolderOutlined, KeyOutlined, LoginOutlined, SafetyCertificateOutlined, StarFilled } from '@ant-design/icons'
 import { isLoginEntry } from '../../../public/entry-policy'
-import { AccountMark } from '../service-icons'
+import { AccountMark } from '../../../web-shared/service-icons'
 
 const VIRTUALIZE_THRESHOLD = 24
 const DEFAULT_MATCH_ROW_PITCH = 104

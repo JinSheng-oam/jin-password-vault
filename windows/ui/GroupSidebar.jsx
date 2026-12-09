@@ -14,7 +14,7 @@ import {
   TagOutlined
 } from '@ant-design/icons'
 import { desk } from './desktop'
-import { VaultBoxIcon } from '../service-icons'
+import { VaultBoxIcon } from '../../web-shared/service-icons'
 import { getGroupComponent } from './groupIcons'
 import { isDescendant } from '../vault/groups'
 

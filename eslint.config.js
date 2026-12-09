@@ -11,7 +11,7 @@ module.exports = [
     }
   },
   {
-    files: ['src/**/*.js'],
+    files: ['src/**/*.js', 'web-shared/**/*.js'],
     languageOptions: {
       parser: babelParser,
       parserOptions: {
