@@ -1,0 +1,51 @@
+// 更换同步服务器弹窗（uTools / Windows / Edge 三端共享）
+.change-webdav-modal {
+  max-width: calc(100vw - 24px);
+  .ant-modal-content { display: flex; flex-direction: column; max-height: calc(100vh - 24px); overflow: hidden; }
+  .ant-modal-header { flex-shrink: 0; }
+  .ant-modal-body { min-height: 0; max-height: calc(100vh - 140px); overflow-y: auto; }
+}
+
+.change-webdav-dialog {
+  display: flex; flex-direction: column; gap: 12px;
+  color: var(--vault-text, var(--gate-text, #111827));
+
+  .change-webdav-fieldset { display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+  .change-webdav-current {
+    display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px;
+    background: var(--vault-surface-soft, var(--gate-soft, #f8fafc));
+    border: 1px solid var(--vault-border, var(--gate-border, #e5e7eb));
+  }
+  .change-webdav-current-label { font-size: 11px; color: var(--vault-muted, var(--gate-muted, #6b7280)); }
+  .change-webdav-current-value { font-size: 12.5px; font-weight: 600; color: var(--vault-text, var(--gate-text, #111827)); overflow-wrap: anywhere; }
+  .change-webdav-mode { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  .change-webdav-desc {
+    margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5;
+    background: var(--vault-surface-soft, var(--gate-soft, #eff6ff));
+    border: 1px solid var(--vault-border, var(--gate-border, #dbeafe));
+    color: var(--vault-muted, var(--gate-secondary, #374151));
+  }
+  .change-webdav-field { display: flex; flex-direction: column; gap: 4px; }
+  .change-webdav-label { font-size: 12px; font-weight: 600; color: var(--vault-text, var(--gate-secondary, #111827)); }
+  .change-webdav-options { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+  .change-webdav-confirm { padding: 8px 10px; border-radius: 8px; background: rgba(217, 119, 6, 0.08); border: 1px solid rgba(217, 119, 6, 0.3); }
+  .change-webdav-alert { margin-top: 2px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme-style="extension"],
+  body[data-theme-style="extension"] {
+    .change-webdav-modal {
+      .ant-modal-content { background: #1e293b !important; border: 1px solid #334155 !important; color: #e2e8f0 !important; }
+      .ant-modal-title { color: #f8fafc !important; }
+    }
+    .change-webdav-dialog {
+      color: #e2e8f0 !important;
+      .change-webdav-current { background: #0f172a !important; border-color: #334155 !important; }
+      .change-webdav-current-label { color: #94a3b8 !important; }
+      .change-webdav-current-value, .change-webdav-label { color: #f1f5f9 !important; }
+      .change-webdav-desc { background: rgba(59, 130, 246, 0.12) !important; border-color: rgba(96, 165, 250, 0.3) !important; color: #cbd5e1 !important; }
+      .change-webdav-confirm { background: rgba(245, 158, 11, 0.12) !important; border-color: rgba(251, 191, 36, 0.35) !important; }
+    }
+  }
+}
