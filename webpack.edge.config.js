@@ -7,6 +7,7 @@ module.exports = {
   entry: {
     'service-worker': './edge-extension/src/service-worker.js',
     'content-script': './edge-extension/src/content-script.js',
+    'passkey-main': './edge-extension/src/passkey-main.js',
     popup: './edge-extension/src/popup.js',
     sidepanel: './edge-extension/src/sidepanel.js'
   },
@@ -28,7 +29,14 @@ module.exports = {
     hints: false
   },
   optimization: {
-    splitChunks: false,
+    splitChunks: {
+      chunks: chunk => chunk.name === 'popup' || chunk.name === 'sidepanel',
+      cacheGroups: {
+        default: false,
+        defaultVendors: false,
+        vaultUi: { name: 'vault-ui', minChunks: 2, enforce: true }
+      }
+    },
     runtimeChunk: false
   },
   module: {

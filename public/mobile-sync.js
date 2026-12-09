@@ -4,6 +4,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const core = require('./mobile-sync-core')
+const { PASSKEY_ENCRYPTED_FIELDS } = require('./entry-policy')
 const { createTransport } = require('./mobile-sync-transport')
 const { MAX_WIRE_BYTES, connectionIdentity, loginSelfhost, revokeSelfhost, createSelfhostTransport, createWebCryptoCodec } = require('./selfhost-sync')
 const { createSyncRuntime, syncError, classifyError } = require('./mobile-sync-runtime')
@@ -69,6 +70,15 @@ function equivalentAccount (entries, keyIV) {
       if (Array.isArray(value.passwordHistory)) value.passwordHistory = value.passwordHistory.map(item => ({ ...item, ...(item.value ? { value: decrypt(item.value) } : {}) }))
       if (Array.isArray(value.uris)) value.uris = value.uris.map(item => ({ ...item, uri: item.uri ? decrypt(item.uri) : '' }))
       if (Array.isArray(value.customFields)) value.customFields = value.customFields.map(item => ({ ...item, name: item.name ? decrypt(item.name) : '', value: item.value ? decrypt(item.value) : '' }))
+      if (Array.isArray(value.passkeys)) {
+        value.passkeys = value.passkeys.map(item => {
+          const next = { ...item }
+          for (const field of PASSKEY_ENCRYPTED_FIELDS) {
+            if (next[field]) next[field] = decrypt(next[field])
+          }
+          return next
+        })
+      }
       return core.stable(value)
     }
     const first = normalize(entries[0].doc)
@@ -86,11 +96,26 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
   primeDesktopHardwareModel()
   const randomId = () => crypto.randomBytes(16).toString('hex')
   let memory = null
+  let lastSavedBindingJson = ''
+  const openedSnapshotCache = new Map()
+  const snapshotCacheKey = (row, key) => key?.keyV2 && row?.envelope?.iv && row?.envelope?.tag
+    ? `${key.keyV2}:${row.id || ''}:${row.envelope.iv}:${row.envelope.tag}`
+    : ''
+  const cacheOpenedSnapshot = (row, key, state) => {
+    const cacheKey = snapshotCacheKey(row, key)
+    if (!cacheKey || !state) return
+    if (openedSnapshotCache.size >= 24) openedSnapshotCache.clear()
+    openedSnapshotCache.set(cacheKey, state)
+  }
   const statePath = storageDirectory ? path.join(storageDirectory, 'mobile-sync-state.json') : null
+  const stateBackupPath = statePath ? statePath + '.bak' : null
   const journalPath = storageDirectory ? path.join(storageDirectory, 'mobile-sync-journal.json') : null
   const readFile = file => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   const writeFile = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
+    if (file === statePath && stateBackupPath && fs.existsSync(file)) {
+      try { fs.copyFileSync(file, stateBackupPath) } catch (_) {}
+    }
     fs.writeFileSync(file + '.tmp', JSON.stringify(value), { mode: 0o600 })
     fs.renameSync(file + '.tmp', file)
   }
@@ -118,15 +143,48 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     return next
   }
   const load = () => {
-    if (!memory && statePath) memory = readFile(statePath)
+    if (!memory && statePath) {
+      try {
+        memory = readFile(statePath)
+      } catch (_) {
+        memory = null
+      }
+      if (!memory && stateBackupPath && fs.existsSync(stateBackupPath)) {
+        try {
+          const recovered = readFile(stateBackupPath)
+          if (recovered?.state) {
+            writeFile(statePath, recovered)
+            memory = recovered
+          }
+        } catch (_) {}
+      }
+    }
     return memory
+  }
+  const readRememberedBinding = () => {
+    try {
+      const parsed = JSON.parse(settings.getItem('mobile-sync-binding') || 'null')
+      return parsed && typeof parsed.url === 'string' && parsed.url ? parsed : null
+    } catch (_) { return null }
   }
   const requireSnapshotKey = () => {
     const key = getSnapshotKey()
     if (!key?.keyV2) throw new Error('本地同步快照已锁定，请重新解锁密码库后保存')
     return key
   }
-  const snapshotHistory = local => (local?.snapshots || []).map(row => row.state ? row : { ...row, state: open(row.envelope, requireSnapshotKey(), getConfig(), getHash()) })
+  const snapshotHistory = local => {
+    const key = (local?.snapshots || []).some(row => !row.state) ? requireSnapshotKey() : null
+    const config = key ? getConfig() : null
+    const hash = key ? getHash() : null
+    return (local?.snapshots || []).map(row => {
+      if (row.state) return row
+      const cached = openedSnapshotCache.get(snapshotCacheKey(row, key))
+      if (cached) return { ...row, state: cached }
+      const state = open(row.envelope, key, config, hash)
+      cacheOpenedSnapshot(row, key, state)
+      return { ...row, state }
+    })
+  }
   const save = value => {
     if (value?.state && memory?.state && (value.state.vaultId !== memory.state.vaultId || value.state.epoch !== memory.state.epoch)) {
       const { remoteCursor, outboxEnvelope, ...fresh } = value
@@ -136,16 +194,40 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       const { outboxEnvelope, ...fresh } = value
       value = { ...fresh, pending: 0 }
     }
+    const needsSeal = (value?.snapshots || []).some(row => !row.envelope)
+    const snapshotKey = needsSeal ? requireSnapshotKey() : null
+    const snapshotConfig = snapshotKey ? getConfig() : null
+    const snapshotHash = snapshotKey ? getHash() : null
     const next = value ? { ...value, snapshots: (value.snapshots || []).map(row => {
       const { state, ...meta } = row
-      return {
+      const envelope = row.envelope || seal(state, snapshotKey, snapshotConfig, snapshotHash)
+      const savedRow = {
         ...meta,
         ...(state ? { accounts: maintenance.stats(state).accounts, epoch: state.epoch } : {}),
-        envelope: row.envelope || seal(state, requireSnapshotKey(), getConfig(), getHash())
+        envelope
       }
+      if (state && snapshotKey) cacheOpenedSnapshot(savedRow, snapshotKey, state)
+      return savedRow
     }) } : value
     if (statePath) writeFile(statePath, next)
-    memory = core.clone(next)
+    memory = next ? {
+      ...core.clone({ ...next, snapshots: [] }),
+      snapshots: (next.snapshots || []).map(row => ({ ...row }))
+    } : next
+    if (next?.url) {
+      try {
+        const bindingJson = JSON.stringify({
+          provider: next.provider || 'webdav',
+          url: next.url,
+          username: next.username || readCredentials().username || '',
+          allowHttp: Boolean(next.allowHttp)
+        })
+        if (bindingJson !== lastSavedBindingJson) {
+          settings.setItem('mobile-sync-binding', bindingJson)
+          lastSavedBindingJson = bindingJson
+        }
+      } catch (_) {}
+    }
   }
   const outboxHeader = state => ({ app: 'utpm-sync-outbox', version: 1, vaultId: state.vaultId, epoch: state.epoch, deviceId })
   const outboxEntryHeader = (state, metadata) => ({ app: 'utpm-sync-outbox-entry', version: 1, vaultId: state.vaultId, epoch: state.epoch, deviceId, counter: metadata.counter, recordId: metadata.recordId, operation: metadata.operation })
@@ -229,10 +311,18 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     suppressed = true
     try { replace(journal.docs); save(journal.previous); fs.unlinkSync(journalPath) } finally { suppressed = false }
   }
-  const transaction = (next, docs, operation, preserveOutbox = false, skipDbSync = false) => {
+  const transaction = (next, docs, operation, preserveOutbox = false, skipDbSync = false, preloadedDocs = null) => {
     const previous = load()
-    const original = skipDbSync ? null : currentDocs()
-    if (previous?.state && core.stable(previous.state) !== core.stable(next.state)) next = { ...next, managementRevision: (previous.managementRevision || 0) + 1, snapshots: maintenance.changed(previous.state, next.state) ? maintenance.snapshot(snapshotHistory(next), previous.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state }) : next.snapshots || previous.snapshots }
+    const original = skipDbSync ? null : (preloadedDocs || currentDocs())
+    if (previous?.state && (previous.state !== next.state) && core.stable(previous.state) !== core.stable(next.state)) {
+      next = {
+        ...next,
+        managementRevision: (previous.managementRevision || 0) + 1,
+        snapshots: maintenance.changed(previous.state, next.state)
+          ? maintenance.snapshot(snapshotHistory(next), previous.state, '修改或同步前', randomId(), Date.now(), { nextState: next.state })
+          : next.snapshots || previous.snapshots
+      }
+    }
     if (!preserveOutbox) next = attachOutbox(previous, next)
     if (journalPath && !skipDbSync) writeFile(journalPath, { previous, docs: original })
     suppressed = true
@@ -251,19 +341,21 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
   }
   const getStatus = () => {
     const local = load()
-    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), url: local?.url || '', provider: local?.provider || 'webdav', username: local?.username || '', hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空同步目标并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
+    const rememberedConnection = !local ? readRememberedBinding() : null
+    return { ...status, ...runtime.status(), ...syncDiagnostics({ state: local?.state, deviceId, writeMode: local?.writeMode, maintenance }), url: local?.url || '', provider: local?.provider || 'webdav', username: local?.username || '', rememberedConnection, hasHistory: Boolean(local), maintenanceRequired: Boolean(local?.maintenanceRequiresNewDirectory), enabled: Boolean(local?.enabled), syncMode: local?.syncMode === 'paused' || local?.syncMode === 'pull-only' ? local.syncMode : 'bidirectional', warning: local?.maintenanceRequiresNewDirectory ? '主密码已维护，请使用新的空同步目标并重新连接其他设备。' : local?.writeMode === 'lock' ? '兼容模式：服务不支持条件写入，上传使用独占锁串行执行，锁被占用时需重试。所有设备请更新至支持兼容模式的版本。' : '', busy, pending: local?.pending || 0, conflicts: local ? core.conflicts(local.state).length : 0, lastSuccess: local?.lastSuccess || 0 }
   }
   const track = (method, input) => {
     const local = load()
     const inputs = Array.isArray(input) ? input : [input]
     if (suppressed || !local?.enabled || !inputs.some(doc => core.isRecord(doc._id))) return db[method](input)
     try {
-      let next = core.reconcile(local.state, deviceId, currentDocs())
+      const docs = currentDocs()
+      let next = core.reconcile(local.state, deviceId, docs)
       inputs.filter(doc => core.isRecord(doc._id)).forEach(doc => {
         if ((next.records[doc._id] || []).length > 1) throw new Error('此记录存在同步冲突，请先处理')
         next = core.write(next, deviceId, doc._id, method === 'remove' ? null : doc)
       })
-      const result = transaction({ ...local, state: next, pending: (local.pending || 0) + 1 }, null, () => db[method](input))
+      const result = transaction({ ...local, state: next, pending: (local.pending || 0) + 1 }, null, () => db[method](input), false, false, docs)
       schedule()
       return result
     } catch (error) {
@@ -318,6 +410,15 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     return createTransport(request(credentials), core.syncUrl(local.url, local.allowHttp), randomId, { writeMode: local.writeMode, cache: remoteCache })
   }
   const assertSession = (key, generation) => { if (generation !== cancelGeneration || getKey()?.keyV2 !== key.keyV2) throw new Error('密码库已锁定，同步已暂停') }
+  const sameBusinessDocs = (a, b) => {
+    if (a.length !== b.length) return false
+    const byId = new Map(a.map(doc => [doc._id, doc]))
+    for (let i = 0; i < b.length; i++) {
+      const prev = byId.get(b[i]._id)
+      if (!prev || core.stable(prev) !== core.stable(b[i])) return false
+    }
+    return true
+  }
   const sync = async (options = {}) => {
     if (load()?.syncMode === 'paused') return getStatus()
     if (options.automatic && load()?.enabled && getKey()) runtime.start()
@@ -342,13 +443,16 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
           if (!remote) throw new Error('云端同步文件已删除，请在电脑重新初始化同步')
           beforeSync()
           const current = load()
-          const state = core.reconcile(current.state, deviceId, currentDocs())
+          const prevDocs = currentDocs()
+          const state = core.reconcile(current.state, deviceId, prevDocs)
           const remoteState = remote.state
           if (remoteState.protocol < state.protocol) throw syncError('SYNC_GENERATION_CHANGED', '云端协议已回退，请保留本机数据并核对备份')
           const merged = maintenance.recordSyncCursor(resolveEquivalent(core.merge(state, remoteState), key), remoteState, deviceId, getDesktopDeviceName('uTools'), getStatus().syncMode, undefined, { platform: 'uTools' })
+          const nextDocs = core.materialize(merged)
+          const docsChanged = !sameBusinessDocs(prevDocs, nextDocs)
           // Persist merged versions before network I/O, so local edits can build on them.
-          transaction({ ...current, state: merged, pending: current.pending || 0 }, core.materialize(merged))
-          onChanged()
+          transaction({ ...current, state: merged, pending: current.pending || 0 }, nextDocs, null, false, !docsChanged, prevDocs)
+          if (docsChanged) onChanged()
           const saved = load()
           const queued = readOutbox(saved)
           return { merged, remoteState, remoteJournal: remote, changed: queued.entries.length > 0, outboxIds: queued.entries.map(entry => entry.id), outboxEntries: queued.entries }
@@ -444,16 +548,87 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       return getStatus()
     } finally { busy = false }
   }
-  const connectExisting = async ({ url, username = '', password = '', allowHttp = false, masterPassword, confirmed = false, provider, newPassword }) => {
+  // Merge local DB items back into a fetched remote state when local sync state was lost.
+  const mergeRemoteAndLocalState = ({ remoteState, localDocs, key }) => {
+    let merged = core.clone(remoteState)
+    let nextCounter = 0
+    for (const entries of Object.values(merged.records)) {
+      for (const entry of entries || []) {
+        nextCounter = Math.max(nextCounter, Number(entry.clock?.[deviceId]) || 0)
+      }
+    }
+    const appendConcurrent = (id, doc) => {
+      const counter = ++nextCounter
+      merged = core.merge(merged, {
+        protocol: core.JOURNAL_PROTOCOL,
+        minWriter: merged.minWriter || core.JOURNAL_WRITER,
+        vaultId: merged.vaultId,
+        epoch: merged.epoch,
+        records: { [id]: [{ clock: { [deviceId]: counter }, doc }] }
+      })
+    }
+    const docs = localDocs.filter(doc => core.isBusinessRecord(doc._id)).map(core.cleanDoc)
+    for (const localDoc of docs) {
+      const id = localDoc._id
+      const remoteEntries = merged.records[id] || []
+      if (!remoteEntries.length) {
+        merged = core.write(merged, deviceId, id, localDoc)
+        nextCounter = Math.max(nextCounter, Number(merged.records[id]?.[0]?.clock?.[deviceId]) || 0)
+        continue
+      }
+      if (remoteEntries.length > 1) {
+        const matchesExisting = remoteEntries.some(entry => entry.doc && (
+          core.stable(entry.doc) === core.stable(localDoc) ||
+          (id.startsWith('account/') && equivalentAccount([entry, { clock: {}, doc: localDoc }], key))
+        ))
+        if (matchesExisting) continue
+        const hasNewerOwn = remoteEntries.some(entry =>
+          entry.doc &&
+          Object.keys(entry.clock).every(k => k === deviceId) &&
+          (entry.doc.updateAt || 0) > (localDoc.updateAt || 0)
+        )
+        if (!hasNewerOwn && remoteEntries.length < 64) appendConcurrent(id, localDoc)
+        continue
+      }
+      const remoteEntry = remoteEntries[0]
+      const hasOtherDevice = Object.keys(remoteEntry.clock).some(k => k !== deviceId)
+      if (remoteEntry.doc === null) {
+        if (hasOtherDevice) appendConcurrent(id, localDoc)
+        else {
+          merged = core.write(merged, deviceId, id, localDoc)
+          nextCounter = Math.max(nextCounter, Number(merged.records[id]?.[0]?.clock?.[deviceId]) || 0)
+        }
+        continue
+      }
+      if (core.stable(remoteEntry.doc) === core.stable(localDoc)) continue
+      if (id.startsWith('account/') && equivalentAccount([remoteEntry, { clock: {}, doc: localDoc }], key)) continue
+      if (hasOtherDevice) {
+        appendConcurrent(id, localDoc)
+      } else if ((localDoc.updateAt || 0) >= (remoteEntry.doc.updateAt || 0)) {
+        merged = core.write(merged, deviceId, id, localDoc)
+        nextCounter = Math.max(nextCounter, Number(merged.records[id]?.[0]?.clock?.[deviceId]) || 0)
+      }
+    }
+    return resolveEquivalent(core.validateState(merged), key)
+  }
+
+  const connectExisting = async ({ url, username = '', password = '', allowHttp = false, masterPassword, confirmed = false, provider, newPassword, mergeLocal = false }) => {
     if (busy) throw new Error('请等待当前同步结束')
-    if (!confirmed) throw new Error('请确认使用云端已有密码库替换本机数据并建立同步')
+    if (!confirmed) throw new Error(mergeLocal ? '请确认将本机数据与云端已有密码库合并并建立同步' : '请确认使用云端已有密码库替换本机数据并建立同步')
     if (!masterPassword) throw new Error('请输入云端密码库的主密码')
     recover()
     const previous = load()
     if (previous?.enabled) throw new Error('请先停用当前同步')
     if (previous?.maintenanceRequiresNewDirectory) throw new Error('主密码维护后请使用新的空 WebDAV 目录，再让其他设备重新连接')
+    const localConfig = getConfig()
+    const localHash = getHash()
+    const localKey = getKey()
+    if (mergeLocal) {
+      if (!localConfig?.salt || !localHash) throw new Error('本机尚未初始化密码库，请改用覆盖接入')
+      if (!localKey?.keyV2) throw new Error('请先解锁本机密码库后再合并接入')
+    }
     const selfhost = provider === 'selfhost'
-    if (selfhost && (getHash() || currentDocs().some(doc => doc._id !== 'group/default'))) throw new Error('本机已有密码库，请解锁后在同步设置中接入同一个库')
+    if (selfhost && !mergeLocal && (getHash() || currentDocs().some(doc => doc._id !== 'group/default'))) throw new Error('本机已有密码库，请解锁后在同步设置中接入同一个库')
     let credentials = { username, password }
     let committed = false
     busy = true
@@ -466,15 +641,34 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
       const remoteHeader = core.envelopeHeader(remote.envelope)
       if (verifyPassword && !verifyPassword(masterPassword, remoteHeader.passwordHash)) throw new Error('云端密码库主密码错误')
       const remoteKey = deriveKey(masterPassword, remoteHeader.salt)
+      if (mergeLocal) {
+        if (localConfig.salt !== remoteHeader.salt || localHash !== remoteHeader.passwordHash) {
+          throw new Error('云端密码库与本机主密码配置不一致，无法直接合并；如确认以云端为准，请改用覆盖接入')
+        }
+        if (localKey.keyV2 !== remoteKey.keyV2) throw new Error('本机解锁密钥与云端密码库主密码不一致')
+      }
       const remoteData = await journal.readJournalRemote({
         remote,
         transport,
         decrypt: envelope => decodeJournal(envelope, remoteKey, { salt: remoteHeader.salt }, remoteHeader.passwordHash)
       })
-      const localConfig = getConfig()
-      const localHash = getHash()
-      const credentialsChanged = !localConfig || localConfig.salt !== remoteHeader.salt || localHash !== remoteHeader.passwordHash
-      const merged = maintenance.recordSyncCursor(remoteData.state, remoteData.state, deviceId, getDesktopDeviceName('uTools'), 'bidirectional', undefined, { platform: 'uTools' })
+      const credentialsChanged = !mergeLocal && (!localConfig || localConfig.salt !== remoteHeader.salt || localHash !== remoteHeader.passwordHash)
+      const baseState = mergeLocal
+        ? mergeRemoteAndLocalState({ remoteState: remoteData.state, localDocs: currentDocs(), key: localKey })
+        : remoteData.state
+      const merged = maintenance.recordSyncCursor(baseState, remoteData.state, deviceId, getDesktopDeviceName('uTools'), 'bidirectional', undefined, { platform: 'uTools' })
+      let queue = outbox.emptyOutbox()
+      let mergedLocalChanges = 0
+      if (mergeLocal) {
+        const changes = outbox.collectLocalChanges(remoteData.state, merged, deviceId)
+        mergedLocalChanges = changes.filter(entry => core.isBusinessRecord(entry.recordId)).length
+        if (changes.length) {
+          queue = outbox.appendOutboxSync(queue, changes, {
+            deviceId,
+            encryptPayload: (payload, metadata) => sealPayload(payload, localKey, outboxEntryHeader(merged, metadata))
+          })
+        }
+      }
       const connected = {
         ...(previous || {}),
         maintenanceRequiresNewDirectory: false,
@@ -486,10 +680,11 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         state: merged,
         remoteCursor: remoteData.cursor,
         syncMode: 'bidirectional',
-        pending: 0,
+        pending: queue.entries.length,
         lastSuccess: Date.now()
       }
-      delete connected.outboxEnvelope
+      if (mergeLocal) connected.outboxEnvelope = sealOutbox(connected, queue)
+      else delete connected.outboxEnvelope
       delete connected.snapshots
       transaction(connected, core.materialize(merged), null, true)
       settings.setItem('mobile-sync-credentials', JSON.stringify(credentials))
@@ -501,7 +696,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         onChanged()
         schedule()
       }
-      return { ...getStatus(), credentialsChanged }
+      return { ...getStatus(), credentialsChanged, mergeLocal: Boolean(mergeLocal), mergedLocalChanges, conflicts: core.conflicts(merged).length }
     } finally {
       if (selfhost && !committed) await revokeSelfhost(request(null, true), credentials).catch(() => {})
       busy = false
@@ -539,6 +734,37 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
         await target.probe(); assertCurrent()
         settings.setItem('mobile-sync-credentials', JSON.stringify(connection))
         save({ ...load(), ...binding, enabled: true })
+      } else if (!previous?.state && !params.seed) {
+        // When local sync state was lost, adopt the server's vaultId/epoch and merge local items cleanly.
+        const remote = await target.read(); assertCurrent()
+        if (!remote) throw new Error('新地址没有密码库，请先选择“迁移到空库”')
+        await target.probe(); assertCurrent()
+        const remoteData = await journal.readJournalRemote({
+          remote,
+          transport: target,
+          decrypt: envelope => {
+            assertCurrent()
+            if (core.stable(core.envelopeHeader(envelope)) !== core.stable(core.envelopeHeader(remote.envelope))) {
+              throw new Error('新服务器的同步对象与密码库不匹配')
+            }
+            return decodeJournal(envelope, key)
+          }
+        })
+        assertCurrent()
+        const docs = currentDocs()
+        const baseMerged = mergeRemoteAndLocalState({ remoteState: remoteData.state, localDocs: docs, key })
+        const merged = maintenance.recordSyncCursor(baseMerged, remoteData.state, deviceId, getDesktopDeviceName('uTools'), 'bidirectional', undefined, { platform: 'uTools' })
+        let queue = outbox.emptyOutbox()
+        const changes = outbox.collectLocalChanges(remoteData.state, merged, deviceId)
+        if (changes.length) {
+          queue = outbox.appendOutboxSync(queue, changes, {
+            deviceId,
+            encryptPayload: (payload, metadata) => sealPayload(payload, key, outboxEntryHeader(merged, metadata))
+          })
+        }
+        settings.setItem('mobile-sync-credentials', JSON.stringify(connection))
+        transaction({ ...previous, ...binding, enabled: true, maintenanceRequiresNewDirectory: false, writeMode: 'conditional', state: merged, remoteCursor: remoteData.cursor,
+          outboxEnvelope: sealOutbox({ state: merged }, queue), pending: queue.entries.length, lastSuccess: Date.now() }, core.materialize(merged), null, true)
       } else {
         if (previous?.maintenanceRequiresNewDirectory && oldCredentials.accountId === connection.accountId && oldCredentials.url === connection.url) throw new Error('主密码维护后请使用新的空同步目标')
         const docs = currentDocs()
@@ -635,7 +861,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     cancelGeneration++; coordinator.stop(); remoteCache = {}
     return getStatus()
   }
-  const stop = () => { cancelGeneration++; coordinator.stop(); remoteCache = {} }
+  const stop = () => { cancelGeneration++; coordinator.stop(); remoteCache = {}; openedSnapshotCache.clear() }
   const listConflicts = () => {
     const key = getKey()
     if (!key) throw new Error('密码库已锁定')
@@ -743,7 +969,7 @@ function createDesktopSync ({ db, getKey, getSnapshotKey = getKey, getConfig, ge
     const epoch = randomId()
     const rewrite = doc => {
       if (!doc || !doc._id.startsWith('account/')) return doc
-      const unknown = Object.fromEntries(Object.entries(doc).filter(([name]) => !core.FIELDS.includes(name) && !['passwordHistory', 'uris', 'customFields'].includes(name)))
+      const unknown = Object.fromEntries(Object.entries(doc).filter(([name]) => !core.FIELDS.includes(name) && !['passwordHistory', 'uris', 'customFields', 'passkeys'].includes(name)))
       if (JSON.stringify(unknown).includes('v2:')) throw new Error('条目含未知加密字段，请使用支持此字段的版本维护')
       return core.cleanDoc(migrateDoc(doc, oldKey, newKey))
     }

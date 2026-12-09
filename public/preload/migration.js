@@ -8,6 +8,7 @@ const { WEBDAV_RESTORE_JOURNAL_ID } = require('./constants')
 const { WEBDAV_RESTORE_BACKUP_PREFIX } = require('./constants')
 const { ENCRYPTED_ACCOUNT_MIGRATION_FIELDS } = require('./constants')
 const { AES_GCM_PREFIX } = require('./constants')
+const { PASSKEY_ENCRYPTED_FIELDS } = require('../entry-policy')
 const { createDocumentId } = require('./document-id')
 
 function createMigration({
@@ -49,6 +50,16 @@ function createMigration({
           name: item.name ? encryptValue(newKeyIV, decryptValue(oldKeyIV, item.name)) : '',
           value: item.value ? encryptValue(newKeyIV, decryptValue(oldKeyIV, item.value)) : ''
         }
+      })
+    }
+    if (Array.isArray(migrated.passkeys)) {
+      migrated.passkeys = migrated.passkeys.map((item) => {
+        if (!item) return item
+        const next = { ...item }
+        PASSKEY_ENCRYPTED_FIELDS.forEach((field) => {
+          if (next[field]) next[field] = encryptValue(newKeyIV, decryptValue(oldKeyIV, next[field]))
+        })
+        return next
       })
     }
     return migrated

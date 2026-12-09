@@ -188,10 +188,14 @@ test('reclaiming old objects releases quota without deleting active, archived or
   assert.equal(put('manifest', { refs: [old] }), 201)
   assert.equal(put('archive-generation-0000000000000.json', { refs: [archived] }), 201)
   const previous = store.readObject(id, 'manifest').etag
+  const orphanEtag = store.readObject(id, orphan).etag
   now += day / 2
   assert.equal(put('manifest', { ifMatch: previous, body: Buffer.alloc(10, 1), refs: [active] }), 204)
   assert.equal(put(fresh), 201)
   now += day / 2 + 1
+  // A rejected replacement must still own its original bytes and ETag.
+  assert.equal(put(orphan, { ifMatch: orphanEtag, body: Buffer.alloc(20) }), 507)
+  assert.equal(store.readObject(id, orphan).etag, orphanEtag)
   // Old head is still inside its grace period, but the orphan can make room.
   assert.equal(put(unknown), 201)
   assert.equal(put('segment-00000008.json'), 507)

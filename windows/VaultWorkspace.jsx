@@ -1,6 +1,6 @@
 import { VaultTools } from './ui/VaultTools'
 import { prepareBrowserPasswordImport, parseBrowserCsvHeuristically } from '../public/preload/browser-import'
-import { buildExternalAiImportPrompt, parseAiImportResultText } from '../public/preload/ai-import'
+import { buildExternalAiImportPrompt, parseExternalGroupingResult } from '../public/preload/ai-import'
 import { parseHeuristicAccounts } from '../public/preload/heuristic-import'
 import { GroupTabs } from './ui/GroupTabs'
 import { AccountList } from './ui/AccountList'
@@ -57,8 +57,8 @@ const desktopImportServices = {
   parseHeuristicAccounts: ({ sourceType = 'text', fileName = '', content = '' }) =>
     parseHeuristicAccounts(content, { sourceType, fileName, localRule: true }),
   buildAiImportPrompt: buildExternalAiImportPrompt,
-  parseExternalAiImportResult: ({ text, ...meta }) => parseAiImportResultText(text, meta),
-  analyzeImportWithAI: input => desk.ai.analyzeImport(input),
+  parseExternalAiImportResult: parseExternalGroupingResult,
+  analyzeImportWithAI: (input, onProgress) => desk.ai.analyzeImport(input, onProgress),
   checkLocalCli: ({ cliType }) => desk.ai.listModels({ apiMode: cliType === 'agy' ? 'cli_agy' : 'cli_codex', refresh: true }),
   listOpenAIModels: async () => (await desk.ai.listModels()).models,
   copyText: desk.copyText

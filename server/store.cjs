@@ -69,7 +69,9 @@ function openStore (filename) {
     FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND a.role = ? AND s.expires_at > ?`)
   const deleteSessions = db.prepare('DELETE FROM sessions WHERE account_id = ?')
   const objectMeta = db.prepare('SELECT etag, refs, length(body) AS bytes FROM objects WHERE account_id = ? AND name = ?')
-  const objectRow = db.prepare('SELECT body FROM objects WHERE account_id = ? AND name = ?')
+  const manifestExists = db.prepare("SELECT 1 FROM objects WHERE account_id = ? AND name = 'manifest'")
+  const objectRow = db.prepare(`SELECT etag, refs IS NULL AS missing_refs,
+    CASE WHEN etag = ? THEN NULL ELSE body END AS body FROM objects WHERE account_id = ? AND name = ?`)
   const register = db.prepare('INSERT INTO accounts (id, username, role, salt, hash, must_change, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
   const sessionInsert = db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)')
   const quotaUsed = db.prepare('SELECT coalesce(sum(length(body)), 0) AS bytes FROM objects WHERE account_id = ?')
@@ -87,7 +89,7 @@ function openStore (filename) {
     SELECT ref.value FROM objects AS head, json_each(head.refs) AS ref
     WHERE head.account_id = $account AND head.refs IS NOT NULL
   )
-  DELETE FROM objects WHERE account_id = $account AND touched_at BETWEEN 0 AND $cutoff
+  DELETE FROM objects WHERE account_id = $account AND name <> $writing AND touched_at BETWEEN 0 AND $cutoff
     AND NOT EXISTS (SELECT 1 FROM objects WHERE account_id = $account AND name = 'manifest' AND refs IS NULL)
     AND name NOT IN (SELECT name FROM protected)`)
   const updatePassword = db.prepare('UPDATE accounts SET salt = ?, hash = ?, must_change = ?, auth_version = auth_version + 1 WHERE id = ?')
@@ -152,13 +154,13 @@ function openStore (filename) {
       return db.prepare("DELETE FROM sessions WHERE account_id = ? AND id = ? AND account_id IN (SELECT id FROM accounts WHERE role = 'user')").run(accountId, sessionId).changes === 1
     },
     logoutAll () { db.exec('DELETE FROM sessions') },
-    hasManifest (id) { return Boolean(objectMeta.get(id, 'manifest')) },
+    hasManifest (id) { return Boolean(manifestExists.get(id)) },
     readObject (id, name, ifNoneMatch) {
-      const current = objectMeta.get(id, name)
+      const current = objectRow.get(ifNoneMatch ?? null, id, name)
       if (!current) return { status: 404 }
-      const meta = { etag: current.etag, needsRefs: name === 'manifest' && current.refs === null }
+      const meta = { etag: current.etag, needsRefs: name === 'manifest' && Boolean(current.missing_refs) }
       if (ifNoneMatch === current.etag) return { status: 304, ...meta }
-      return { status: 200, ...meta, body: objectRow.get(id, name).body }
+      return { status: 200, ...meta, body: current.body }
     },
     registerManifestRefs ({ token, etag, refs, now }) {
       return transaction(() => {
@@ -193,8 +195,12 @@ function openStore (filename) {
         const opaqueHead = head && !encodedRefs
         const opaqueArchive = opaqueHead && name !== 'manifest'
         const overQuota = () => quotaUsed.get(account.id).bytes - (current?.bytes || 0) + body.length > quota
-        if (!opaqueHead && (head || overQuota())) collect.run({ account: account.id, cutoff: now - OBJECT_GRACE_MS })
-        if (overQuota()) return 507
+        const reclaim = () => collect.run({ account: account.id, writing: name, cutoff: now - OBJECT_GRACE_MS }).changes
+        if (head && !opaqueHead) reclaim()
+        if (overQuota()) {
+          if (head) return 507
+          if (!reclaim() || overQuota()) return 507
+        }
         if (opaqueArchive) preserveLegacy.run(account.id)
         // Existing objects may belong to an opaque head. Start their grace period
         // only after the first tracked manifest, and keep opaque archives intact.

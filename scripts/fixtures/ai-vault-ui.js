@@ -5,6 +5,7 @@ const AIVaultDialog = require('../../src/AIVaultDialog').default
 const Home = require('../../src/Home').default
 window.AccountForm = require('../../src/AccountForm').default
 const VaultSettings = require('../../src/Reset').default
+const { SelfhostDialog } = require('../../src/SelfhostDialog')
 window.AiSettings = require('../../src/settings/AiSettings').default
 window.AIVaultDialog = AIVaultDialog
 window.aiImportDraft = require('../../src/aiImportDraft')
@@ -38,4 +39,13 @@ window.mountHome = () => {
 }
 window.mountSettings = () => {
   ReactDOM.render(React.createElement(VaultSettings, { onCancel: () => { window.settingsBackCount++ } }), document.getElementById('root'))
+}
+window.mountSelfhost = () => {
+  const root = document.getElementById('root')
+  ReactDOM.unmountComponentAtNode(root)
+  ReactDOM.render(React.createElement(SelfhostDialog, {
+    onSubmit: async ({ seed, confirmed, newPassword }) => { window.selfhostResult = { seed, confirmed, changedPassword: Boolean(newPassword) } },
+    onBackup: async () => { window.selfhostBackupCount = (window.selfhostBackupCount || 0) + 1 },
+    onClose: () => ReactDOM.unmountComponentAtNode(root)
+  }), root)
 }

@@ -24,7 +24,7 @@ module.exports = {
     minimizer: [
       new TerserPlugin({
         exclude:
-          /(?:^|[\\/])(?:preload|entry-tags|totp-web|entry-policy|password-health|browser-import-plan|conflict-diff|webdav-presets|save-status|edge-bridge|ai-vault|codex-models|mobile-sync|mobile-sync-core|mobile-sync-transport|mobile-sync-runtime|mobile-sync-maintenance|mobile-sync-outbox|mobile-sync-coordinator|mobile-sync-journal|mobile-pairing|selfhost-sync)\.js$|(?:bcrypt|preload)[\\/].*\.js$/
+          /(?:^|[\\/])(?:preload|entry-tags|totp-web|entry-policy|password-health|browser-import-plan|conflict-diff|webdav-presets|save-status|edge-bridge|ai-vault|ai-structured|codex-models|mobile-sync|mobile-sync-core|mobile-sync-transport|mobile-sync-runtime|mobile-sync-maintenance|mobile-sync-outbox|mobile-sync-coordinator|mobile-sync-journal|mobile-pairing|selfhost-sync)\.js$|(?:bcrypt|preload)[\\/].*\.js$/
       })
     ]
   },

@@ -4,6 +4,7 @@ const crypto = require('crypto')
 const { safeStorage } = require('electron')
 const { createAiVault } = require('../../public/ai-vault')
 const { requestAi } = require('../ai-runtime')
+const { apiKeyForEndpoint } = require('../../public/preload/ai-import')
 const { readJson, writeJsonAtomic, secureAvailable } = require('./files')
 
 function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }) {
@@ -127,15 +128,12 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     const apiMode = ['responses', 'chat_completions', 'cli_codex', 'cli_agy'].includes(value?.apiMode)
       ? value.apiMode
       : previous.apiMode
+    const baseUrl = String(value?.baseUrl || previous.baseUrl).trim().slice(0, 2000)
     const next = {
       apiKey: value?.clearApiKey
         ? ''
-        : typeof value?.apiKey === 'string' && value.apiKey
-        ? value.apiKey
-        : previous.apiKey,
-      baseUrl: String(value?.baseUrl || previous.baseUrl)
-        .trim()
-        .slice(0, 2000),
+        : apiKeyForEndpoint({ apiKey: typeof value?.apiKey === 'string' ? value.apiKey : '', baseUrl }, previous),
+      baseUrl,
       apiMode,
       model: String(typeof value?.model === 'string' ? value.model : previous.model)
         .trim()

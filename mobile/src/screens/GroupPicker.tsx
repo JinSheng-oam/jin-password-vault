@@ -14,7 +14,7 @@ import { AppIcon } from '../ui/icons';
 import { feedback } from '../ui/feedback';
 import { useTheme } from '../ui/theme';
 import type { VaultDoc } from '../../public-types';
-import { pathOf } from '../vaultPresentation';
+import { createGroupPathLookup } from '../vaultPresentation';
 import { useAppStyles } from '../ui/appStyles';
 
 interface TreeGroupRow {
@@ -45,6 +45,7 @@ export function GroupPicker({
   const { currentTheme } = useTheme();
   const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
+  const groupPath = useMemo(() => createGroupPathLookup(docs), [docs]);
 
   const groups = useMemo(
     () =>
@@ -103,22 +104,11 @@ export function GroupPicker({
   const searchResults = useMemo(() => {
     if (!query) return [];
     return groups
-      .filter(g => {
-        const name = (g.name || '').toLowerCase();
-        const fullPath = pathOf(g, docs).toLowerCase();
-        return name.includes(query) || fullPath.includes(query);
-      })
-      .sort((a, b) => pathOf(a, docs).localeCompare(pathOf(b, docs)));
-  }, [docs, groups, query]);
+      .filter(g => groupPath(g._id).toLowerCase().includes(query))
+      .sort((a, b) => groupPath(a._id).localeCompare(groupPath(b._id)));
+  }, [groupPath, groups, query]);
 
-  const selectedTitle = useMemo(
-    () =>
-      pathOf(
-        docs.find(d => d._id === value),
-        docs,
-      ) || (allowRoot ? '顶级分组' : '选择分组'),
-    [docs, value, allowRoot],
-  );
+  const selectedTitle = groupPath(value) || (allowRoot ? '顶级分组' : '选择分组');
 
   const openModal = () => {
     setSearch('');
@@ -259,7 +249,7 @@ export function GroupPicker({
                   searchResults.length > 0 ? (
                     searchResults.map(group => {
                       const selected = value === group._id;
-                      const label = pathOf(group, docs);
+                      const label = groupPath(group._id);
                       return (
                         <Pressable
                           key={group._id}
@@ -349,7 +339,7 @@ export function GroupPicker({
                         )}
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={'选择分组 ' + pathOf(item.doc, docs)}
+                          accessibilityLabel={'选择分组 ' + groupPath(item.doc._id)}
                           accessibilityState={{ selected }}
                           onPress={() => selectGroup(item.doc._id)}
                           style={({ pressed }) => [

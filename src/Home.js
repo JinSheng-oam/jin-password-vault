@@ -1,7 +1,8 @@
 import { savedLocally } from '../public/save-status'
 import React, { lazy, Suspense } from 'react'
-import { isLoginEntry } from '../public/entry-policy'
+import { ENTRY_TYPES, isLoginEntry } from '../public/entry-policy'
 import { entryTags } from '../public/entry-tags'
+import { buildDecryptSummary } from './accountEntryFields'
 import './home.less'
 import { HTML5Backend } from 'react-dnd-html5-backend'
 import { DndProvider } from 'react-dnd'
@@ -98,31 +99,7 @@ class Home extends React.Component {
           } else {
             group2Accounts[account.groupId] = [account]
           }
-          decryptAccountDic[account._id] = { account }
-          if (account.title) {
-            try {
-              decryptAccountDic[account._id].title = window.services.decryptValue(keyiv, account.title)
-            } catch (e) {
-              decryptAccountDic[account._id].title = '数据无法解密'
-              decryptAccountDic[account._id].decryptError = true
-            }
-          }
-          if (account.username) {
-            try {
-              decryptAccountDic[account._id].username = window.services.decryptValue(keyiv, account.username)
-            } catch (e) {
-              decryptAccountDic[account._id].username = ''
-              decryptAccountDic[account._id].decryptError = true
-            }
-          }
-          if (account.link) {
-            try {
-              decryptAccountDic[account._id].link = window.services.decryptValue(keyiv, account.link)
-            } catch (e) {
-              decryptAccountDic[account._id].link = ''
-              decryptAccountDic[account._id].decryptError = true
-            }
-          }
+          decryptAccountDic[account._id] = buildDecryptSummary(account, keyiv)
         }
         for (const groupId in group2Accounts) {
           if (group2Accounts[groupId].length > 1) {
@@ -292,10 +269,7 @@ class Home extends React.Component {
     const decryptAccountDic = {}
     window.utools.db.allDocs('account/').forEach(account => {
       group2Accounts[account.groupId] = [...(group2Accounts[account.groupId] || []), account]
-      decryptAccountDic[account._id] = { account }
-      ;['title', 'username', 'link'].forEach(field => {
-        try { decryptAccountDic[account._id][field] = account[field] ? window.services.decryptValue(this.props.keyIV, account[field]) : '' } catch (error) { decryptAccountDic[account._id][field] = ''; decryptAccountDic[account._id].decryptError = true }
-      })
+      decryptAccountDic[account._id] = buildDecryptSummary(account, this.props.keyIV)
     })
     Object.values(group2Accounts).forEach(accounts => accounts.sort((a, b) => (a.sort || 0) - (b.sort || 0)))
     const focusedAccount = decryptAccountDic[selectedAccountId]?.account
@@ -303,12 +277,14 @@ class Home extends React.Component {
     this.setState({ groupTree, groupIds: groups.map(g => g._id), group2Accounts, decryptAccountDic, selectedGroupId, focusAccountId: focusedAccount?._id || '', sortedGroup: [], vaultRevision: this.state.vaultRevision + 1 })
   }
 
-  handleAccountCreate = () => {
+  handleAccountCreate = (templateType = 'login') => {
     const { selectedGroupId, group2Accounts, decryptAccountDic } = this.state
     if (!selectedGroupId) return
+    const normalizedType = ENTRY_TYPES.includes(templateType) ? templateType : 'login'
     const dateNow = Date.now()
     const newAccount = {
       _id: this.buildDocId('account'),
+      templateType: normalizedType,
       groupId: selectedGroupId,
       createAt: dateNow
     }
@@ -324,20 +300,21 @@ class Home extends React.Component {
     newAccount._id = result.id
     newAccount._rev = result.rev
 
-    if (selectedGroupId in group2Accounts) {
-      group2Accounts[selectedGroupId].push(newAccount)
-    } else {
-      group2Accounts[selectedGroupId] = [newAccount]
-    }
-    decryptAccountDic[newAccount._id] = { account: newAccount }
-    this.setState({ selectedGroupId })
+    const nextGroupAccounts = [...(group2Accounts[selectedGroupId] || []), newAccount]
+    group2Accounts[selectedGroupId] = nextGroupAccounts
+    decryptAccountDic[newAccount._id] = buildDecryptSummary(newAccount, this.props.keyIV)
+    this.setState({
+      selectedGroupId,
+      group2Accounts: { ...group2Accounts },
+      focusAccountId: newAccount._id
+    })
   }
 
   handleAccountUpdate = (account, baseDoc, { notifyOnSuccess = true } = {}) => {
     const updated = this.writeAccountDoc(account, baseDoc)
     if (updated) {
       this.refreshDecryptedCache(account)
-      if (notifyOnSuccess) this.showMessage(savedLocally(window.services.mobileSync.getStatus()), 'success')
+      if (notifyOnSuccess) this.showMessage(savedLocally(window.services?.mobileSync?.getStatus?.()), 'success')
     }
     return updated
   }
@@ -391,23 +368,15 @@ class Home extends React.Component {
     }
   }
 
-  // 详情面板保存后同步列表里缓存的标题和用户名，避免列表显示旧内容
+  // 详情面板保存后同步列表里缓存的摘要字段，避免列表显示旧内容
   refreshDecryptedCache = (account) => {
     const { decryptAccountDic } = this.state
     const cached = decryptAccountDic[account._id]
     if (!cached) return
-    const read = (field) => {
-      if (!account[field]) return ''
-      try {
-        return window.services.decryptValue(this.props.keyIV, account[field])
-      } catch (error) {
-        return ''
-      }
-    }
     this.setState({
       decryptAccountDic: {
         ...decryptAccountDic,
-        [account._id]: { ...cached, account, title: read('title'), username: read('username'), link: read('link') }
+        [account._id]: { ...cached, ...buildDecryptSummary(account, this.props.keyIV) }
       }
     })
   }
@@ -683,10 +652,7 @@ class Home extends React.Component {
 
     const cached = decryptAccountDic[doc._id]
     if (cached) {
-      cached.title = title
-      cached.username = username
-      cached.link = link
-      cached.account = doc
+      Object.assign(cached, buildDecryptSummary(doc, keyIV))
     }
     return { account: doc }
   }

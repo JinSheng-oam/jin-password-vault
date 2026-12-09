@@ -1217,3 +1217,272 @@ test('device labels include model/host and upgrade generic placeholder names wit
   const afterNextSync = maintenance.recordSyncCursor(renamed.state, renamed.state, deviceA, 'Other Model (Host)', 'bidirectional', Date.now() + 2000, { platform: 'uTools' });
   assert.equal(maintenance.deviceList(afterNextSync, deviceA).find(row => row._id === 'device/' + deviceA).name, '公司主力机');
 });
+
+test('protocol 3 validates encrypted passkeys, prevents silent concurrent passkey merge, and summarizes passkey conflicts', () => {
+  const { getConflictPlaintextRows } = require('../public/conflict-diff');
+  const key = { version: 2, keyV2: crypto.randomBytes(32).toString('hex') };
+  const enc = value => {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(key.keyV2, 'hex'), iv);
+    const out = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
+    return 'v2:' + iv.toString('hex') + ':' + cipher.getAuthTag().toString('hex') + ':' + out.toString('hex');
+  };
+  const makePasskey = (id, rpId, userName) => ({
+    id,
+    credentialId: enc('cred-' + id),
+    rpId: enc(rpId),
+    rpName: enc('Example'),
+    userHandle: enc('uh-' + id),
+    userName: enc(userName),
+    userDisplayName: enc(userName),
+    algorithm: -7,
+    privateKey: enc('pkcs8-secret-' + id),
+    publicKey: enc('spki-pub-' + id),
+    signCount: 0,
+    transports: ['internal'],
+    discoverable: true,
+    createdAt: 1700000000000,
+    lastUsedAt: 0
+  });
+
+  const baseDoc = {
+    _id: 'account/pk1',
+    groupId: 'group/default',
+    templateType: 'login',
+    title: enc('Example'),
+    passkeys: [makePasskey('pk-1', 'example.com', 'alice@example.com')]
+  };
+  let stateA = core.createState('vault-pk', 'epoch-pk', deviceA, [{ _id: 'group/default', name: '默认分组' }, baseDoc]);
+  let stateB = core.clone(stateA);
+
+  assert.throws(() => core.write(stateA, deviceA, 'account/pk-bad', {
+    _id: 'account/pk-bad',
+    groupId: 'group/default',
+    templateType: 'note',
+    title: enc('Note'),
+    passkeys: [makePasskey('pk-bad', 'example.com', 'a')]
+  }), /仅登录账号支持通行密钥/);
+
+  assert.throws(() => core.write(stateA, deviceA, 'account/pk-plain', {
+    _id: 'account/pk-plain',
+    groupId: 'group/default',
+    templateType: 'login',
+    title: enc('Plain'),
+    passkeys: [{ ...makePasskey('pk-plain', 'example.com', 'a'), privateKey: 'plaintext-secret' }]
+  }), /通行密钥格式异常/);
+
+  stateA = core.write(stateA, deviceA, 'account/pk1', {
+    ...baseDoc,
+    passkeys: [makePasskey('pk-a', 'example.com', 'alice-a@example.com')]
+  });
+  stateB = core.write(stateB, deviceB, 'account/pk1', {
+    ...baseDoc,
+    passkeys: [makePasskey('pk-b', 'example.com', 'alice-b@example.com')]
+  });
+
+  const merged = core.merge(stateA, stateB);
+  const conflicts = core.conflicts(merged);
+  assert.equal(conflicts.length, 1);
+  assert.ok(maintenance.differences(conflicts[0].entries).includes('通行密钥'));
+
+  const rows = getConflictPlaintextRows([
+    { passkeys: [{ rpId: 'example.com', userName: 'alice-a@example.com' }] },
+    { passkeys: [{ rpId: 'example.com', userName: 'alice-b@example.com' }] }
+  ]);
+  assert.ok(rows.some(r => r.field === 'passkeys' && r.differs && r.values[0].includes('alice-a@example.com')));
+});
+
+test('uTools connectExisting mergeLocal recovers after state loss without overwriting local or remote changes', async () => {
+  const bcrypt = require('../public/bcrypt/bcrypt');
+  const server = await serverFixture();
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-merge-a-'));
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-sync-merge-b-'));
+  const password = 'shared-master-password';
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = bcrypt.hashSync(password, 4);
+  const key = { version: 2, keyV2: crypto.scryptSync(password, Buffer.from(salt, 'hex'), 32).toString('hex') };
+  const cfg = { _id: 'system/crypto-config', version: 2, salt };
+  const codec = require('../public/preload/crypto').createCrypto({ getDb: () => makeDb([cfg]) });
+  const encDoc = (id, groupId, title, user, pass, updateAt) => ({
+    _id: id,
+    groupId,
+    templateType: 'login',
+    title: codec.encryptValue(key, title),
+    username: codec.encryptValue(key, user),
+    password: codec.encryptValue(key, pass),
+    updateAt
+  });
+
+  const shared = encDoc('account/shared-1', group._id, '共享条目', 'alice', 'p1', 100);
+  const conflictInitial = encDoc('account/conflict-1', group._id, '两边都改了', 'alice', 'old-pass', 100);
+  const dbA = makeDb([group, shared, conflictInitial]);
+  const dbB = makeDb([group]);
+  const settingsA = new Map();
+  const settingsB = new Map();
+  let unlockedA = true;
+  const controllerA1 = createDesktopSync({
+    db: dbA,
+    getKey: () => unlockedA ? key : null,
+    getConfig: () => cfg,
+    getHash: () => hash,
+    verifyPassword: (p, h) => bcrypt.compareSync(String(p || ''), h),
+    storageDirectory: dirA,
+    settings: { getItem: k => settingsA.get(k), setItem: (k, v) => settingsA.set(k, v) }
+  });
+  const controllerB = createDesktopSync({
+    db: dbB,
+    getKey: () => key,
+    getConfig: () => cfg,
+    getHash: () => hash,
+    verifyPassword: (p, h) => bcrypt.compareSync(String(p || ''), h),
+    storageDirectory: dirB,
+    settings: { getItem: k => settingsB.get(k), setItem: (k, v) => settingsB.set(k, v) }
+  });
+
+  try {
+    await controllerA1.enable({ url: server.url, allowHttp: true });
+    await controllerA1.sync();
+    await controllerB.connectExisting({ url: server.url, allowHttp: true, masterPassword: password, confirmed: true });
+
+    // Other device B adds new group + account, updates conflictInitial, and syncs.
+    const remoteGroup = { _id: 'group/remote-new', name: '其他设备分组', parentId: '' };
+    const remoteAccount = encDoc('account/remote-new', remoteGroup._id, '手机新增条目', 'bob', 'remote-pw', 200);
+    assert.equal(controllerB.db.put(remoteGroup).ok, true);
+    assert.equal(controllerB.db.put(remoteAccount).ok, true);
+    assert.equal(controllerB.db.put({
+      ...encDoc('account/conflict-1', group._id, '两边都改了', 'alice', 'remote-edited-pw', 250),
+      _rev: dbB.get('account/conflict-1')._rev
+    }).ok, true);
+    await controllerB.sync();
+
+    // Simulate dev uTools losing mobile-sync-state.json while local DB still has local changes.
+    controllerA1.stop();
+    const stateFile = path.join(dirA, 'mobile-sync-state.json');
+    const bakFile = stateFile + '.bak';
+    fs.rmSync(stateFile, { force: true });
+    fs.rmSync(bakFile, { force: true });
+
+    // Re-encrypt shared entry locally with new IV (same plaintext) + add local-only entry + edit conflict locally.
+    assert.equal(dbA.put({
+      ...encDoc('account/shared-1', group._id, '共享条目', 'alice', 'p1', 100),
+      _rev: dbA.get('account/shared-1')._rev
+    }).ok, true);
+    assert.equal(dbA.put(encDoc('account/local-new', group._id, '开发版新增条目', 'dev', 'local-pw', 300)).ok, true);
+    assert.equal(dbA.put({
+      ...encDoc('account/conflict-1', group._id, '两边都改了', 'alice', 'local-edited-pw', 280),
+      _rev: dbA.get('account/conflict-1')._rev
+    }).ok, true);
+
+    const controllerA2 = createDesktopSync({
+      db: dbA,
+      getKey: () => unlockedA ? key : null,
+      getConfig: () => cfg,
+      getHash: () => hash,
+      verifyPassword: (p, h) => bcrypt.compareSync(String(p || ''), h),
+      storageDirectory: dirA,
+      settings: { getItem: k => settingsA.get(k), setItem: (k, v) => settingsA.set(k, v) }
+    });
+    assert.equal(controllerA2.getStatus().enabled, false);
+    assert.equal(controllerA2.getStatus().rememberedConnection.url, server.url);
+
+    unlockedA = false;
+    await assert.rejects(
+      controllerA2.connectExisting({ url: server.url, allowHttp: true, masterPassword: password, confirmed: true, mergeLocal: true }),
+      /先解锁本机密码库/
+    );
+    unlockedA = true;
+
+    const merged = await controllerA2.connectExisting({
+      url: server.url,
+      allowHttp: true,
+      masterPassword: password,
+      confirmed: true,
+      mergeLocal: true
+    });
+    assert.equal(merged.enabled, true);
+    assert.equal(merged.credentialsChanged, false);
+    assert.equal(merged.mergeLocal, true);
+    assert.equal(merged.conflicts, 1);
+
+    // Local now has both remote new items and local new items without false conflict on shared-1.
+    assert.equal(dbA.get('group/remote-new')?.name, '其他设备分组');
+    assert.equal(codec.decryptValue(key, dbA.get('account/remote-new').title), '手机新增条目');
+    assert.equal(codec.decryptValue(key, dbA.get('account/local-new').title), '开发版新增条目');
+    const conflictEntries = controllerA2.listConflicts();
+    assert.equal(conflictEntries.length, 1);
+    assert.equal(conflictEntries[0].id, 'account/conflict-1');
+
+    // Sync uploads local-new + conflict to WebDAV, and device B receives local-new.
+    await controllerA2.sync();
+    assert.equal(controllerA2.getStatus().pending, 0);
+    await controllerB.sync();
+    assert.equal(codec.decryptValue(key, dbB.get('account/local-new').title), '开发版新增条目');
+    assert.equal(controllerB.listConflicts().length, 1);
+
+    // Verify automatic .bak recovery when primary state file is corrupted.
+    controllerA2.stop();
+    fs.writeFileSync(stateFile, '{corrupt');
+    const controllerA3 = createDesktopSync({
+      db: dbA,
+      getKey: () => key,
+      getConfig: () => cfg,
+      getHash: () => hash,
+      storageDirectory: dirA,
+      settings: { getItem: k => settingsA.get(k), setItem: (k, v) => settingsA.set(k, v) }
+    });
+    assert.equal(controllerA3.getStatus().enabled, true);
+    assert.equal(controllerA3.getStatus().url, server.url);
+    controllerA3.stop();
+  } finally {
+    controllerA1.stop();
+    controllerB.stop();
+    await server.close();
+    fs.rmSync(dirA, { recursive: true, force: true });
+    fs.rmSync(dirB, { recursive: true, force: true });
+  }
+});
+
+test('uTools local sync skips snapshot rotation for lastUsedAt-only writes and suppresses onChanged when remote docs are unchanged', async () => {
+  const server = await serverFixture();
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'utpm-perf-sync-'));
+  const settingsMap = new Map();
+  const db = makeDb([group, account]);
+  let changedCalls = 0;
+  const controller = createDesktopSync({
+    db,
+    getKey: () => key,
+    getConfig: () => config,
+    getHash: () => hash,
+    storageDirectory: directory,
+    settings: { getItem: k => settingsMap.get(k), setItem: (k, v) => settingsMap.set(k, v) },
+    onChanged: () => { changedCalls += 1; }
+  });
+  try {
+    await controller.enable({ url: server.url, allowHttp: true });
+    await controller.sync();
+    const initialChanged = changedCalls;
+
+    // A pure lastUsedAt touch should queue outbox sync without overwriting snapshot history.
+    const beforeSnapshots = controller.manage({ action: 'status' }).snapshots.map(s => s.id);
+    controller.db.put({ ...db.get(account._id), lastUsedAt: Date.now() });
+    const afterLastUsedSnapshots = controller.manage({ action: 'status' }).snapshots.map(s => s.id);
+    assert.deepEqual(afterLastUsedSnapshots, beforeSnapshots);
+    assert.ok(controller.getStatus().pending > 0);
+
+    // Syncing local-only changes back to server when remote has no new business docs must not fire onChanged.
+    await controller.sync();
+    assert.equal(changedCalls, initialChanged);
+    assert.equal(controller.getStatus().pending, 0);
+
+    // Editing a real field creates a snapshot and preserves snapshot preview compatibility via cache.
+    controller.db.put({ ...db.get(account._id), favorite: true });
+    const statusAfterRealEdit = controller.manage({ action: 'status' });
+    assert.ok(statusAfterRealEdit.snapshots.length > beforeSnapshots.length);
+    const preview = controller.manage({ action: 'preview', snapshotId: statusAfterRealEdit.snapshots[0].id });
+    assert.ok(preview.items.some(row => row.id === account._id));
+  } finally {
+    controller.stop();
+    await server.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

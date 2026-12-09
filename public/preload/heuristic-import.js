@@ -84,7 +84,7 @@ const parseHeuristicAccounts = (content, meta) => {
           return
         }
         if (pickField(key, passwordKeys)) {
-          account.password = value
+          account.password = keyMatch[2]
           return
         }
         if (pickField(key, linkKeys)) {
@@ -98,6 +98,9 @@ const parseHeuristicAccounts = (content, meta) => {
         freeLines.push(line)
       })
 
+    if (!account.link) {
+      account.link = freeLines.join(' ').match(/https?:\/\/[^\s<>"']+/i)?.[0] || ''
+    }
     if (!account.title && freeLines.length > 0) {
       account.title = freeLines[0]
     }

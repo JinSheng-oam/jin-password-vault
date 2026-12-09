@@ -3,6 +3,8 @@
 const ENTRY_TYPES = ['login', 'card', 'note', 'identity']
 const URI_MATCH_MODES = ['domain', 'host', 'origin', 'exact', 'regex', 'never']
 const TOTP_ALGORITHMS = ['SHA1', 'SHA256', 'SHA512']
+const PASSKEY_ALGORITHMS = [-7, -8, -257]
+const PASSKEY_ENCRYPTED_FIELDS = ['credentialId', 'rpId', 'rpName', 'userHandle', 'userName', 'userDisplayName', 'privateKey', 'publicKey']
 
 const COMMON_ENCRYPTED_FIELDS = ['title', 'remark']
 const LOGIN_ENCRYPTED_FIELDS = ['username', 'password', 'link', 'totp']
@@ -31,7 +33,8 @@ const SENSITIVE_MERGE_FIELDS = [
   ...CARD_ENCRYPTED_FIELDS,
   ...NOTE_ENCRYPTED_FIELDS,
   ...IDENTITY_ENCRYPTED_FIELDS,
-  'customFields'
+  'customFields',
+  'passkeys'
 ]
 
 // Missing type defaults to login; explicit unknown types fail closed.
@@ -85,10 +88,71 @@ const normalizeCustomFieldsInput = fields => {
   return normalized
 }
 
+const normalizePasskeysInput = passkeys => {
+  if (!Array.isArray(passkeys) || passkeys.length > 50) throw new Error('通行密钥格式无效')
+  const normalized = []
+  for (const item of passkeys) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('通行密钥项格式无效')
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    const credentialId = typeof item.credentialId === 'string' ? item.credentialId.trim() : ''
+    const rpId = typeof item.rpId === 'string' ? item.rpId.trim().toLowerCase() : ''
+    const rpName = typeof item.rpName === 'string' ? item.rpName.trim() : ''
+    const userHandle = typeof item.userHandle === 'string' ? item.userHandle.trim() : ''
+    const userName = typeof item.userName === 'string' ? item.userName : ''
+    const userDisplayName = typeof item.userDisplayName === 'string' ? item.userDisplayName : ''
+    const privateKey = typeof item.privateKey === 'string' ? item.privateKey.trim() : ''
+    const publicKey = typeof item.publicKey === 'string' ? item.publicKey.trim() : ''
+    const algorithm = Number(item.algorithm)
+    const signCount = item.signCount === undefined ? 0 : Number(item.signCount)
+    const createdAt = item.createdAt === undefined ? Date.now() : Number(item.createdAt)
+    const lastUsedAt = item.lastUsedAt === undefined ? 0 : Number(item.lastUsedAt)
+    const transports = item.transports === undefined
+      ? ['internal']
+      : (Array.isArray(item.transports) ? item.transports : null)
+    if (!id || id.length > 128) throw new Error('通行密钥标识无效')
+    if (!credentialId || credentialId.length > 1024) throw new Error('通行密钥凭证标识无效')
+    if (!rpId || rpId.length > 255) throw new Error('通行密钥域名无效')
+    if (rpName.length > 255 || userHandle.length > 256 || userName.length > 512 || userDisplayName.length > 512) {
+      throw new Error('通行密钥用户信息过长')
+    }
+    if (!privateKey || privateKey.length > 8192 || publicKey.length > 4096) {
+      throw new Error('通行密钥数据格式无效')
+    }
+    if (!PASSKEY_ALGORITHMS.includes(algorithm)) throw new Error('不支持的通行密钥签名算法')
+    if (!Number.isSafeInteger(signCount) || signCount < 0) throw new Error('通行密钥签名计数无效')
+    if (!transports || transports.length > 8 || transports.some(t => typeof t !== 'string' || !t || t.length > 32)) {
+      throw new Error('通行密钥传输方式无效')
+    }
+    if (!Number.isFinite(createdAt) || createdAt < 0 || !Number.isFinite(lastUsedAt) || lastUsedAt < 0) {
+      throw new Error('通行密钥时间戳无效')
+    }
+    normalized.push({
+      id,
+      credentialId,
+      rpId,
+      rpName,
+      userHandle,
+      userName,
+      userDisplayName,
+      algorithm,
+      privateKey,
+      publicKey,
+      signCount,
+      transports: [...new Set(transports)],
+      discoverable: item.discoverable !== false,
+      createdAt,
+      lastUsedAt
+    })
+  }
+  return normalized
+}
+
 module.exports = {
   ENTRY_TYPES,
   URI_MATCH_MODES,
   TOTP_ALGORITHMS,
+  PASSKEY_ALGORITHMS,
+  PASSKEY_ENCRYPTED_FIELDS,
   COMMON_ENCRYPTED_FIELDS,
   LOGIN_ENCRYPTED_FIELDS,
   CARD_ENCRYPTED_FIELDS,
@@ -103,5 +167,6 @@ module.exports = {
   normalizeMatchMode,
   normalizeTotpConfig,
   normalizeUrisInput,
-  normalizeCustomFieldsInput
+  normalizeCustomFieldsInput,
+  normalizePasskeysInput
 }

@@ -1,12 +1,12 @@
 # 墨匣（MoXia）密码管理器
 
-一个本地优先的开源密码管理器，以 **Windows 独立客户端**为主力桌面端，搭配 **浏览器扩展（Edge / Chrome）** 与 **Android App**（另保留 uTools 衍生端），支持通过自建服务器或 WebDAV 在多台设备之间加密同步。
+一个本地优先的开源密码管理器，以 **Windows 独立客户端**、**uTools 插件**、**浏览器扩展（Edge / Chrome）** 与 **Android App** 四端协同并重维护，支持通过自建服务器或 WebDAV 在多台设备之间加密同步。
 
 ## 开始使用
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
-| 第一次用，只想在电脑上保存密码 | 使用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用) 创建本机或 WebDAV 密码库；已安装 uTools 也可在衍生端插件内建库。 |
+| 第一次用，只想在电脑上保存密码 | 使用 [Windows 独立客户端](docs/clients/WINDOWS_APP.md#首次使用) 或 **uTools 插件**创建本机、自建或 WebDAV 密码库。 |
 | 把已有的 uTools 密码搬到 Windows | 在 Windows 客户端选择「从 uTools 备份迁移」导入副本。持续共享修改时，可让 Windows 和 uTools 接入同一同步库。 |
 | 让另一台电脑或手机加入已有密码库 | 按原库的同步方式接入[自建服务器](docs/clients/SELFHOST.md#开通和连接)或同一 WebDAV 目录。[Android](docs/clients/MOBILE_APP.md#安装与首次连接)可扫码接入 WebDAV。 |
 | 在浏览器中自动填充与保存 | 安装[墨匣浏览器扩展（Edge / Chrome 通用）](docs/clients/EDGE_EXTENSION.md)。独立模式可使用本地库、自建服务器或 WebDAV，也可展开选项切换至 uTools 配套模式。 |
@@ -16,9 +16,9 @@
 
 ## 功能特性
 
-主力三端为 **墨匣 Windows 独立客户端**、**墨匣浏览器扩展（Edge / Chrome 通用）** 与 **墨匣 Android**，辅以进入维护态的 uTools 插件。各端共享本机同步模式（双向同步、只拉取、暂停），统一使用协议 3 增量同步。
+**墨匣 Windows 独立客户端**、**uTools 插件**、**墨匣浏览器扩展（Edge / Chrome 通用）** 与 **墨匣 Android** 四端均持续维护，各端按运行环境提供对应桌面、浏览器或系统级能力，共享本机同步模式（双向同步、只拉取、暂停），统一使用协议 3 增量同步。
 
-- 统一条目模型：原生支持登录凭证（含多 URI 匹配规则与独立 TOTP 参数）、银行卡、安全笔记与身份信息，并支持独立结构化 `tags` 标签与收藏
+- 统一条目模型：底层与同步协议及四端界面均已支持登录凭证（含多 URI 匹配规则、独立 TOTP 参数与 Passkey 通行密钥）、银行卡、安全笔记与身份信息的创建、编辑与查看，并支持独立结构化 `tags` 标签、自定义字段与收藏；网页端 Passkey 注册/验证由浏览器扩展承担，Windows、uTools 与浏览器扩展支持查看及删除已保存的 Passkey
 - 分组管理：支持嵌套分组、拖动排序、批量选择、批量移动与批量标签
 - 安全存储：主密码使用 BCrypt 校验，scrypt 派生密钥，条目与同步载体均采用带认证的 AES-256-GCM 加密
 - 桌面快速取密：Windows 支持全局热键（默认 `Ctrl+Shift+Space`）唤起独立 Spotlight 悬浮选择器（未解锁可直接快速解锁，支持 `Enter` / `Ctrl+Enter` / `Alt+Enter` 复制密码、用户名或 TOTP 并自动归还窗口焦点），并支持 Windows Hello / 6 位本机 PIN 快速解锁
@@ -49,7 +49,7 @@ npm run windows:dev      # 启动实时构建的 Electron 桌面端
 npm run windows:package  # 生成 Windows x64 NSIS 安装程序到 artifacts/windows/
 ```
 
-uTools 插件（维护端）与扩展构建：
+uTools 插件与扩展构建：
 
 ```powershell
 npm run dev              # 监听编译 uTools dist/
@@ -94,7 +94,7 @@ Android 配套 App 的检查和 APK 构建命令见 [MOBILE_APP.md](docs/clients
 - `Ctrl+Shift+Space`：在 Windows 客户端全局唤起 Spotlight 悬浮快捷取密窗
 - `Ctrl/Cmd + U` / `Ctrl/Cmd + P` / `Ctrl/Cmd + N`：在桌面端主界面复制用户名、复制密码、新增账号
 - 账号可以拖动排序，也可以拖到分组上快速移动
-- AI 导入会先生成草案，确认后才写入本地数据库
+- 文本与 CSV 先在本机识别账号，AI 只对脱敏记录归类；导入预览确认后才写入数据库。无法识别的文本不会原样发送给 AI。
 - 浏览器扩展与客户端剪贴板敏感复制默认在 30 秒后条件清理
 - WebDAV 目录中的协议 3 文件（`vault.json`、`snapshot-*.json`、`segment-*.json`）与 `archive/` 归档由客户端维护，切勿手动删除清单引用文件
 

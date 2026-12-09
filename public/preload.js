@@ -23,7 +23,7 @@ const {
   buildExternalAiImportPrompt,
   normalizeApiBaseUrl,
   extractChatCompletionText,
-  parseAiImportResultText,
+  parseExternalGroupingResult,
   runAiImportPipeline
 } = require('./preload/ai-import')
 const { requestJson, requestText } = require('./preload/network')
@@ -647,8 +647,9 @@ window.services = {
     model = 'gpt-5',
     sourceType = 'text',
     fileName = '',
-    content = ''
-  }) => {
+    content = '',
+    groupingHint = ''
+  }, onProgress) => {
     const isCli = apiMode === 'cli_agy' || apiMode === 'cli_codex'
     if (!apiKey && !isCli) throw new Error('请先输入 OpenAI API Key')
     const apiBaseUrl = normalizeApiBaseUrl(baseUrl)
@@ -660,7 +661,7 @@ window.services = {
         text = await callLocalCli({
           cliType,
           model,
-          instructions: buildAiImportInstructions(sourceType),
+          instructions: buildAiImportInstructions(),
           schema: AI_IMPORT_SCHEMA,
           messages: [{ role: 'user', content: requestText }]
         })
@@ -677,7 +678,7 @@ window.services = {
           JSON.stringify({
             model,
             messages: [
-              { role: 'system', content: buildAiImportInstructions(sourceType) },
+              { role: 'system', content: buildAiImportInstructions() },
               { role: 'user', content: requestText }
             ],
             response_format: {
@@ -704,7 +705,7 @@ window.services = {
           JSON.stringify({
             model,
             store: false,
-            instructions: buildAiImportInstructions(sourceType),
+            instructions: buildAiImportInstructions(),
             input: [{ role: 'user', content: [{ type: 'input_text', text: requestText }] }],
             text: {
               format: {
@@ -726,25 +727,17 @@ window.services = {
       fileName,
       content,
       apiMode,
-      requestAnalysis,
-      prepareBrowserPasswordImport,
-      parseBrowserCsvHeuristically,
-      parseHeuristicAccounts
-    })
+      groupingHint,
+      requestAnalysis
+    }, onProgress)
   },
-  buildAiImportPrompt: ({ sourceType = 'text', fileName = '', content = '' }) => {
-    return buildExternalAiImportPrompt({ sourceType, fileName, content })
-  },
+  buildAiImportPrompt: buildExternalAiImportPrompt,
   prepareBrowserPasswordImport,
   parseBrowserCsvHeuristically,
   parseHeuristicAccounts: ({ sourceType = 'text', fileName = '', content = '' }) =>
     parseHeuristicAccounts(content, { sourceType, fileName, localRule: true }),
-  parseExternalAiImportResult: ({ text = '', sourceType = 'text', fileName = '' }) => {
-    const result = parseAiImportResultText(text, {
-      sourceType,
-      fileName,
-      external: true
-    })
+  parseExternalAiImportResult: (input) => {
+    const result = parseExternalGroupingResult(input)
     if (result.accounts.length === 0 && result.groups.length === 0) {
       if (!result.summary) result.summary = '外部 AI 未识别到可导入的账号信息'
       if (result.warnings.length === 0) result.warnings = ['外部 AI 结果中没有账号或分组数据']

@@ -250,7 +250,10 @@ async function main () {
         localStorage.setItem('aiImport.modelsCache', JSON.stringify({ models: ['test-model'] }))
         window.workspaceCloseCount = 0
         const analyze = window.services.aiVault.analyze
-        window.services.aiVault.analyze = args => new Promise(resolve => { window.releaseWorkspaceAi = async () => resolve(await analyze(args)) })
+        window.services.aiVault.analyze = (args, onProgress) => new Promise(resolve => {
+          window.showWorkspaceAiProgress = onProgress
+          window.releaseWorkspaceAi = async () => resolve(await analyze(args))
+        })
         window.services.aiVault.close = () => { window.workspaceCloseCount++ }
         window.services.buildAiImportPrompt = () => 'prompt'
         window.services.prepareBrowserPasswordImport = ({ fileName }) => ({
@@ -298,6 +301,8 @@ async function main () {
       await page.getByRole('button', { name: /发\s*送/ }).click()
       await page.getByRole('status').filter({ hasText: '正在处理请求…' }).waitFor()
       assert.equal(await page.getByRole('button', { name: /提取导入/ }).isDisabled(), true)
+      await page.evaluate(() => window.showWorkspaceAiProgress({ batch: 2, total: 3, processed: 24, accountCount: 60 }))
+      await page.getByRole('status').filter({ hasText: '正在处理第 2/3 批，已处理 24/60 个账号' }).waitFor()
       await page.evaluate(() => window.releaseWorkspaceAi())
       await page.getByText('已生成草案，请预览后确认。', { exact: true }).waitFor()
       await composeBoxInput.fill('GitHub octo https://github.com')
@@ -325,6 +330,41 @@ async function main () {
       assert.equal(await page.evaluate(() => window.workspaceCloseCount), 1)
       console.log('PASS unified AI import/management preserves drafts and gates pending work ' + viewport.width + 'x' + viewport.height)
       if (viewport.width === 800) {
+        await page.evaluate(() => {
+          window.scopeCalls = []
+          window.originalAiContext = window.services.aiVault.context
+          window.services.aiVault.context = ({ scope }) => {
+            window.scopeCalls.push(scope)
+            throw new Error('虚构分组读取失败')
+          }
+          window.mountAiWorkspace()
+        })
+        await page.getByText('虚构分组读取失败').waitFor()
+        await composeBoxInput.fill('仅整理当前分组')
+        await page.getByRole('button', { name: /发\s*送/ }).click()
+        await page.getByText('虚构分组读取失败').waitFor()
+        assert.deepEqual(await page.evaluate(() => window.scopeCalls), ['group', 'group'])
+        assert.equal(await composeBoxInput.inputValue(), '仅整理当前分组')
+        await page.getByRole('button', { name: 'Close', exact: true }).click()
+        await page.evaluate(() => {
+          window.services.aiVault.context = window.originalAiContext
+          const analyzeImport = window.services.analyzeImportWithAI
+          window.services.analyzeImportWithAI = args => {
+            window.sentGroupingHint = args.groupingHint
+            return analyzeImport(args)
+          }
+          window.mountAiWorkspace()
+        })
+        await page.locator('.ai-vault-modal input[type=file]').setInputFiles({
+          name: 'fictional.txt', mimeType: 'text/plain', buffer: Buffer.from('用户名: fictional-user\n网址: https://example.invalid')
+        })
+        await page.getByText('fictional.txt', { exact: true }).waitFor()
+        await composeBoxInput.fill('归入虚构分组')
+        await page.getByRole('button', { name: /解析导入/ }).click()
+        await page.getByRole('button', { name: '导入 1 条到密码库' }).waitFor()
+        assert.equal(await page.evaluate(() => window.sentGroupingHint), '归入虚构分组')
+        await page.getByRole('button', { name: 'Close', exact: true }).click()
+        console.log('PASS AI scope never expands on error and file grouping instructions reach the import service')
         await page.evaluate(() => {
           const values = [
             { _id: 'group/work', name: '工作', parentId: '' },
@@ -525,6 +565,50 @@ async function main () {
         assert.equal(await page.evaluate(() => window.settingsBackCount), 1)
         console.log('PASS split settings retain drafts and give modal Escape priority')
       }
+      await page.evaluate(() => window.mountSelfhost())
+      const selfhost = page.getByRole('dialog', { name: '自建服务器' })
+      await selfhost.waitFor()
+      const migrate = selfhost.getByRole('button', { name: '确认迁移' })
+      const assertSelfhostFits = async () => {
+        const layout = await selfhost.evaluate(dialog => {
+          const box = dialog.getBoundingClientRect()
+          const footer = dialog.querySelector('.ant-modal-footer').getBoundingClientRect()
+          const body = dialog.querySelector('.ant-modal-body')
+          const user = dialog.querySelector('#selfhost-user').closest('.ant-form-item').getBoundingClientRect()
+          const password = dialog.querySelector('#selfhost-password').closest('.ant-form-item').getBoundingClientRect()
+          return {
+            fits: box.top >= 0 && footer.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth,
+            sideBySide: user.top === password.top,
+            horizontalOverflow: body.scrollWidth > body.clientWidth,
+            scrolls: body.scrollHeight > body.clientHeight
+          }
+        })
+        assert.ok(layout.fits, JSON.stringify(layout))
+        assert.equal(layout.sideBySide, viewport.width > 440)
+        assert.equal(layout.horizontalOverflow, false)
+        return layout
+      }
+      await assertSelfhostFits()
+      await page.waitForFunction(() => {
+        const modal = document.querySelector('.selfhost-modal')
+        return modal && !modal.classList.value.includes('-appear') && getComputedStyle(modal).opacity === '1'
+      })
+      await selfhost.screenshot({ path: path.join(out, 'selfhost-' + viewport.width + 'x' + viewport.height + '.png') })
+      await selfhost.getByLabel('服务器地址').fill('https://vault.example.invalid')
+      await selfhost.getByLabel('服务器账号').fill('fictional-user')
+      await selfhost.getByLabel('服务器登录密码', { exact: true }).fill('fictional-login')
+      await selfhost.getByLabel('密码库主密码').fill('fictional-master')
+      assert.equal(await migrate.isDisabled(), true)
+      await selfhost.getByLabel('更改服务器登录密码').check()
+      await selfhost.getByLabel('新登录密码').fill('fictional-new-password')
+      if (viewport.height < 400) assert.equal((await assertSelfhostFits()).scrolls, true)
+      await selfhost.getByRole('button', { name: '导出加密备份' }).click()
+      assert.equal(await page.evaluate(() => window.selfhostBackupCount), 1)
+      await selfhost.getByLabel('已完成源端同步并保存加密备份').check()
+      await migrate.click()
+      await selfhost.waitFor({ state: 'hidden' })
+      assert.deepEqual(await page.evaluate(() => window.selfhostResult), { seed: true, confirmed: true, changedPassword: true })
+      console.log('PASS self-host dialog keeps migration actions visible ' + viewport.width + 'x' + viewport.height)
       assert.deepEqual(errors, [])
       await page.close()
       console.log('PASS AI management UI ' + viewport.width + 'x' + viewport.height)

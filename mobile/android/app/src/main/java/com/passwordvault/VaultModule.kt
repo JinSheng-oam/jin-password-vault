@@ -478,6 +478,18 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         if (item.has("value")) item.put("value", field(item.optString("value")))
       }
     }
+    doc.optJSONArray("passkeys")?.let { list ->
+      val encryptedFields = listOf(
+        "credentialId", "rpId", "rpName", "userHandle",
+        "userName", "userDisplayName", "privateKey", "publicKey"
+      )
+      for (i in 0 until list.length()) {
+        val item = list.optJSONObject(i) ?: continue
+        encryptedFields.forEach { name ->
+          if (item.has(name)) item.put(name, field(item.optString(name)))
+        }
+      }
+    }
   }
   @ReactMethod fun decryptFields(docJson: String, promise: Promise) = task(promise) {
     val doc = JSONObject(docJson)

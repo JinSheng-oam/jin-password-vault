@@ -15,16 +15,65 @@
     gap: 6px;
     margin-bottom: 8px;
     padding-bottom: 4px;
+    user-select: none;
+    -webkit-user-select: none;
 
     .account-form-meta-type {
       display: inline-flex;
       align-items: center;
-      padding: 1px 7px;
-      border-radius: 4px;
+      padding: 2px 8px;
+      border-radius: 5px;
       font-size: 11px;
       font-weight: 500;
       background-color: #f1f5f9;
       color: #64748b;
+    }
+
+    .account-form-type-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      box-sizing: border-box;
+    }
+
+    .account-form-type-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      gap: 3px;
+      height: 24px;
+      padding: 0 4px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
+      color: #64748b;
+      font-size: 11.5px;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+      user-select: none;
+      -webkit-user-select: none;
+      &:hover {
+        color: #1e293b;
+        background-color: rgba(148, 163, 184, 0.12);
+      }
+      &:focus-visible {
+        border-color: #93c5fd;
+      }
+      &.is-active {
+        background-color: #ffffff;
+        border-color: #cbd5e1;
+        color: #2563eb;
+        font-weight: 500;
+      }
     }
 
     .account-form-meta-tag {
@@ -44,11 +93,127 @@
     color: #cf1322;
     font-size: 12px;
   }
+  .account-form-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
   .account-form-field-label {
     padding-bottom: 5px;
     color: #374151;
     font-size: 12px;
     font-weight: 500;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .account-form-row-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .account-form-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .account-form-list-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+    -webkit-user-select: none;
+    > .ant-input,
+    > .ant-input-affix-wrapper {
+      flex: 1;
+      min-width: 0;
+    }
+    > .account-form-custom-name {
+      flex: 0 1 118px;
+      min-width: 82px;
+    }
+    > .account-form-custom-value {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+    .ant-checkbox-wrapper {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      height: 34px;
+      margin-inline-start: 0;
+      padding: 0 2px;
+      color: #64748b;
+      white-space: nowrap;
+      font-size: 12px;
+    }
+    > .ant-btn {
+      flex: 0 0 30px;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+    }
+  }
+  .account-form-match-select {
+    width: 108px;
+    flex: 0 0 108px;
+  }
+  .account-form-add-row {
+    height: 32px;
+    border-style: dashed;
+    border-color: #cbd5e1;
+    color: #475569;
+    font-size: 12.5px;
+    background-color: transparent;
+    &:hover {
+      border-color: #94a3b8;
+      color: #1e293b;
+      background-color: #f8fafc;
+    }
+  }
+  .account-form-passkey-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background-color: #f8fafc;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .account-form-passkey-main {
+    min-width: 0;
+    flex: 1;
+  }
+  .account-form-passkey-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #1f2937;
+  }
+  .account-form-passkey-rpid {
+    font-size: 11px;
+    font-weight: 400;
+    color: #64748b;
+    font-family: ui-monospace, 'Cascadia Mono', monospace;
+  }
+  .account-form-passkey-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    color: #64748b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .account-form-tags-select {
+    width: 100%;
   }
   .account-form-icon-divider {
     display: inline-block;
@@ -82,7 +247,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
+    height: 34px;
     padding: 0 4px 0 12px;
     border: 1px solid #d9d9d9;
     border-radius: 6px;
@@ -95,6 +260,14 @@
     font-size: 16px;
     font-weight: 600;
     letter-spacing: 0.5px;
+  }
+  .account-form-totp-badge {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background-color: #f1f5f9;
+    color: #475569;
+    font-size: 11px;
+    white-space: nowrap;
   }
   .account-form-totp-timer {
     color: #64748b;
@@ -113,10 +286,25 @@
     line-height: 1.6;
     overflow-wrap: anywhere;
   }
+  .account-form-totp-config-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    .ant-select {
+      flex: 1;
+    }
+    .ant-input-number-group-wrapper {
+      width: 120px;
+    }
+  }
   .account-form-totp-image-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .account-form-note-area {
+    margin-top: 2px;
+    min-height: 150px;
   }
   .account-form-remark {
     margin-top: 2px;
@@ -128,8 +316,23 @@
   .ant-input-affix-wrapper {
     border-radius: 6px;
   }
+  .ant-input:not(textarea) {
+    height: 34px;
+  }
   .ant-input-affix-wrapper {
-    min-height: 36px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    > input.ant-input {
+      height: auto;
+      min-height: 0;
+    }
+  }
+  .account-form-match-select .ant-select-selector {
+    height: 34px !important;
+    border-radius: 6px !important;
   }
   .ant-btn {
     border-radius: 6px;

@@ -262,6 +262,20 @@ export function AccountInspector({ model, actions }) {
                   message.success('动态验证码已复制，30 秒后自动清理剪贴板')
                 }}
               />
+              {Array.isArray(selectedAccount.passkeys) && selectedAccount.passkeys.length > 0 && (
+                <div className="account-detail-field">
+                  <label>通行密钥 ({selectedAccount.passkeys.length})</label>
+                  <div className="remark-box">
+                    {selectedAccount.passkeys.map((item) => (
+                      <p key={item.id}>
+                        <strong>{item.rpName || item.rpId}</strong>
+                        {item.userName ? ` · ${item.userName}` : ''}
+                        {item.lastUsedAt > 0 ? ` · 上次使用 ${new Date(item.lastUsedAt).toLocaleDateString('zh-CN')}` : ''}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
           {entryType(selectedAccount) === 'card' && (
@@ -577,6 +591,27 @@ export function AccountInspector({ model, actions }) {
                   onChange={(event) => updateDraft('totpConfig')({ ...normalizeTotpConfig(accountDraft.totpConfig), period: Number(event.target.value || 30) })}
                 />
               </div>
+            </>
+          )}
+          {entryType(accountDraft) === 'login' && Array.isArray(accountDraft.passkeys) && accountDraft.passkeys.length > 0 && (
+            <>
+              <label>通行密钥 ({accountDraft.passkeys.length})</label>
+              {accountDraft.passkeys.map((item) => (
+                <div key={item.id} className="editor-inline-new-group">
+                  <Input
+                    size="small"
+                    readOnly
+                    value={`${item.rpId}${item.userName ? ` (${item.userName})` : ''}`}
+                  />
+                  <Button
+                    size="small"
+                    danger
+                    onClick={() => updateDraft('passkeys')((accountDraft.passkeys || []).filter((row) => row.id !== item.id))}
+                  >
+                    删
+                  </Button>
+                </div>
+              ))}
             </>
           )}
           {entryType(accountDraft) === 'card' && (

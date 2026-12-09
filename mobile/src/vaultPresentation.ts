@@ -4,17 +4,25 @@ export type Tab = 'vault' | 'groups' | 'settings' | 'conflicts';
 
 export type Report = (action: () => Promise<unknown>) => void;
 
-export const pathOf = (group: VaultDoc | undefined, docs: VaultDoc[]) => {
-  const groups = new Map(
-    docs.filter(d => d._id.startsWith('group/')).map(d => [d._id, d]),
-  );
-  const names: string[] = [];
-  const seen = new Set<string>();
-  let current = group;
-  while (current && !seen.has(current._id)) {
-    seen.add(current._id);
-    names.unshift(current.name || '未命名分组');
-    current = groups.get(current.parentId || '');
+export function createGroupPathLookup(docs: VaultDoc[]) {
+  const groups = new Map<string, VaultDoc>();
+  for (const doc of docs) {
+    if (doc._id.startsWith('group/')) groups.set(doc._id, doc);
   }
-  return names.join(' / ');
-};
+  const paths = new Map<string, string>();
+  return (id: string) => {
+    const cached = paths.get(id);
+    if (cached !== undefined) return cached;
+    const names: string[] = [];
+    const seen = new Set<string>();
+    let current = groups.get(id);
+    while (current && !seen.has(current._id)) {
+      seen.add(current._id);
+      names.push(current.name || '未命名分组');
+      current = groups.get(current.parentId || '');
+    }
+    const path = names.reverse().join(' / ');
+    paths.set(id, path);
+    return path;
+  };
+}

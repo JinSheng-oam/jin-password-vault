@@ -8,6 +8,7 @@ export const DEFAULT_PREFERENCES = {
   autoFillOnLoad: true,
   showInlineMenu: true,
   promptToSave: true,
+  enablePasskeys: true,
   showMatchCount: true,
   contextMenu: true,
   matchDetection: 'domain',
@@ -21,7 +22,7 @@ export const AUTO_LOCK_MINUTES = [1, 5, 10, 15, 30, 60, 240, 480, 720, 1440]
 export const normalizePreferences = (value = {}) => {
   const next = { ...DEFAULT_PREFERENCES }
   if (THEME_STYLES.includes(value.themeStyle)) next.themeStyle = value.themeStyle
-  for (const field of ['autoFillOnLoad', 'showInlineMenu', 'promptToSave', 'showMatchCount', 'contextMenu']) {
+  for (const field of ['autoFillOnLoad', 'showInlineMenu', 'promptToSave', 'enablePasskeys', 'showMatchCount', 'contextMenu']) {
     if (typeof value[field] === 'boolean') next[field] = value[field]
   }
   if (AUTO_LOCK_MODES.includes(value.autoLockMode)) next.autoLockMode = value.autoLockMode

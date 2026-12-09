@@ -2,13 +2,8 @@ const { spawnCodex, listCodexModels } = require('../public/codex-models')
 
 const { runStructuredCli } = require('../public/preload/cli-ai')
 const { checkLocalCli } = require('../public/preload/local-cli')
+const { normalizeApiBaseUrl, extractResponseText, extractChatCompletionText: extractChatText } = require('../public/preload/ai-import')
 const cliModelsCache = new Map()
-
-const normalizeApiBaseUrl = value => {
-  let base = String(value || '').trim() || 'https://api.openai.com/v1'
-  if (!/^https?:\/\//i.test(base)) base = 'https://' + base
-  return base.replace(/\/+$/, '').replace(/\/(responses|models)$/i, '').replace(/\/chat\/completions$/i, '')
-}
 
 const requestJson = async (url, options = {}) => {
   const controller = new AbortController()
@@ -27,30 +22,6 @@ const requestJson = async (url, options = {}) => {
     if (error.name === 'AbortError') throw new Error('AI 请求超时，请检查网络或服务地址')
     throw error
   } finally { clearTimeout(timer) }
-}
-
-const extractResponseText = data => {
-  const outputs = Array.isArray(data?.output) ? data.output : []
-  return outputs.flatMap(item => Array.isArray(item?.content) ? item.content : [])
-    .filter(item => item?.type === 'output_text' && typeof item.text === 'string')
-    .map(item => item.text).join('\n').trim()
-}
-
-const extractChatText = data => {
-  const content = data?.choices?.[0]?.message?.content
-  if (typeof content === 'string') return content.trim()
-  if (Array.isArray(content)) return content.map(item => item?.text || item?.content || '').join('\n').trim()
-  return ''
-}
-
-const extractJsonObjectText = value => {
-  const raw = String(value || '').trim()
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const candidate = fenced ? fenced[1].trim() : raw
-  if (candidate.startsWith('{') && candidate.endsWith('}')) return candidate
-  const start = candidate.indexOf('{')
-  const end = candidate.lastIndexOf('}')
-  return start >= 0 && end > start ? candidate.slice(start, end + 1) : candidate
 }
 
 const buildCodexPrompt = ({ instructions, schema, messages }) => {
@@ -72,10 +43,7 @@ async function runLocalAiCli (type, { model, instructions, schema, messages, tim
   const selectedModel = String(model || '').trim()
   const name = type === 'agy' ? 'agy CLI' : 'Codex CLI'
   if (!selectedModel || selectedModel.length > 200) throw new Error(`请在应用设置中选择 ${name} 模型`)
-  const output = await runStructuredCli(type, { model: selectedModel, schema, prompt: buildCodexPrompt({ instructions, schema, messages }), timeoutMs, start, helpText })
-  const result = extractJsonObjectText(output)
-  if (!result) throw new Error(`${name} 没有返回结构化结果`)
-  return result
+  return runStructuredCli(type, { model: selectedModel, schema, prompt: buildCodexPrompt({ instructions, schema, messages }), timeoutMs, start, helpText })
 }
 
 const runCodexCli = (options = {}) => runLocalAiCli('codex', { start: spawnCodex, ...options })
@@ -94,9 +62,7 @@ async function requestAi ({ apiKey, baseUrl, apiMode, model, instructions, schem
   const data = await requestJson(normalizeApiBaseUrl(baseUrl) + (chat ? '/chat/completions' : '/responses'), {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey }, body: JSON.stringify(body)
   })
-  const result = chat ? extractChatText(data) : extractResponseText(data)
-  if (!result) throw new Error('AI 没有返回调整草案，请检查模型是否支持结构化输出')
-  return result
+  return chat ? extractChatText(data) : extractResponseText(data)
 }
 
 async function listAiModels ({ apiKey, baseUrl, apiMode, refresh = false }) {

@@ -18,7 +18,7 @@ import { PageHeader } from "./ui/ScreenLayout";
 import { HealthCheckModal } from "./HealthCheckModal";
 import type { Connection, VaultView } from "./vault";
 import type { VaultDoc } from "../public-types";
-import { Tab, Report, pathOf } from './vaultPresentation'
+import { Tab, Report, createGroupPathLookup } from './vaultPresentation'
 import { useAppStyles } from './ui/appStyles'
 import { ConflictCard } from './screens/ConflictCard'
 import { AccountEditor } from './screens/AccountEditor'
@@ -414,10 +414,11 @@ export function Main() {
     const back = BackHandler.addEventListener('hardwareBackPress', handleInAppBack);
     return () => back.remove();
   }, [preferences.predictiveBack, canGoBackInApp, handleInAppBack]);
-  const groupMeta = useMemo(() => {
+  const { groupMeta, childrenByParent } = useMemo(() => {
+    const groupPath = createGroupPathLookup(view.docs);
     const map = new Map<
       string,
-      { path: string; count: number; directCount: number; descendants: Set<string> }
+      { path: string; count: number }
     >();
     const directCounts = new Map<string, number>();
     const childrenByParent = new Map<string, string[]>();
@@ -430,44 +431,34 @@ export function Main() {
         childrenByParent.set(doc.parentId, arr);
       }
     }
-    const subtreeCache = new Map<
-      string,
-      { count: number; descendants: Set<string> }
-    >();
-    const computeSubtree = (
+    const subtreeCounts = new Map<string, number>();
+    const countSubtree = (
       id: string,
       visiting: Set<string>,
-    ): { count: number; descendants: Set<string> } => {
-      const cached = subtreeCache.get(id);
-      if (cached) return cached;
+    ): number => {
+      const cached = subtreeCounts.get(id);
+      if (cached !== undefined) return cached;
       if (visiting.has(id)) {
-        return { count: 0, descendants: new Set() };
+        return 0;
       }
       visiting.add(id);
       let count = directCounts.get(id) || 0;
-      const descendants = new Set<string>([id]);
       for (const childId of childrenByParent.get(id) || []) {
-        const sub = computeSubtree(childId, visiting);
-        count += sub.count;
-        for (const d of sub.descendants) descendants.add(d);
+        count += countSubtree(childId, visiting);
       }
       visiting.delete(id);
-      const res = { count, descendants };
-      subtreeCache.set(id, res);
-      return res;
+      subtreeCounts.set(id, count);
+      return count;
     };
     for (const doc of view.docs) {
       if (doc._id.startsWith('group/')) {
-        const sub = computeSubtree(doc._id, new Set());
         map.set(doc._id, {
-          path: pathOf(doc, view.docs),
-          count: sub.count,
-          directCount: directCounts.get(doc._id) || 0,
-          descendants: sub.descendants,
+          path: groupPath(doc._id),
+          count: countSubtree(doc._id, new Set()),
         });
       }
     }
-    return map;
+    return { groupMeta: map, childrenByParent };
   }, [view.docs]);
   const groups = useMemo(
     () =>
@@ -484,7 +475,7 @@ export function Main() {
     const childrenMap = new Map<string, VaultDoc[]>();
     const roots: VaultDoc[] = [];
     for (const g of groups) {
-      if (g.parentId && groups.some(p => p._id === g.parentId)) {
+      if (g.parentId && groupMeta.has(g.parentId)) {
         const arr = childrenMap.get(g.parentId) || [];
         arr.push(g);
         childrenMap.set(g.parentId, arr);
@@ -510,7 +501,7 @@ export function Main() {
       traverse(r, 0);
     }
     return result;
-  }, [groups, expandedGroups]);
+  }, [groups, groupMeta, expandedGroups]);
   const handleGroupLongPress = useCallback(
     (group: VaultDoc) => {
       const count = groupMeta.get(group._id)?.count ?? 0;
@@ -548,13 +539,16 @@ export function Main() {
     [groupMeta, groups, report],
   );
   const q = query.trim().toLocaleLowerCase();
-  const selectedGroupIds = useMemo(
-    () =>
-      selectedGroup
-        ? groupMeta.get(selectedGroup)?.descendants || new Set([selectedGroup])
-        : null,
-    [groupMeta, selectedGroup],
-  );
+  const selectedGroupIds = useMemo(() => {
+    if (!selectedGroup) return null;
+    const ids = new Set([selectedGroup]);
+    if (groupMeta.has(selectedGroup)) {
+      for (const id of ids) {
+        for (const child of childrenByParent.get(id) || []) ids.add(child);
+      }
+    }
+    return ids;
+  }, [childrenByParent, groupMeta, selectedGroup]);
   const accounts = useMemo(
     () =>
       summaries
@@ -1266,7 +1260,7 @@ export function Main() {
             setTab(view.conflicts.length ? 'conflicts' : 'settings')
           }
           onRefresh={() => report(() => vault.sync())}
-          groupLabel={group => groupMeta.get(group._id)?.path || pathOf(group, view.docs)}
+          groupLabel={group => groupMeta.get(group._id)?.path || group.name || '未命名分组'}
           onCopyUsername={account =>
             report(async () => {
               if (account.username) {

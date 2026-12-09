@@ -8,6 +8,7 @@ const COMPARE_FIELDS = [
   ['totp', 'TOTP 密钥'],
   ['uris', '网址 / 匹配规则'],
   ['customFields', '自定义字段'],
+  ['passkeys', '通行密钥'],
   ['cardholder', '持卡人'],
   ['number', '卡号'],
   ['expMonth', '有效期月'],
@@ -33,6 +34,10 @@ function normalizeFieldDisplay (version, field) {
   if (field === 'customFields') {
     const items = Array.isArray(version.customFields) ? version.customFields : []
     return items.map(item => `${item.name || '字段'}: ${item.value ?? ''}`).join('；')
+  }
+  if (field === 'passkeys') {
+    const items = Array.isArray(version.passkeys) ? version.passkeys : []
+    return items.map(item => `${item.rpId || ''}${item.userName ? ` (${item.userName})` : ''}`).filter(Boolean).join('；')
   }
   if (field === 'tags') {
     const tags = Array.isArray(version.tags) ? version.tags : []

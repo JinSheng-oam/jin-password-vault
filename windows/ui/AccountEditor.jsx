@@ -363,6 +363,24 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
                 添加网址规则
               </Button>
             </div>
+            {Array.isArray(draft.passkeys) && draft.passkeys.length > 0 && (
+              <>
+                <label>通行密钥 ({draft.passkeys.length})</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {draft.passkeys.map((item) => (
+                    <div key={item.id} className="editor-input-with-action">
+                      <Input
+                        readOnly
+                        value={`${item.rpId}${item.userName ? ` (${item.userName})` : ''}`}
+                      />
+                      <Button danger onClick={() => set('passkeys', draft.passkeys.filter((row) => row.id !== item.id))}>
+                        删
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
         {currentType === 'card' && (

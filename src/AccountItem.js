@@ -1,6 +1,7 @@
+import { entryType, isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import { Button, Tooltip } from 'antd'
-import { CloudOutlined, CodeOutlined, CreditCardOutlined, DatabaseOutlined, DesktopOutlined, GlobalOutlined, LoginOutlined, MailOutlined, StarFilled } from '@ant-design/icons'
+import { CloudOutlined, CodeOutlined, CreditCardOutlined, DatabaseOutlined, DesktopOutlined, FileTextOutlined, GlobalOutlined, IdcardOutlined, LoginOutlined, MailOutlined, StarFilled } from '@ant-design/icons'
 import { DragSource, DropTarget } from 'react-dnd'
 
 const boxSource = {
@@ -41,7 +42,10 @@ const boxTarget = {
   }
 }
 
-export const getAccountServiceIcon = (title = '') => {
+export const getAccountServiceIcon = (title = '', templateType = 'login') => {
+  if (templateType === 'card') return <CreditCardOutlined />
+  if (templateType === 'note') return <FileTextOutlined />
+  if (templateType === 'identity') return <IdcardOutlined />
   const normalizedTitle = String(title).toLowerCase()
   if (/邮箱|邮件|mail/.test(normalizedTitle)) return <MailOutlined />
   if (/云|cloud/.test(normalizedTitle)) return <CloudOutlined />
@@ -84,31 +88,35 @@ class AccountItem extends React.Component {
 
   render () {
     const { isDragging, isOver, canDrop, connectDropTarget, connectDragSource, data, isSelected } = this.props
+    const type = entryType(data.account)
+    const subtitle = data.subtitle !== undefined ? data.subtitle : data.username
     return connectDropTarget(connectDragSource(
       <div className={'account-item' + (isDragging ? ' account-item-dragging' : '')}>
         {(isOver && canDrop) && <div className='account-item-sort' />}
         <div className={'account-item-body' + (isSelected ? ' account-item-selected' : '')}>
-          <span className='account-item-mark' aria-hidden='true'>{getAccountServiceIcon(data.title)}</span>
+          <span className='account-item-mark' aria-hidden='true'>{getAccountServiceIcon(data.title, type)}</span>
           <div className='account-item-content'>
             <div className='account-item-title' id={data.account._id + '_title'} title={data.title}>
               {data.account.favorite && <StarFilled className='account-item-favorite' aria-label='已收藏' />}
               {data.title}
             </div>
-            <div className='account-item-username' id={data.account._id + '_username'} title={data.username}>{data.username}</div>
+            <div className='account-item-username' id={data.account._id + '_username'} title={subtitle}>{subtitle}</div>
           </div>
-          <Tooltip title='自动填充账号'>
-            <Button
-              className='account-item-autofill'
-              type='text'
-              aria-label='自动填充账号'
-              icon={<LoginOutlined />}
-              onClick={this.handleAutofill}
-              onMouseDown={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-              }}
-            />
-          </Tooltip>
+          {isLoginEntry(data.account) && (
+            <Tooltip title='自动填充账号'>
+              <Button
+                className='account-item-autofill'
+                type='text'
+                aria-label='自动填充账号'
+                icon={<LoginOutlined />}
+                onClick={this.handleAutofill}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+              />
+            </Tooltip>
+          )}
         </div>
       </div>))
   }

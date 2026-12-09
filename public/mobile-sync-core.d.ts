@@ -1,6 +1,7 @@
 import type {
   CustomFieldEntry,
   EntryTemplateType,
+  PasskeyEntry,
   TotpConfig,
   UriEntry
 } from './entry-policy';
@@ -35,6 +36,7 @@ export interface VaultDoc {
   email?: string;
   address?: string;
   customFields?: CustomFieldEntry[];
+  passkeys?: PasskeyEntry[];
   passwordHistory?: {value: string; updateAt: number}[];
   [key: string]: unknown;
 }

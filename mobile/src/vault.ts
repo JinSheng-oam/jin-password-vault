@@ -2,8 +2,10 @@ import { NativeModules, Platform } from 'react-native';
 import {
   ENTRY_TYPES,
   entryType,
+  isLoginEntry,
   normalizeCustomFieldsInput,
   normalizeMatchMode,
+  normalizePasskeysInput,
   normalizeTotpConfig,
   normalizeUrisInput,
 } from '../../public/entry-policy';
@@ -964,6 +966,8 @@ class VaultController {
       email: plain.email,
       tags: entryTags(doc),
       totpConfig: normalizeTotpConfig(doc.totpConfig),
+      hasPasskey: Array.isArray(doc.passkeys) && doc.passkeys.length > 0,
+      passkeysCount: Array.isArray(doc.passkeys) ? doc.passkeys.length : 0,
     };
   }
   async decryptAllAccounts(): Promise<VaultDoc[]> {
@@ -1174,6 +1178,12 @@ class VaultController {
       }
       if (Array.isArray(plain.customFields)) {
         plain = {...plain, customFields: normalizeCustomFieldsInput(plain.customFields)};
+      }
+      if (Array.isArray(plain.passkeys)) {
+        if (plain.passkeys.length && !isLoginEntry(plain)) {
+          throw new Error('仅登录账号支持通行密钥');
+        }
+        plain = {...plain, passkeys: normalizePasskeysInput(plain.passkeys)};
       }
       plain = {
         ...plain,

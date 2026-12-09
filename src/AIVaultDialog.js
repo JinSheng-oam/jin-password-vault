@@ -112,6 +112,7 @@ const initial = (props = {}) => {
     history: [],
     historyOpen: false,
     busy: false,
+    batchProgress: null,
     error: '',
     canUndo: false,
     isWide: isWideViewport(),
@@ -127,6 +128,7 @@ export default class AIVaultDialog extends React.Component {
   state = initial(this.props)
   alive = true
   requestId = 0
+  retryAction = null
 
   getAiService = () => this.props.aiService || window.services.aiVault
   getImportServices = () => this.props.importServices || window.services
@@ -247,59 +249,25 @@ export default class AIVaultDialog extends React.Component {
   }
 
   refreshContext = async (nextScope = this.state.scope, nextGroupId = this.state.selectedGroupId, { preserveOperations = false } = {}) => {
+    const requestId = ++this.requestId
+    this.retryAction = null
     try {
-      this.requestId++
-      let scope = nextScope
-      let groupId = nextGroupId !== undefined ? nextGroupId : (this.state.selectedGroupId || this.props.groupId || '')
+      const scope = nextScope
+      const groupId = nextGroupId || ''
       const accountIds = this.props.accountIds || []
-      const availableGroups = this.getAvailableGroups()
-      let fallbackError = ''
-
-      if (scope === 'selected' && (!accountIds || accountIds.length === 0)) {
-        scope = 'all'
-        fallbackError = '未检测到选中的账号，已自动切换为整个密码库'
-      }
-
-      if (scope === 'group') {
-        if (!groupId || (availableGroups.length > 0 && !availableGroups.some(g => (g.id || g._id) === groupId))) {
-          if (availableGroups.length > 0) {
-            groupId = availableGroups[0].id || availableGroups[0]._id
-          } else {
-            scope = 'all'
-            fallbackError = '当前密码库无分组，已自动切换为整个密码库'
-          }
-        }
-      }
-
-      let context = null
-      try {
-        context = await this.getAiService().context({ scope, groupId, accountIds })
-      } catch (err) {
-        if (scope !== 'all') {
-          try {
-            context = await this.getAiService().context({ scope: 'all' })
-            fallbackError = err.message + '，已自动切换为整个密码库'
-            scope = 'all'
-          } catch (fallbackErr) {
-            throw err
-          }
-        } else {
-          throw err
-        }
-      }
-
-      if (!this.alive) return context
-      this.setState(prev => ({
+      this.setState({ scope, selectedGroupId: groupId, context: null, busy: true, error: '' })
+      const context = await this.getAiService().context({ scope, groupId, accountIds })
+      if (!this.alive || requestId !== this.requestId) return null
+      this.setState({
         scope,
         selectedGroupId: groupId,
         context,
         ...(preserveOperations ? {} : { operations: [], selected: [], preview: null, passwords: {}, opCategoryFilter: 'all' }),
-        error: fallbackError || prev.error,
         busy: false
-      }))
+      })
       return context
     } catch (error) {
-      if (!this.alive) return null
+      if (!this.alive || requestId !== this.requestId) return null
       this.setState({
         scope: nextScope,
         selectedGroupId: nextGroupId,
@@ -321,35 +289,40 @@ export default class AIVaultDialog extends React.Component {
     await this.loadHistory()
   }
 
-  ensureContext = async () => {
+  ensureContext = async (requestId) => {
     const { scope, selectedGroupId } = this.state
     const groupId = selectedGroupId || this.props.groupId || ''
     const accountIds = this.props.accountIds || []
     try {
       const context = await this.getAiService().context({ scope, groupId, accountIds })
-      if (this.alive) this.setState({ context })
+      if (!this.alive || requestId !== this.requestId) return null
+      this.setState({ context })
       return context
     } catch (error) {
-      if (this.alive) this.setState({ context: null, error: error.message })
+      if (this.alive && requestId === this.requestId) this.setState({ context: null, error: error.message })
       return null
     }
   }
 
+  trackBatchProgress = requestId => batchProgress => {
+    if (this.alive && requestId === this.requestId) this.setState({ batchProgress })
+  }
+
   send = async () => {
     const { input, messages, apiKey, baseUrl, apiMode, model, busy } = this.state
-    if (busy || !input.trim()) return
+    if (busy || this.state.pendingFile || !input.trim()) return
     if (!this.isConfigured()) {
       return this.setState({ error: this.props.desktopAi ? '请先在应用设置中配置 AI API 或选择本地 CLI' : '请先在系统设置中配置 AI API Key 或本地 CLI' })
     }
     if (messages.length > 98) return this.setState({ error: '每个对话最多 100 条消息，请新建对话' })
 
-    const context = await this.ensureContext()
-    if (!context || !context.contextToken) return
-
     const nextMessages = [...messages, { role: 'user', content: input.trim() }]
     const requestId = ++this.requestId
-    this.setState({ busy: true, error: '', statusMessage: '' })
+    this.retryAction = this.send
+    this.setState({ busy: true, batchProgress: null, error: '', statusMessage: '' })
     try {
+      const context = await this.ensureContext(requestId)
+      if (!context?.contextToken) return
       const request = {
         contextToken: context.contextToken,
         scope: this.state.scope,
@@ -359,7 +332,7 @@ export default class AIVaultDialog extends React.Component {
         previousOperations: this.state.operations
       }
       if (!this.props.desktopAi) Object.assign(request, { apiKey, baseUrl, apiMode, model })
-      const result = await this.getAiService().analyze(request)
+      const result = await this.getAiService().analyze(request, this.trackBatchProgress(requestId))
       if (!this.alive || requestId !== this.requestId) return
       const complete = [...nextMessages, { role: 'assistant', content: result.reply }]
       this.setState({
@@ -380,7 +353,7 @@ export default class AIVaultDialog extends React.Component {
     } catch (error) {
       if (this.alive && requestId === this.requestId) this.setState({ error: error.message || 'AI 请求失败，请检查连接设置' })
     } finally {
-      if (this.alive && requestId === this.requestId) this.setState({ busy: false })
+      if (this.alive && requestId === this.requestId) this.setState({ busy: false, batchProgress: null })
     }
   }
 
@@ -418,8 +391,9 @@ export default class AIVaultDialog extends React.Component {
             statusMessage: ''
           })
           return
-        } catch (_) {
-          // Non-password CSV falls through to generic text file import
+        } catch (error) {
+          this.setState({ pendingFile: null, error: error.message || '无法识别密码 CSV，请检查表头和文件格式' })
+          return
         }
       }
       this.setState({
@@ -514,7 +488,7 @@ export default class AIVaultDialog extends React.Component {
       importSearch: '',
       batchGroupInput: '',
       pendingFile: null,
-      ...(sourceType === 'text' ? { input: '' } : {}),
+      input: '',
       error: '',
       statusMessage: ''
     })
@@ -523,6 +497,7 @@ export default class AIVaultDialog extends React.Component {
   analyzeImport = async () => {
     const { busy, browserStrategy, fileStrategy, apiKey, baseUrl, apiMode, model, input } = this.state
     if (busy) return
+    this.retryAction = this.analyzeImport
     const source = this.getActiveImportSource()
     if (!source.content) {
       return this.setState({ error: '请先选择文件或输入要识别的账号文本' })
@@ -544,7 +519,7 @@ export default class AIVaultDialog extends React.Component {
     }
 
     const requestId = ++this.requestId
-    this.setState({ busy: true, error: '', statusMessage: '' })
+    this.setState({ busy: true, batchProgress: null, error: '', statusMessage: '' })
     try {
       let result = null
       if (useLocalBrowser && importServices.parseBrowserCsvHeuristically) {
@@ -557,24 +532,19 @@ export default class AIVaultDialog extends React.Component {
             : '本地规则未识别到明确账号字段；可在设置中配置 AI，或使用“外部 AI”辅助解析')
         }
       } else {
-        const aiPayload = { sourceType: source.sourceType, fileName: source.fileName, content: source.content }
-        if (!this.props.desktopAi) Object.assign(aiPayload, { apiKey, baseUrl, apiMode, model })
-        try {
-          result = await importServices.analyzeImportWithAI(aiPayload)
-        } catch (aiErr) {
-          if (source.sourceType === 'browser_password' && importServices.parseBrowserCsvHeuristically) {
-            result = importServices.parseBrowserCsvHeuristically({ fileName: source.fileName, content: source.content })
-            result.warnings = [`AI 分析未完成（${aiErr.message || '执行异常'}），已自动启用本地规则解析全部 ${result.accounts.length} 条账号`]
-          } else {
-            throw aiErr
-          }
+        const aiPayload = {
+          sourceType: source.sourceType,
+          fileName: source.fileName,
+          content: source.sourceType === 'browser_password' ? this.state.pendingFile.rawContent : source.content,
+          groupingHint: source.isFile ? input.trim() : ''
         }
+        if (!this.props.desktopAi) Object.assign(aiPayload, { apiKey, baseUrl, apiMode, model })
+        result = await importServices.analyzeImportWithAI(aiPayload, this.trackBatchProgress(requestId))
       }
 
       if (!this.alive || requestId !== this.requestId) return
-      const noteText = source.isFile && input.trim() ? `（要求：${input.trim()}）` : ''
       const userLabel = source.isFile
-        ? `解析导入文件：${source.fileName}${noteText}`
+        ? `解析导入文件：${source.fileName}`
         : `提取文本导入账号（${source.content.length} 字符）`
       await this.applyParsedImportResult(result, source.sourceType, source.credentials, userLabel)
     } catch (error) {
@@ -582,7 +552,7 @@ export default class AIVaultDialog extends React.Component {
         this.setState({ error: error.message || '导入分析失败' })
       }
     } finally {
-      if (this.alive && requestId === this.requestId) this.setState({ busy: false })
+      if (this.alive && requestId === this.requestId) this.setState({ busy: false, batchProgress: null })
     }
   }
 
@@ -593,7 +563,8 @@ export default class AIVaultDialog extends React.Component {
       const promptText = importServices.buildAiImportPrompt({
         sourceType: source.sourceType,
         fileName: source.fileName,
-        content: source.content
+        content: source.sourceType === 'browser_password' ? this.state.pendingFile.rawContent : source.content,
+        groupingHint: source.isFile ? this.state.input.trim() : ''
       })
       this.setState({ externalPromptText: promptText, error: '' })
     } catch (error) {
@@ -610,7 +581,8 @@ export default class AIVaultDialog extends React.Component {
       const parsed = importServices.parseExternalAiImportResult({
         text: externalResultText,
         sourceType: source.sourceType,
-        fileName: source.fileName
+        fileName: source.fileName,
+        content: this.state.externalPromptText ? (source.sourceType === 'browser_password' ? this.state.pendingFile.rawContent : source.content) : ''
       })
       await this.applyParsedImportResult(parsed, source.sourceType, source.credentials, '导入外部 AI 返回结果')
       if (this.alive) this.setState({ externalModalOpen: false, externalResultText: '' })
@@ -890,6 +862,7 @@ export default class AIVaultDialog extends React.Component {
 
   newConversation = () => {
     this.requestId++
+    this.retryAction = null
     this.setState({
       messages: [],
       input: '',
@@ -1293,6 +1266,7 @@ export default class AIVaultDialog extends React.Component {
     const s = this.state
     const hasFile = Boolean(s.pendingFile)
     const isBrowserFile = s.pendingFile?.sourceType === 'browser_password'
+    const usesAiGrouping = this.isConfigured() && (isBrowserFile ? s.browserStrategy : s.fileStrategy) === 'ai'
     return (
       <div
         className={'ai-vault-chat-pane' + (s.dragActive ? ' is-drag-active' : '')}
@@ -1332,7 +1306,7 @@ export default class AIVaultDialog extends React.Component {
                 </div>
               </div>
             ))}
-            {s.busy && (
+            {s.busy && !s.batchProgress && (
               <div role='status' className='ai-vault-status-indicator'>
                 <Spin size='small' />
                 <span>正在处理请求…</span>
@@ -1350,6 +1324,12 @@ export default class AIVaultDialog extends React.Component {
         />
 
         <div className='ai-vault-compose-box'>
+          {s.busy && s.batchProgress && (
+            <div role='status' className='ai-vault-status-indicator'>
+              <Spin size='small' />
+              <span>正在处理第 {s.batchProgress.batch}/{s.batchProgress.total} 批，已处理 {s.batchProgress.processed}/{s.batchProgress.accountCount} 个账号</span>
+            </div>
+          )}
           {hasFile && (
             <div className='ai-vault-attachment-bar'>
               <div className='ai-vault-attachment-meta'>
@@ -1374,7 +1354,7 @@ export default class AIVaultDialog extends React.Component {
                     size='small'
                     value={s.fileStrategy}
                     onChange={value => this.setState({ fileStrategy: value, error: '' })}
-                    options={[{ label: 'AI 提取', value: 'ai' }, { label: '本地规则', value: 'local' }]}
+                    options={[{ label: 'AI 归类', value: 'ai' }, { label: '本地规则', value: 'local' }]}
                   />
                 )}
                 <Button size='small' type='text' aria-label='移除附件' icon={<CloseOutlined />} onClick={this.clearPendingFile} />
@@ -1386,8 +1366,11 @@ export default class AIVaultDialog extends React.Component {
             aria-label='管理指令'
             bordered={false}
             className='ai-vault-compose-textarea'
-            placeholder={hasFile ? '可选：补充导入归类要求，然后点击“解析导入”' : '输入管理指令，或粘贴账号文本 / 拖入 CSV 文件导入'}
+            placeholder={hasFile
+              ? usesAiGrouping ? '可选：补充归类要求，不要填写密码或密钥' : '本地规则按原分组或网址归类'
+              : '输入管理指令，或粘贴账号文本 / 拖入 CSV 文件导入'}
             value={s.input}
+            readOnly={s.busy}
             maxLength={32000}
             autoSize={{ minRows: 2, maxRows: 4 }}
             onChange={e => this.setState({ input: e.target.value })}
@@ -1408,11 +1391,11 @@ export default class AIVaultDialog extends React.Component {
                 </Button>
               </Tooltip>
               {this.getImportServices()?.buildAiImportPrompt && (
-                <Button size='small' type='text' icon={<FileSearchOutlined />} disabled={s.busy} onClick={() => this.setState({ externalModalOpen: true })}>
+                <Button size='small' type='text' icon={<FileSearchOutlined />} disabled={s.busy} onClick={() => this.setState({ externalModalOpen: true, externalPromptText: '' })}>
                   外部 AI
                 </Button>
               )}
-              <Tooltip title='所有账号密码仅留本地，不会发送给 AI'>
+              <Tooltip title='密码字段在本机处理；请勿把密码或密钥写入对话和归类要求'>
                 <span className='ai-vault-compose-tip'>
                   <SafetyCertificateOutlined className='ai-vault-compose-tip-icon' />
                   <span className='ai-vault-compose-tip-text'>密码不发送</span>
@@ -1588,10 +1571,10 @@ export default class AIVaultDialog extends React.Component {
             </div>
             <div className='ai-vault-control-actions'>
               <Button size='small' icon={<ReloadOutlined />} disabled={s.busy} onClick={() => this.refreshContext()}>刷新范围</Button>
-              <Button size='small' icon={<PlusOutlined />} onClick={this.newConversation}>新对话</Button>
-              <Button size='small' type={s.historyOpen ? 'primary' : 'default'} icon={<HistoryOutlined />} onClick={() => this.setState({ historyOpen: !s.historyOpen })}>历史</Button>
+              <Button size='small' disabled={s.busy} icon={<PlusOutlined />} onClick={this.newConversation}>新对话</Button>
+              <Button size='small' disabled={s.busy} type={s.historyOpen ? 'primary' : 'default'} icon={<HistoryOutlined />} onClick={() => this.setState({ historyOpen: !s.historyOpen })}>历史</Button>
               {this.props.onOpenSettings && (
-                <Button size='small' icon={<SettingOutlined />} onClick={() => { this.props.onClose?.(); this.props.onOpenSettings('ai') }}>设置</Button>
+                <Button size='small' disabled={s.busy} icon={<SettingOutlined />} onClick={() => { this.props.onClose?.(); this.props.onOpenSettings('ai') }}>设置</Button>
               )}
             </div>
           </div>
@@ -1619,7 +1602,7 @@ export default class AIVaultDialog extends React.Component {
               type='error'
               showIcon
               message={s.error}
-              action={s.input.trim() && !s.busy ? <Button type='link' size='small' onClick={this.send}>重试</Button> : null}
+              action={this.retryAction && (s.input.trim() || s.pendingFile) && !s.busy ? <Button type='link' size='small' onClick={this.retryAction}>重试</Button> : null}
             />
           )}
 

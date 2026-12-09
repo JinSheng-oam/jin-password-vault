@@ -5,7 +5,37 @@ const MAX_SNAPSHOTS = 12
 const SNAPSHOT_BUDGET = 8 * 1024 * 1024
 const rows = (state, prefix) => Object.entries(state.records).filter(([id]) => id.startsWith(prefix)).flatMap(([, entries]) => entries.filter(entry => entry.doc).map(entry => core.clone(entry.doc)))
 const relevant = state => Object.fromEntries(Object.entries(state.records).filter(([id]) => !id.startsWith('device/')))
-const changed = (a, b) => a.epoch !== b.epoch || a.protocol !== b.protocol || core.stable(relevant(a)) !== core.stable(relevant(b))
+const stripLastUsed = doc => {
+  if (!doc || !Object.prototype.hasOwnProperty.call(doc, 'lastUsedAt')) return doc
+  const copy = { ...doc }
+  delete copy.lastUsedAt
+  return copy
+}
+const sameEntriesIgnoringLastUsed = (left = [], right = []) => {
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    const a = left[i]; const b = right[i]
+    if (!a || !b) return false
+    if (a.doc === null || b.doc === null) {
+      if (a.doc !== b.doc) return false
+      continue
+    }
+    if (core.stable(stripLastUsed(a.doc)) !== core.stable(stripLastUsed(b.doc))) return false
+  }
+  return true
+}
+const changed = (a, b) => {
+  if (a.epoch !== b.epoch || a.protocol !== b.protocol) return true
+  const aKeys = Object.keys(a.records || {}).filter(id => !id.startsWith('device/'))
+  const bKeys = Object.keys(b.records || {}).filter(id => !id.startsWith('device/'))
+  if (aKeys.length !== bKeys.length) return true
+  for (let i = 0; i < aKeys.length; i++) {
+    const id = aKeys[i]
+    if (!Object.prototype.hasOwnProperty.call(b.records, id)) return true
+    if (a.records[id] !== b.records[id] && !sameEntriesIgnoringLastUsed(a.records[id], b.records[id])) return true
+  }
+  return false
+}
 const DEVICE_RECENT_WINDOW = 30 * 24 * 60 * 60 * 1000
 const knownPlatforms = new Set(['uTools', 'Windows', 'Edge', 'Chrome', 'Android'])
 const genericDeviceNames = new Set(['uTools', 'Windows', 'Edge', 'Chrome', 'Android', '当前设备', 'Desktop', 'Edge 浏览器', 'Chrome 浏览器', '未命名设备'])
@@ -128,6 +158,15 @@ function recordSyncCursor (state, remoteState, deviceId, name, mode, now = Date.
   const platform = options.platform || (knownPlatforms.has(name) ? name : old?.platform || '')
   return heartbeat(state, deviceId, name, now, { cursor, ...(platform ? { platform } : {}) })
 }
+const snapshotRowBytes = new WeakMap()
+const measureSnapshotRowBytes = row => {
+  let cached = snapshotRowBytes.get(row)
+  if (cached === undefined) {
+    cached = core.byteLength(JSON.stringify(row))
+    snapshotRowBytes.set(row, cached)
+  }
+  return cached
+}
 function snapshot (history, state, reason, id, now = Date.now(), options = {}) {
   if (!state || !Object.keys(state.records).length) return history || []
   if (history?.length && core.stable(history[0].state) === core.stable(state)) return history
@@ -145,7 +184,12 @@ function snapshot (history, state, reason, id, now = Date.now(), options = {}) {
     throw Object.assign(new Error('本次恢复快照超过 8 MiB，请分批操作，或先保留完整加密备份再重新连接'), { code: 'SYNC_SIZE' })
   }
   const result = [{ id, createdAt: now, reason, state: core.clone(state) }, ...(history || [])].slice(0, MAX_SNAPSHOTS)
-  while (core.byteLength(JSON.stringify(result)) > SNAPSHOT_BUDGET && result.length > 1) result.pop()
+  let totalBytes = 2 + Math.max(0, result.length - 1)
+  for (let i = 0; i < result.length; i++) totalBytes += measureSnapshotRowBytes(result[i])
+  while (totalBytes > SNAPSHOT_BUDGET && result.length > 1) {
+    const dropped = result.pop()
+    totalBytes -= measureSnapshotRowBytes(dropped) + 1
+  }
   return result
 }
 function mergeSnapshots (a = [], b = []) {
@@ -253,7 +297,8 @@ function differences (entries) {
     phone: '手机号',
     email: '邮箱',
     address: '地址',
-    customFields: '自定义字段'
+    customFields: '自定义字段',
+    passkeys: '通行密钥'
   }
   const result = Object.entries(labels).filter(([key]) => new Set(entries.map(entry => core.stable(entry.doc?.[key]))).size > 1).map(([, label]) => label)
   if (entries.some(entry => !entry.doc)) result.unshift('删除状态')

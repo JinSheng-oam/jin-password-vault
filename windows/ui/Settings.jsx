@@ -24,6 +24,7 @@ import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
 import SyncManagement from '../../src/SyncManagement'
 import { AI_PRESETS } from '../../src/settings/settingsDefaults'
+import { normalizeApiBaseUrl } from '../../public/preload/ai-import'
 import { FONT_OPTIONS, FONT_SIZES } from '../appearance'
 
 export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab = 'general' }) {
@@ -261,13 +262,14 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
 
   const clearAiApiKey = () =>
     run('ai', async () => {
-      const next = await desk.ai.saveSettings({ ...aiSettings, apiKey: '' })
+      const next = await desk.ai.saveSettings({ clearApiKey: true })
       setAiSettings(next)
       setAiKeyDraft('')
       setSectionFeedback('ai', 'success', 'API Key 已从安全存储中清除')
     })
 
   const loadAiModels = async () => {
+    const requestId = ++aiRequestRef.current
     setAiModelsBusy(true)
     setSectionFeedback('ai', '', '')
     try {
@@ -277,6 +279,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         apiMode: aiSettings.apiMode,
         refresh: true
       })
+      if (requestId !== aiRequestRef.current) return
       setAiModels(result.models || [])
       setAiSettings((current) => {
         const nextModel =
@@ -288,9 +291,9 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
       if (result.warning) setSectionFeedback('ai', 'warning', result.warning)
       else setSectionFeedback('ai', 'success', `已读取 ${result.models?.length || 0} 个可用模型`)
     } catch (failure) {
-      setSectionFeedback('ai', 'error', failure.message || '读取模型失败')
+      if (requestId === aiRequestRef.current) setSectionFeedback('ai', 'error', failure.message || '读取模型失败')
     } finally {
-      setAiModelsBusy(false)
+      if (requestId === aiRequestRef.current) setAiModelsBusy(false)
     }
   }
 
@@ -931,8 +934,8 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
     const isCli = Boolean(preset.isCli || preset.apiMode?.startsWith('cli_'))
     setAiModels(isCli ? [] : preset.models || [])
     setAiModelsBusy(false)
-    if (preset.key === 'ollama' && !aiKeyDraft && !aiSettings.keyConfigured) {
-      setAiKeyDraft('ollama')
+    if (!isCli && normalizeApiBaseUrl(preset.baseUrl) !== normalizeApiBaseUrl(aiSettings.baseUrl)) {
+      setAiKeyDraft(preset.key === 'ollama' ? 'ollama' : '')
     }
     setAiSettings((current) => ({
       ...current,
@@ -1047,9 +1050,17 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
               <label>API 服务地址</label>
               <Input
                 value={aiSettings.baseUrl}
-                onChange={(event) =>
-                  setAiSettings((current) => ({ ...current, baseUrl: event.target.value }))
-                }
+                onChange={(event) => {
+                  const baseUrl = event.target.value
+                  if (normalizeApiBaseUrl(baseUrl) !== normalizeApiBaseUrl(aiSettings.baseUrl)) {
+                    aiRequestRef.current += 1
+                    setAiModelsBusy(false)
+                    setAiModels([])
+                    setAiKeyDraft('')
+                    setSectionFeedback('ai', '', '')
+                  }
+                  setAiSettings((current) => ({ ...current, baseUrl }))
+                }}
                 placeholder="https://api.openai.com/v1"
               />
             </div>
@@ -1061,7 +1072,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 onChange={(event) => setAiKeyDraft(event.target.value)}
                 placeholder={
                   aiSettings.keyConfigured
-                    ? '已安全保存；留空则保留现有密钥'
+                    ? '仅在原服务地址可复用已保存密钥'
                     : '保存在 Windows 用户安全存储中'
                 }
               />

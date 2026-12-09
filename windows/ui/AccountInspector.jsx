@@ -276,6 +276,19 @@ export function AccountInspector({ model, actions }) {
 
           <Tag>{typeLabel(selectedAccount)}</Tag>
           <OneTimeCode account={selectedAccount} call={desk.call} copy={desk.copyText} />
+          {isLoginEntry(selectedAccount) && Array.isArray(selectedAccount.passkeys) && selectedAccount.passkeys.length > 0 && (
+            <div className="inspector-field">
+              <label>通行密钥 ({selectedAccount.passkeys.length})</label>
+              <div className="inspector-meta">
+                {selectedAccount.passkeys.map((item) => (
+                  <React.Fragment key={item.id}>
+                    <span>{item.rpName || item.rpId}</span>
+                    <b>{item.userName || item.rpId}</b>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          )}
           {isLoginEntry(selectedAccount) && <Button onClick={() => actions.openHistory(selectedAccount)}>密码历史</Button>}
           {/* 元数据 */}
           <div className="inspector-meta">

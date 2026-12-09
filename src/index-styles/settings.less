@@ -337,7 +337,8 @@
         margin-left: 0;
       }
 
-      .sync-mgmt-trigger-btn {
+      .sync-mgmt-trigger-btn,
+      .setting-selfhost-trigger-btn {
         display: inline-flex;
         align-items: center;
         gap: 6px;
@@ -921,6 +922,9 @@
     line-height: 1.5;
   }
   .setting-cloud-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: @setting-gap-md;
     padding-top: 0;
   }
   .setting-cloud-actions {

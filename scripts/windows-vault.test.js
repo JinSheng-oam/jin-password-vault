@@ -264,6 +264,29 @@ test('rekey retains AI conversations in an authenticated history for the new epo
   assert.equal(fs.readdirSync(directory).length, 2)
 })
 
+test('Windows AI settings clear the stored key and never reuse it at a different endpoint', () => {
+  const fs = require('node:fs')
+  const filename = path.resolve(__dirname, '../windows/main/ai-session.js')
+  const localRequire = createRequire(filename)
+  const mod = { exports: {} }
+  let stored
+  new Function('require', 'module', 'exports', fs.readFileSync(filename, 'utf8'))(name => {
+    if (name === 'electron') return { safeStorage: { encryptString: value => Buffer.from(value), decryptString: value => value.toString() } }
+    if (name === './files') return { secureAvailable: () => true, readJson: () => stored, writeJsonAtomic: (_, value) => { stored = value } }
+    return localRequire(name)
+  }, mod, mod.exports)
+  const create = () => mod.exports.createAiSession({ dataPath: () => 'fixture-ai-settings.json' })
+  const session = create()
+  const { apiKeyForEndpoint } = require('../public/preload/ai-import')
+  session.saveAiSettings({ apiKey: 'fixture-key', baseUrl: 'https://one.invalid/v1' })
+  assert.equal(apiKeyForEndpoint({ baseUrl: 'https://one.invalid/v1/models' }, session.readAiSettings()), 'fixture-key')
+  assert.equal(apiKeyForEndpoint({ baseUrl: 'https://two.invalid/v1' }, session.readAiSettings()), '')
+  assert.equal(session.saveAiSettings({ apiKey: '', baseUrl: 'https://two.invalid/v1' }).keyConfigured, false)
+  session.saveAiSettings({ apiKey: 'fixture-key-two' })
+  assert.equal(session.saveAiSettings({ clearApiKey: true }).keyConfigured, false)
+  assert.equal(create().readAiSettings().apiKey, '')
+})
+
 test('desktop import reuses the source contract and never sends browser password columns; diagnostics return only bounded metadata', async () => {
   const { analyzeDesktopImport } = require('../windows/main/import-ai')
   const { prepareBrowserPasswordImport } = require('../public/preload/browser-import')
@@ -272,7 +295,8 @@ test('desktop import reuses the source contract and never sends browser password
   let sent
   await analyzeDesktopImport({ model: 'fixture-model', apiMode: 'cli_agy' }, { sourceType: 'browser_password', fileName: prepared.fileName, content: prepared.content }, async input => { sent = input; return JSON.stringify({ groups: [], accounts: [], warnings: [] }) })
   assert.ok(!JSON.stringify(sent).includes('fictional-csv-secret'))
-  assert.ok(JSON.stringify(sent).includes('fixture-user'))
+  assert.ok(!JSON.stringify(sent).includes('fixture-user'))
+  assert.ok(JSON.stringify(sent).includes('example.invalid'))
   const report = await diagnoseCli({ cliType: 'codex' }, { resolve: () => ({ command: path.join(require('node:os').homedir(), 'fictional-cli.exe'), kind: 'native' }), help: async () => '--sandbox --ephemeral --output-last-message', read: async () => ({ stdout: 'codex 1.2.3\nfictional-token-DO-NOT-RETURN', code: 0 }), check: async () => ({ ok: true, models: ['fixture-model'] }) })
   assert.equal(report.version, '1.2.3'); assert.equal(report.modelCount, 1); assert.equal(report.modelSource, 'app-server model/list')
   assert.ok(report.location.startsWith('~')); assert.ok(!JSON.stringify(report).includes('DO-NOT-RETURN'))
@@ -498,7 +522,7 @@ test('multi-password-manager CSV preserves folders and analyzeDesktopImport batc
       });
     }
   );
-  assert.equal(batchCalls, 2);
+  assert.equal(batchCalls, 3);
   assert.equal(batched.accounts.length, 65);
   assert.deepEqual(batched.accounts[0].group_path, ['Work', 'Batch']);
 

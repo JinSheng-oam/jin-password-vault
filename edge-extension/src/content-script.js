@@ -1,5 +1,6 @@
 import { collectLoginRoots, extractCaptureDraft, fillCredential, fillGeneratedPassword, fillTotpCode, findLoginFields } from './content-core'
 import { createInlinePicker } from './inline-picker'
+import { createPasskeyPrompt } from './passkey-prompt'
 import { createSavePrompt } from './save-prompt'
 
 const isExtensionContextValid = () => {
@@ -40,6 +41,102 @@ const installContent = () => {
   let structureObserver = null
   let fieldObserver = null
   let promptSerial = 0
+  const passkeySessions = new Map()
+  const postToPasskeyMain = (requestId, payload) => {
+    window.postMessage(
+      { channel: 'utpm-passkey-bridge', direction: 'to-page', requestId, ...payload },
+      '*'
+    )
+  }
+  const passkeyPrompt = createPasskeyPrompt({
+    onUnlock: async (bgRequestId, password) => {
+      const response = await sendRuntimeMessage({
+        source: 'utpm-content',
+        type: 'PASSKEY_UNLOCK',
+        payload: { requestId: bgRequestId, password }
+      })
+      if (!response?.ok) throw new Error(response?.error?.message || '解锁失败，请重试')
+      return response.result
+    },
+    onConfirm: async (bgRequestId, extra) => {
+      const pageRequestId = passkeySessions.get(bgRequestId)
+      const response = await sendRuntimeMessage({
+        source: 'utpm-content',
+        type: 'PASSKEY_CONFIRM',
+        payload: { requestId: bgRequestId, ...extra }
+      })
+      if (!response?.ok) throw new Error(response?.error?.message || '通行密钥验证失败')
+      passkeySessions.delete(bgRequestId)
+      if (pageRequestId) postToPasskeyMain(pageRequestId, { credential: response.result.credential })
+    },
+    onCancel: (bgRequestId) => {
+      const pageRequestId = passkeySessions.get(bgRequestId)
+      passkeySessions.delete(bgRequestId)
+      sendRuntimeMessage({ source: 'utpm-content', type: 'PASSKEY_CANCEL', payload: { requestId: bgRequestId } }).catch(() => {})
+      if (pageRequestId) postToPasskeyMain(pageRequestId, { error: { name: 'NotAllowedError', message: '用户已取消通行密钥操作' } })
+    },
+    onFallback: (bgRequestId) => {
+      const pageRequestId = passkeySessions.get(bgRequestId)
+      passkeySessions.delete(bgRequestId)
+      sendRuntimeMessage({ source: 'utpm-content', type: 'PASSKEY_CANCEL', payload: { requestId: bgRequestId } }).catch(() => {})
+      if (pageRequestId) postToPasskeyMain(pageRequestId, { fallback: true })
+    }
+  })
+  window.addEventListener('message', async (event) => {
+    if (event.source !== window || !isExtensionContextValid()) return
+    const data = event.data
+    if (!data || data.channel !== 'utpm-passkey-bridge' || data.direction !== 'to-content' || !data.requestId) return
+    const pageRequestId = String(data.requestId)
+    if (data.action === 'abort') {
+      for (const [bgId, mappedPageId] of passkeySessions.entries()) {
+        if (mappedPageId === pageRequestId) {
+          passkeySessions.delete(bgId)
+          passkeyPrompt.hide()
+          sendRuntimeMessage({ source: 'utpm-content', type: 'PASSKEY_CANCEL', payload: { requestId: bgId } }).catch(() => {})
+        }
+      }
+      return
+    }
+    if (data.action === 'capability') {
+      try {
+        const response = await sendRuntimeMessage({ source: 'utpm-content', type: 'PASSKEY_CAPABILITY' })
+        postToPasskeyMain(pageRequestId, { enabled: Boolean(response?.ok && response.result?.enabled) })
+      } catch (_) {
+        postToPasskeyMain(pageRequestId, { enabled: false })
+      }
+      return
+    }
+    if (data.action === 'create' || data.action === 'get') {
+      try {
+        const response = await sendRuntimeMessage({
+          source: 'utpm-content',
+          type: 'PASSKEY_BEGIN',
+          payload: { action: data.action, options: data.payload || {} }
+        })
+        if (!response) {
+          postToPasskeyMain(pageRequestId, { fallback: true })
+          return
+        }
+        if (!response.ok) {
+          postToPasskeyMain(pageRequestId, { error: response.error })
+          return
+        }
+        if (response.result?.fallback) {
+          postToPasskeyMain(pageRequestId, { fallback: true })
+          return
+        }
+        const prompt = response.result?.prompt
+        if (!prompt?.requestId) {
+          postToPasskeyMain(pageRequestId, { fallback: true })
+          return
+        }
+        passkeySessions.set(prompt.requestId, pageRequestId)
+        passkeyPrompt.show(prompt)
+      } catch (_) {
+        postToPasskeyMain(pageRequestId, { fallback: true })
+      }
+    }
+  })
   const savePrompt = createSavePrompt(async (type, payload) => {
     try {
       const response = await sendRuntimeMessage({ source: 'utpm-content', type, payload })

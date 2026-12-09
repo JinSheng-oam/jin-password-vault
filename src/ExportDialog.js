@@ -1,6 +1,7 @@
 import React from 'react'
 import { Button, Checkbox, Input, Modal } from 'antd'
 import { FileTextOutlined } from '@ant-design/icons'
+import { formatExportAccountText } from './accountEntryFields'
 
 export default class ExportDialog extends React.Component {
   state = {
@@ -60,19 +61,7 @@ export default class ExportDialog extends React.Component {
       const arr = group2Accounts[data.group._id]
       if (arr) accountList.push(...arr)
     }
-    const contentArray = []
-    accountList.forEach(x => {
-      let content = '【' + window.services.decryptValue(keyIV, x.title) + '】\n'
-      content += '用户名：' + window.services.decryptValue(keyIV, x.username) + '\n'
-      content += '密码：' + window.services.decryptValue(keyIV, x.password) + '\n'
-      if (x.link) {
-        content += '链接：' + window.services.decryptValue(keyIV, x.link) + '\n'
-      }
-      if (x.remark) {
-        content += '说明：' + window.services.decryptValue(keyIV, x.remark) + '\n'
-      }
-      contentArray.push(content)
-    })
+    const contentArray = accountList.map(x => formatExportAccountText(x, keyIV))
     window.services.exportFile(contentArray.join('\n'))
   }
 

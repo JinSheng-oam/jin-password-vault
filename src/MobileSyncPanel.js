@@ -3,7 +3,7 @@ import React from 'react'
 import { ChangeWebdavDialog } from './ChangeWebdavDialog'
 import { SelfhostDialog, downloadSyncBackup } from './SelfhostDialog'
 import SyncManagement from './SyncManagement'
-import { Alert, Button, Checkbox, Input, Modal, QRCode, Switch } from 'antd'
+import { Alert, Button, Checkbox, Input, Modal, QRCode, Radio, Switch } from 'antd'
 import {
   ClockCircleOutlined,
   MobileOutlined,
@@ -11,11 +11,17 @@ import {
 } from '@ant-design/icons'
 
 export default function MobileSyncPanel ({ keyIV }) {
-  const [url, setUrl] = React.useState(window.localStorage.getItem('mobile-sync-url') || window.localStorage.getItem('webdavBackup.url') || '')
-  const [username, setUsername] = React.useState('')
+  const initialStatus = window.services.mobileSync.getStatus()
+  const [url, setUrl] = React.useState(
+    window.localStorage.getItem('mobile-sync-url') ||
+    window.localStorage.getItem('webdavBackup.url') ||
+    initialStatus.rememberedConnection?.url ||
+    ''
+  )
+  const [username, setUsername] = React.useState(initialStatus.rememberedConnection?.username || '')
   const [password, setPassword] = React.useState('')
-  const [allowHttp, setAllowHttp] = React.useState(false)
-  const [status, setStatus] = React.useState(window.services.mobileSync.getStatus())
+  const [allowHttp, setAllowHttp] = React.useState(Boolean(initialStatus.rememberedConnection?.allowHttp))
+  const [status, setStatus] = React.useState(initialStatus)
   const [error, setError] = React.useState('')
   const [notice, setNotice] = React.useState('')
   const [changeServerOpen, setChangeServerOpen] = React.useState(false)
@@ -27,6 +33,7 @@ export default function MobileSyncPanel ({ keyIV }) {
   const [unlockError, setUnlockError] = React.useState('')
   const [pairing, setPairing] = React.useState(null)
   const [connectExistingOpen, setConnectExistingOpen] = React.useState(false)
+  const [connectMode, setConnectMode] = React.useState('merge')
   const [connectPassword, setConnectPassword] = React.useState('')
   const [connectConfirmed, setConnectConfirmed] = React.useState(false)
   const [connectError, setConnectError] = React.useState('')
@@ -96,30 +103,48 @@ export default function MobileSyncPanel ({ keyIV }) {
       return
     }
     setError('')
+    setConnectMode('merge')
     setConnectPassword('')
     setConnectConfirmed(false)
     setConnectError('')
     setConnectExistingOpen(true)
   }
   const submitConnectExisting = async () => {
+    const mergeLocal = connectMode === 'merge'
     if (busy || !connectConfirmed || !connectPassword) return
     setBusy(true)
     setConnectError('')
     try {
+      if (mergeLocal && !window.services.getVaultSessionStatus().unlocked) {
+        try {
+          window.services.unlockVaultSession(connectPassword)
+        } catch (_) {
+          throw new Error('本机主密码验证失败；若两端主密码不同，请改用「覆盖本机数据」')
+        }
+      }
       const result = await window.services.mobileSync.connectExisting({
         url: url.trim(),
         username,
         password,
         allowHttp,
         masterPassword: connectPassword,
-        confirmed: true
+        confirmed: true,
+        mergeLocal
       })
       window.localStorage.setItem('mobile-sync-url', url.trim())
       setPassword('')
       setConnectPassword('')
       setConnectExistingOpen(false)
       setStatus(window.services.mobileSync.getStatus())
-      if (!result?.credentialsChanged) setNotice('已接入已有同步库')
+      if (mergeLocal) {
+        setNotice(
+          result?.conflicts > 0
+            ? `已合并接入同步库，存在 ${result.conflicts} 项冲突待处理`
+            : '已合并接入已有同步库'
+        )
+      } else if (!result?.credentialsChanged) {
+        setNotice('已接入已有同步库')
+      }
     } catch (e) {
       setConnectError(e.message || '接入已有同步库失败')
     } finally {
@@ -158,6 +183,14 @@ export default function MobileSyncPanel ({ keyIV }) {
         </span>
         <div className='setting-panel-title'>多端密码库同步</div>
         <div className='setting-panel-header-actions'>
+          <Button
+            size='small'
+            className='setting-selfhost-trigger-btn'
+            disabled={busy || status.busy}
+            onClick={() => setSelfhostOpen(true)}
+          >
+            {status.provider === 'selfhost' && !status.maintenanceRequired ? '重新登录自建服务器' : '使用自建服务器'}
+          </Button>
           {(status.enabled || status.hasHistory) && (
             <SyncManagement
               manage={params => window.services.mobileSync.manage(params)}
@@ -172,7 +205,6 @@ export default function MobileSyncPanel ({ keyIV }) {
         </div>
       </div>
 
-      <Button disabled={busy || status.busy} onClick={() => setSelfhostOpen(true)}>{status.provider === 'selfhost' && !status.maintenanceRequired ? '重新登录自建服务器' : '使用自建服务器'}</Button>
       {selfhostOpen && <SelfhostDialog connection={status.maintenanceRequired ? null : status} onClose={() => setSelfhostOpen(false)} onSubmit={async params => {
         if (!window.services.getVaultSessionStatus().unlocked) window.services.unlockVaultSession(params.masterPassword)
         setStatus(await window.services.mobileSync.configureSelfhost(params)); setNotice('已连接自建服务器')
@@ -400,12 +432,12 @@ export default function MobileSyncPanel ({ keyIV }) {
       <Modal
         title='接入已有同步库'
         open={connectExistingOpen}
-        okText='验证并接入'
+        okText={connectMode === 'merge' ? '验证并合并接入' : '验证并覆盖接入'}
         cancelText='取消'
         confirmLoading={busy}
         closable={!busy}
         maskClosable={!busy}
-        okButtonProps={{ danger: true, disabled: !connectConfirmed || !connectPassword }}
+        okButtonProps={{ danger: connectMode === 'overwrite', disabled: !connectConfirmed || !connectPassword }}
         onOk={submitConnectExisting}
         onCancel={() => {
           if (busy) return
@@ -415,11 +447,30 @@ export default function MobileSyncPanel ({ keyIV }) {
         }}
         destroyOnHidden
       >
+        <Radio.Group
+          aria-label='接入方式'
+          optionType='button'
+          buttonStyle='solid'
+          style={{ marginBottom: 12 }}
+          value={connectMode}
+          disabled={busy}
+          onChange={e => {
+            setConnectMode(e.target.value)
+            setConnectConfirmed(false)
+            if (connectError) setConnectError('')
+          }}
+          options={[
+            { value: 'merge', label: '保留本机并合并' },
+            { value: 'overwrite', label: '覆盖本机数据' }
+          ]}
+        />
         <Alert
-          type='warning'
+          type={connectMode === 'merge' ? 'info' : 'warning'}
           showIcon
           style={{ marginBottom: 12 }}
-          message='将从当前 WebDAV 目录拉取已有密码库并覆盖本机当前密码库与主密码配置。请确认本机未同步数据已备份或为空。'
+          message={connectMode === 'merge'
+            ? '保留本机现有数据并与云端密码库合并，拉取其他设备新增项；同条目冲突请在“处理冲突”中选择。'
+            : '将从当前 WebDAV 目录拉取已有密码库并覆盖本机当前密码库与主密码配置。请确认本机未同步数据已备份或为空。'}
         />
         <div className='setting-field'>
           <label className='setting-field-label-block'>
@@ -443,7 +494,9 @@ export default function MobileSyncPanel ({ keyIV }) {
             disabled={busy}
             onChange={e => setConnectConfirmed(e.target.checked)}
           >
-            我已确认使用云端密码库替换本机数据
+            {connectMode === 'merge'
+              ? '我已确认将本机数据与云端同步库合并接入'
+              : '我已确认使用云端密码库替换本机数据'}
           </Checkbox>
         </div>
         {connectError && <Alert style={{ marginTop: 12 }} type='error' showIcon message={connectError} />}

@@ -141,15 +141,16 @@ async function run () {
     await page.getByRole('button', { name: '多端同步中心', exact: true }).click()
     await page.getByRole('button', { name: '使用自建服务器' }).click()
     const settings = page.getByRole('dialog', { name: '自建服务器', exact: true })
-    await settings.getByRole('radio', { name: '在服务器创建新库' }).check()
+    await settings.getByText('在服务器创建新库', { exact: true }).click()
+    assert.ok(await settings.getByRole('radio', { name: '在服务器创建新库' }).isChecked())
     await settings.getByLabel('服务器地址', { exact: true }).fill(origin)
     await settings.getByLabel('服务器账号', { exact: true }).fill('fixture-user')
     await settings.getByLabel('服务器登录密码', { exact: true }).fill(temporary)
     await settings.getByLabel('密码库主密码', { exact: true }).fill(master)
     await settings.getByLabel('确认主密码', { exact: true }).fill(master)
-    await settings.getByRole('button', { name: /确认连接/ }).click()
+    await settings.getByRole('button', { name: '创建密码库', exact: true }).click()
     await settings.getByLabel('新登录密码', { exact: true }).fill(userPassword)
-    await settings.getByRole('button', { name: /确认连接/ }).click()
+    await settings.getByRole('button', { name: '创建密码库', exact: true }).click()
     await settings.waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: '新增账号' }).click()
     await page.getByLabel('标题', { exact: true }).fill('自建端到端测试条目')
@@ -194,6 +195,34 @@ async function run () {
     await admin.getByRole('heading', { name: 'fixture-user 的设备会话' }).waitFor()
     assert.equal(await admin.getByRole('button', { name: '撤销', exact: true }).count(), 2)
     assert.ok(service.store.hasManifest(service.store.findAccount('fixture-user', 'user').id))
+    desktop.stop()
+    const pulledRemote = await page.evaluate(async () => {
+      const call = (method, params) => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'VAULT_RPC', payload: { method, params } })
+      await call('groups.create', { name: '自建端后增分组' })
+      return call('sync.run')
+    })
+    assert.equal(pulledRemote.ok, true, pulledRemote.error?.message)
+    const recoveredDocs = new Map([...docs.entries(), ['group/selfhost-local-only', { _id: 'group/selfhost-local-only', name: '自建断线前本地新增分组', parentId: '' }]])
+    const recoveredDb = {
+      get: id => recoveredDocs.get(id), allDocs: () => [...recoveredDocs.values()],
+      put: doc => { recoveredDocs.set(doc._id, doc); return { ok: true } },
+      remove: doc => { recoveredDocs.delete(doc._id); return { ok: true } }
+    }
+    const recoveredSaved = new Map()
+    const desktopRecovered = createDesktopSync({ db: recoveredDb, settings: { getItem: name => recoveredSaved.get(name), setItem: (name, value) => recoveredSaved.set(name, value) },
+      getKey: () => key, getConfig: () => config, getHash: () => hash })
+    try {
+      await desktopRecovered.configureSelfhost({ provider: 'selfhost', url: origin, username: 'fixture-user', password: userPassword, masterPassword: master, create: false, seed: false })
+      assert.ok(recoveredDb.allDocs().some(doc => doc.name === '自建端后增分组'))
+      assert.ok(recoveredDb.get('group/selfhost-local-only'))
+      await desktopRecovered.sync()
+      const syncedBack = await page.evaluate(async () => {
+        const call = method => chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'VAULT_RPC', payload: { method } })
+        await call('sync.run')
+        return call('groups.list')
+      })
+      assert.ok(syncedBack.result.some(group => group.id === 'group/selfhost-local-only'))
+    } finally { desktopRecovered.stop() }
     if (process.platform === 'win32' && process.env.MOXIA_TEST_WINDOWS === '1') await checkWindows(directory, origin, userPassword, master)
 
     await admin.setViewportSize({ width: 360, height: 780 })

@@ -2,8 +2,7 @@
 
 const crypto = require('crypto')
 const { entryTags } = require('../entry-tags')
-const { entryType } = require('../entry-policy')
-const { isLoginEntry } = require('../entry-policy')
+const { entryType, isLoginEntry, normalizePasskeysInput, PASSKEY_ENCRYPTED_FIELDS } = require('../entry-policy')
 const { generateTotpCode } = require('./totp')
 const { EdgeBridgeError } = require('../edge-bridge.js')
 const { ENCRYPTED_ACCOUNT_FIELDS } = require('./constants')
@@ -84,6 +83,29 @@ function createEdgeRpc({
     if (updateAt) result.updateAt = updateAt
     if (groupMap) result.groupPath = edgeGroupPath(account.groupId, groupMap)
     if (includePassword) result.password = read('password')
+    if (Array.isArray(account.passkeys) && account.passkeys.length) {
+      result.hasPasskey = true
+      result.passkeysCount = account.passkeys.length
+      result.passkeys = account.passkeys.map((item) => ({
+        id: item.id,
+        credentialId: item.credentialId ? decryptValue(keyIV, item.credentialId) : '',
+        rpId: item.rpId ? decryptValue(keyIV, item.rpId) : '',
+        rpName: item.rpName ? decryptValue(keyIV, item.rpName) : '',
+        userHandle: item.userHandle ? decryptValue(keyIV, item.userHandle) : '',
+        userName: item.userName ? decryptValue(keyIV, item.userName) : '',
+        userDisplayName: item.userDisplayName ? decryptValue(keyIV, item.userDisplayName) : '',
+        algorithm: item.algorithm,
+        signCount: Number(item.signCount || 0),
+        transports: Array.isArray(item.transports) ? item.transports.slice() : ['internal'],
+        discoverable: item.discoverable !== false,
+        createdAt: Number(item.createdAt || 0),
+        lastUsedAt: Number(item.lastUsedAt || 0)
+      }))
+    } else {
+      result.hasPasskey = false
+      result.passkeysCount = 0
+      result.passkeys = []
+    }
     return result
   }
 
@@ -102,6 +124,33 @@ function createEdgeRpc({
       if (value) target[field] = encryptValue(keyIV, value)
       else delete target[field]
     })
+    if (Object.prototype.hasOwnProperty.call(values, 'passkeys')) {
+      const existingById = new Map((Array.isArray(target.passkeys) ? target.passkeys : []).map((item) => [item.id, item]))
+      const prepared = (Array.isArray(values.passkeys) ? values.passkeys : []).map((item) => {
+        const existing = item && item.id ? existingById.get(item.id) : null
+        if (existing && !item.privateKey) {
+          return {
+            ...item,
+            privateKey: existing.privateKey ? decryptValue(keyIV, existing.privateKey) : '',
+            publicKey: item.publicKey !== undefined ? item.publicKey : (existing.publicKey ? decryptValue(keyIV, existing.publicKey) : '')
+          }
+        }
+        return item
+      })
+      const normalized = normalizePasskeysInput(prepared)
+      if (normalized.length) {
+        if (!isLoginEntry(target)) throw new EdgeBridgeError('TYPE_INVALID', '仅登录账号支持通行密钥')
+        target.passkeys = normalized.map((item) => {
+          const encrypted = { ...item }
+          PASSKEY_ENCRYPTED_FIELDS.forEach((field) => {
+            encrypted[field] = item[field] ? encryptValue(keyIV, item[field]) : ''
+          })
+          return encrypted
+        })
+      } else {
+        delete target.passkeys
+      }
+    }
     return target
   }
 
@@ -381,6 +430,115 @@ function createEdgeRpc({
         fileName: 'utools-password-manager-edge-backup-' + Date.now() + '.json',
         content: JSON.stringify(exportBackupDocs(), null, 2)
       }
+    }
+    if (method === 'passkeys.findForRp') {
+      const rpId = edgeString(params.rpId, '通行密钥域名', 255).toLowerCase()
+      if (!rpId) throw new EdgeBridgeError('INPUT_INVALID', '通行密钥域名无效')
+      const allowIds = Array.isArray(params.credentialIds) ? new Set(params.credentialIds.map((id) => String(id || ''))) : null
+      const matches = []
+      for (const account of window.utools.db.allDocs('account/')) {
+        if (!isLoginEntry(account) || !Array.isArray(account.passkeys) || !account.passkeys.length) continue
+        const serialized = serializeEdgeAccount(account, keyIV, false)
+        for (const passkey of serialized.passkeys) {
+          if (passkey.rpId !== rpId) continue
+          if (allowIds && allowIds.size > 0 && !allowIds.has(passkey.credentialId)) continue
+          matches.push({
+            accountId: serialized.id,
+            rev: serialized.rev,
+            title: serialized.title,
+            username: serialized.username,
+            passkey
+          })
+        }
+      }
+      return matches
+    }
+    if (method === 'passkeys.register') {
+      const incoming = { ...(params.passkey || {}), id: params.passkey?.id || crypto.randomUUID(), createdAt: params.passkey?.createdAt || Date.now(), lastUsedAt: 0 }
+      const [normalized] = normalizePasskeysInput([incoming])
+      const encryptedPasskey = { ...normalized }
+      PASSKEY_ENCRYPTED_FIELDS.forEach((field) => {
+        encryptedPasskey[field] = normalized[field] ? encryptValue(keyIV, normalized[field]) : ''
+      })
+      let account
+      if (params.accountId) {
+        account = getEdgeAccount(params.accountId)
+        if (!isLoginEntry(account)) throw new EdgeBridgeError('TYPE_INVALID', '仅登录账号支持通行密钥')
+        const existing = serializeEdgeAccount(account, keyIV, false).passkeys || []
+        const filtered = (account.passkeys || []).filter((row, index) => {
+          const plain = existing[index]
+          if (!plain) return true
+          if (plain.credentialId === normalized.credentialId) return false
+          if (normalized.userHandle && plain.rpId === normalized.rpId && plain.userHandle === normalized.userHandle) return false
+          return true
+        })
+        account.passkeys = [...filtered, encryptedPasskey].slice(-50)
+        account.updateAt = Date.now()
+      } else {
+        const group = getEdgeGroup(params.groupId || 'group/default')
+        const title = edgeString(params.title || normalized.rpName || normalized.rpId, '标题', 4096)
+        if (!title) throw new EdgeBridgeError('INPUT_INVALID', '请输入账号标题')
+        const link = edgeString(params.link || `https://${normalized.rpId}`, '网址', 4096)
+        account = {
+          _id: createDocumentId('account'),
+          templateType: 'login',
+          groupId: group._id,
+          createAt: Date.now(),
+          updateAt: Date.now(),
+          sort: window.utools.db.allDocs('account/').filter((item) => item.groupId === group._id).length,
+          passkeys: [encryptedPasskey]
+        }
+        encryptEdgeAccountFields(account, {
+          title,
+          username: params.username !== undefined ? params.username : normalized.userName,
+          link
+        }, keyIV)
+      }
+      const result = assertDbResult(getDb().put(account), '保存通行密钥失败')
+      account._rev = result.rev
+      return serializeEdgeAccount(account, keyIV, false)
+    }
+    if (method === 'passkeys.consume') {
+      const account = getEdgeAccount(params.accountId)
+      if (!isLoginEntry(account)) throw new EdgeBridgeError('TYPE_INVALID', '仅登录账号支持通行密钥')
+      const passkeyId = edgeString(params.passkeyId, '通行密钥标识', 128)
+      const index = Array.isArray(account.passkeys) ? account.passkeys.findIndex((item) => item && item.id === passkeyId) : -1
+      if (index < 0) throw new EdgeBridgeError('PASSKEY_NOT_FOUND', '通行密钥不存在或已被删除')
+      const raw = account.passkeys[index]
+      const nextCount = Number(raw.signCount || 0) + 1
+      const now = Date.now()
+      account.passkeys[index] = { ...raw, signCount: nextCount, lastUsedAt: now }
+      account.lastUsedAt = now
+      account.updateAt = now
+      const result = assertDbResult(getDb().put(account), '更新通行密钥状态失败')
+      account._rev = result.rev
+      return {
+        id: raw.id,
+        credentialId: raw.credentialId ? decryptValue(keyIV, raw.credentialId) : '',
+        rpId: raw.rpId ? decryptValue(keyIV, raw.rpId) : '',
+        rpName: raw.rpName ? decryptValue(keyIV, raw.rpName) : '',
+        userHandle: raw.userHandle ? decryptValue(keyIV, raw.userHandle) : '',
+        userName: raw.userName ? decryptValue(keyIV, raw.userName) : '',
+        userDisplayName: raw.userDisplayName ? decryptValue(keyIV, raw.userDisplayName) : '',
+        algorithm: raw.algorithm,
+        privateKey: raw.privateKey ? decryptValue(keyIV, raw.privateKey) : '',
+        publicKey: raw.publicKey ? decryptValue(keyIV, raw.publicKey) : '',
+        signCount: nextCount,
+        lastUsedAt: now
+      }
+    }
+    if (method === 'passkeys.delete') {
+      const account = getEdgeAccount(params.accountId)
+      assertExpectedRevision(account, params.expectedRev)
+      const passkeyId = edgeString(params.passkeyId, '通行密钥标识', 128)
+      const next = Array.isArray(account.passkeys) ? account.passkeys.filter((item) => item && item.id !== passkeyId) : []
+      if (next.length === (account.passkeys || []).length) throw new EdgeBridgeError('PASSKEY_NOT_FOUND', '通行密钥不存在或已被删除')
+      if (next.length) account.passkeys = next
+      else delete account.passkeys
+      account.updateAt = Date.now()
+      const result = assertDbResult(getDb().put(account), '删除通行密钥失败')
+      account._rev = result.rev
+      return serializeEdgeAccount(account, keyIV, false)
     }
     throw new EdgeBridgeError('METHOD_NOT_ALLOWED', '不允许调用该密码库方法')
   }

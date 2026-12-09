@@ -7,6 +7,7 @@ const path = require('path')
 const { createStandaloneVault } = require('../edge-extension/src/standalone-vault')
 
 const { listAiModels } = require('./ai-runtime')
+const { apiKeyForEndpoint } = require('../public/preload/ai-import')
 const { normalizeTypography } = require('./appearance')
 const { registerUpdates } = require('./main/update')
 
@@ -404,20 +405,25 @@ handle('desktop:ai-save-settings', (_, settings) => saveAiSettings(settings || {
 
 handle('desktop:ai-list-models', async (_, params = {}) => {
   const saved = readAiSettings()
+  const baseUrl = params.baseUrl || saved.baseUrl
   return listAiModels({
     apiMode: params.apiMode || saved.apiMode,
-    baseUrl: params.baseUrl || saved.baseUrl,
-    apiKey: String(params.apiKey || saved.apiKey || ''),
+    baseUrl,
+    apiKey: apiKeyForEndpoint({ apiKey: params.apiKey, baseUrl }, saved),
     refresh: params.refresh === true
   })
 })
 
-handle('desktop:ai-import', async (_, input = {}) => {
+const aiProgress = (sender, progressId) => Number.isSafeInteger(progressId) ? progress => {
+  if (!sender.isDestroyed()) sender.send('desktop:ai-progress', { progressId, progress })
+} : undefined
+
+handle('desktop:ai-import', async (event, input = {}) => {
   const before = await vault.call('ai.snapshot')
   const settings = readAiSettings()
   if (!publicAiSettings(settings).configured) throw new Error('请先配置 AI 服务或本地 CLI')
   const { analyzeDesktopImport } = require('./main/import-ai')
-  const result = await analyzeDesktopImport(settings, input)
+  const result = await analyzeDesktopImport(settings, input, undefined, aiProgress(event.sender, input.progressId))
   const after = await vault.call('ai.snapshot')
   if (after.revision !== before.revision) throw new Error('分析期间密码库已变化，请重新分析')
   return result
@@ -428,11 +434,11 @@ handle('desktop:ai-context', async (_, params = {}) => {
   return desktopAiVault.context(params)
 })
 
-handle('desktop:ai-analyze', async (_, params = {}) => {
+handle('desktop:ai-analyze', async (event, params = {}) => {
   await refreshAiDocuments()
   const settings = readAiSettings()
   if (!publicAiSettings(settings).configured) throw new Error('请先在应用设置中配置 AI API Key 或本地 CLI')
-  return desktopAiVault.analyze({ ...params, ...settings })
+  return desktopAiVault.analyze({ ...params, ...settings }, aiProgress(event.sender, params.progressId))
 })
 
 handle('desktop:ai-validate', async (_, params = {}) => {

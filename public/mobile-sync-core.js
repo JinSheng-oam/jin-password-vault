@@ -4,6 +4,7 @@ const {
   ENTRY_TYPES,
   URI_MATCH_MODES,
   TOTP_ALGORITHMS,
+  PASSKEY_ALGORITHMS,
   ENCRYPTED_SCALAR_FIELDS,
   SENSITIVE_MERGE_FIELDS
 } = require('./entry-policy')
@@ -19,8 +20,30 @@ const FIELDS = [...ENCRYPTED_SCALAR_FIELDS]
 const CIPHER_PATTERN = /^v2:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]*$/i
 const isCiphertext = value => typeof value === 'string' && CIPHER_PATTERN.test(value)
 
-const clone = value => JSON.parse(JSON.stringify(value))
-const byteLength = text => { let size = 0; for (const char of text) { const point = char.codePointAt(0); size += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4 } return size }
+const utf8Encoder = typeof Buffer === 'undefined' && typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
+const clone = value => {
+  if (Array.isArray(value)) {
+    const out = new Array(value.length)
+    for (let i = 0; i < value.length; i++) out[i] = value[i] === undefined ? null : clone(value[i])
+    return out
+  }
+  if (value && typeof value === 'object') {
+    const out = {}
+    const keys = Object.keys(value)
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]
+      const item = value[key]
+      if (item !== undefined) out[key] = clone(item)
+    }
+    return out
+  }
+  return value
+}
+const byteLength = text => {
+  if (typeof Buffer !== 'undefined') return Buffer.byteLength(text, 'utf8')
+  if (utf8Encoder) return utf8Encoder.encode(text).length
+  let size = 0; for (const char of text) { const point = char.codePointAt(0); size += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4 } return size
+}
 const stable = value => {
   if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']'
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}'
@@ -90,51 +113,76 @@ function validateAccountDoc (doc) {
   if (doc.tags !== undefined && (!Array.isArray(doc.tags) || doc.tags.length > 100 || doc.tags.some(tag => typeof tag !== 'string'))) {
     throw new Error('标签格式异常')
   }
+  if (doc.passkeys !== undefined) {
+    if (doc.templateType !== undefined && doc.templateType !== 'login') throw new Error('仅登录账号支持通行密钥')
+    if (!Array.isArray(doc.passkeys) || doc.passkeys.length > 50 || doc.passkeys.some(item =>
+      !item || typeof item !== 'object' || Array.isArray(item) ||
+      typeof item.id !== 'string' || !item.id || item.id.length > 128 ||
+      !item.credentialId || !isCiphertext(item.credentialId) ||
+      !item.rpId || !isCiphertext(item.rpId) ||
+      !item.privateKey || !isCiphertext(item.privateKey) ||
+      ['rpName', 'userHandle', 'userName', 'userDisplayName', 'publicKey'].some(field => item[field] && !isCiphertext(item[field])) ||
+      !PASSKEY_ALGORITHMS.includes(item.algorithm) ||
+      !Number.isSafeInteger(item.signCount) || item.signCount < 0 ||
+      (item.transports !== undefined && (!Array.isArray(item.transports) || item.transports.length > 8 || item.transports.some(t => typeof t !== 'string' || !t || t.length > 32))) ||
+      typeof item.discoverable !== 'boolean' ||
+      !Number.isFinite(item.createdAt) || item.createdAt < 0 ||
+      (item.lastUsedAt !== undefined && (!Number.isFinite(item.lastUsedAt) || item.lastUsedAt < 0))
+    )) {
+      throw new Error('通行密钥格式异常')
+    }
+  }
 }
 
-function validateState (state) {
+function validateStateHeader (state) {
   if (!state || !compatible(state.protocol) || !/^[a-zA-Z0-9-]{8,100}$/.test(state.vaultId || '') || !/^[a-zA-Z0-9-]{8,100}$/.test(state.epoch || '')) throw new Error('不支持的同步协议或密码库标识')
   if (![JOURNAL_WRITER, DEVICE_DELETE_WRITER].includes(state.minWriter)) throw new Error('同步格式需要更新客户端')
   if (!state.records || Array.isArray(state.records) || typeof state.records !== 'object' || Object.keys(state.records).length > 100000) throw new Error('同步记录格式异常')
-  Object.entries(state.records).forEach(([id, entries]) => {
-    if (!isRecord(id) || !Array.isArray(entries) || entries.length < 1 || entries.length > 64) throw new Error('同步记录标识或冲突数量异常')
-    entries.forEach(entry => {
-      if (entry.parts) {
-        if (!Array.isArray(entry.parts) || entry.parts.length < 2 || entry.parts.length > 64 || entry.parts.some(part => part.parts)) throw new Error('字段合并来源格式异常')
-        validateState({ protocol: JOURNAL_PROTOCOL, minWriter: state.minWriter || JOURNAL_WRITER, vaultId: state.vaultId, epoch: state.epoch, records: { [id]: entry.parts } })
-        if (stable(entry.clock) !== stable(joinClocks(entry.parts.map(part => part.clock)))) throw new Error('字段合并来源版本异常')
-      }
-      if (!entry.clock || typeof entry.clock !== 'object' || Array.isArray(entry.clock) || !Object.keys(entry.clock).length || Object.keys(entry.clock).length > 100) throw new Error('同步版本格式异常')
-      Object.entries(entry.clock).forEach(([device, counter]) => {
-        if (!/^[a-zA-Z0-9-]{8,100}$/.test(device) || !Number.isSafeInteger(counter) || counter < 1) throw new Error('同步版本计数异常')
-      })
-      if (entry.doc !== null && (!entry.doc || entry.doc._id !== id || Array.isArray(entry.doc))) throw new Error('同步文档标识不一致')
-      if (entry.doc && id.startsWith('group/')) {
-        if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 1000 || (entry.doc.parentId && !isRecord(entry.doc.parentId))) throw new Error('分组数据异常')
-      }
-      if (entry.doc && id.startsWith('account/')) validateAccountDoc(entry.doc)
-      if (entry.doc && id.startsWith('device/')) {
-        const writers = [LEGACY_DEVICE_WRITER, JOURNAL_WRITER, DEVICE_DELETE_WRITER]
-        if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 80 || !writers.includes(entry.doc.writer) || !Number.isFinite(entry.doc.lastSeen)) throw new Error('设备记录格式异常')
-        if (entry.doc.lastSyncedAt !== undefined && !Number.isFinite(entry.doc.lastSyncedAt)) throw new Error('设备同步时间格式异常')
-        if (entry.doc.platform !== undefined && (typeof entry.doc.platform !== 'string' || entry.doc.platform.length > 40)) throw new Error('设备平台格式异常')
-        if (entry.doc.retired !== undefined && typeof entry.doc.retired !== 'boolean') throw new Error('设备退役状态格式异常')
-        if (entry.doc.deleted !== undefined && typeof entry.doc.deleted !== 'boolean') throw new Error('设备删除状态格式异常')
-        if (entry.doc.cursor !== undefined) {
-          const cursor = entry.doc.cursor
-          if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor) || !cursor.uploaded || !cursor.pulled || Array.isArray(cursor.uploaded) || Array.isArray(cursor.pulled)) throw new Error('设备同步游标格式异常')
-          for (const clock of [cursor.uploaded, cursor.pulled]) {
-            if (Object.keys(clock).length > 100 || Object.entries(clock).some(([device, counter]) => !/^[a-zA-Z0-9-]{8,100}$/.test(device) || !Number.isSafeInteger(counter) || counter < 0)) throw new Error('设备同步游标格式异常')
-          }
+}
+function validateRecordEntries (state, id, entries) {
+  if (!isRecord(id) || !Array.isArray(entries) || entries.length < 1 || entries.length > 64) throw new Error('同步记录标识或冲突数量异常')
+  entries.forEach(entry => {
+    if (entry.parts) {
+      if (!Array.isArray(entry.parts) || entry.parts.length < 2 || entry.parts.length > 64 || entry.parts.some(part => part.parts)) throw new Error('字段合并来源格式异常')
+      validateState({ protocol: JOURNAL_PROTOCOL, minWriter: state.minWriter || JOURNAL_WRITER, vaultId: state.vaultId, epoch: state.epoch, records: { [id]: entry.parts } })
+      if (stable(entry.clock) !== stable(joinClocks(entry.parts.map(part => part.clock)))) throw new Error('字段合并来源版本异常')
+    }
+    if (!entry.clock || typeof entry.clock !== 'object' || Array.isArray(entry.clock) || !Object.keys(entry.clock).length || Object.keys(entry.clock).length > 100) throw new Error('同步版本格式异常')
+    Object.entries(entry.clock).forEach(([device, counter]) => {
+      if (!/^[a-zA-Z0-9-]{8,100}$/.test(device) || !Number.isSafeInteger(counter) || counter < 1) throw new Error('同步版本计数异常')
+    })
+    if (entry.doc !== null && (!entry.doc || entry.doc._id !== id || Array.isArray(entry.doc))) throw new Error('同步文档标识不一致')
+    if (entry.doc && id.startsWith('group/')) {
+      if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 1000 || (entry.doc.parentId && !isRecord(entry.doc.parentId))) throw new Error('分组数据异常')
+    }
+    if (entry.doc && id.startsWith('account/')) validateAccountDoc(entry.doc)
+    if (entry.doc && id.startsWith('device/')) {
+      const writers = [LEGACY_DEVICE_WRITER, JOURNAL_WRITER, DEVICE_DELETE_WRITER]
+      if (typeof entry.doc.name !== 'string' || entry.doc.name.length > 80 || !writers.includes(entry.doc.writer) || !Number.isFinite(entry.doc.lastSeen)) throw new Error('设备记录格式异常')
+      if (entry.doc.lastSyncedAt !== undefined && !Number.isFinite(entry.doc.lastSyncedAt)) throw new Error('设备同步时间格式异常')
+      if (entry.doc.platform !== undefined && (typeof entry.doc.platform !== 'string' || entry.doc.platform.length > 40)) throw new Error('设备平台格式异常')
+      if (entry.doc.retired !== undefined && typeof entry.doc.retired !== 'boolean') throw new Error('设备退役状态格式异常')
+      if (entry.doc.deleted !== undefined && typeof entry.doc.deleted !== 'boolean') throw new Error('设备删除状态格式异常')
+      if (entry.doc.cursor !== undefined) {
+        const cursor = entry.doc.cursor
+        if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor) || !cursor.uploaded || !cursor.pulled || Array.isArray(cursor.uploaded) || Array.isArray(cursor.pulled)) throw new Error('设备同步游标格式异常')
+        for (const clock of [cursor.uploaded, cursor.pulled]) {
+          if (Object.keys(clock).length > 100 || Object.entries(clock).some(([device, counter]) => !/^[a-zA-Z0-9-]{8,100}$/.test(device) || !Number.isSafeInteger(counter) || counter < 0)) throw new Error('设备同步游标格式异常')
         }
       }
-      if (entry.doc && id.startsWith('recovery/')) {
-        const original = entry.doc.original
-        if (!original || original._id !== entry.doc.sourceId || !isBusinessRecord(original._id) || !Number.isFinite(entry.doc.deletedAt)) throw new Error('回收记录格式异常')
-        validateState({ protocol: JOURNAL_PROTOCOL, minWriter: state.minWriter || JOURNAL_WRITER, vaultId: state.vaultId, epoch: state.epoch, records: { [original._id]: [{ clock: entry.clock, doc: original }] } })
-      }
-    })
-    variants(entries)
+    }
+    if (entry.doc && id.startsWith('recovery/')) {
+      const original = entry.doc.original
+      if (!original || original._id !== entry.doc.sourceId || !isBusinessRecord(original._id) || !Number.isFinite(entry.doc.deletedAt)) throw new Error('回收记录格式异常')
+      validateState({ protocol: JOURNAL_PROTOCOL, minWriter: state.minWriter || JOURNAL_WRITER, vaultId: state.vaultId, epoch: state.epoch, records: { [original._id]: [{ clock: entry.clock, doc: original }] } })
+    }
+  })
+  variants(entries)
+}
+function validateState (state) {
+  validateStateHeader(state)
+  Object.entries(state.records).forEach(([id, entries]) => {
+    validateRecordEntries(state, id, entries)
   })
   return state
 }
@@ -171,18 +219,22 @@ function merge (a, b) {
 function write (state, deviceId, id, doc) {
   if (!isRecord(id) || !/^[a-zA-Z0-9-]{8,100}$/.test(deviceId)) throw new Error('无效的记录或设备标识')
   const result = clone(state)
+  validateStateHeader(result)
   const clock = joinClocks((result.records[id] || []).map(entry => entry.clock))
   clock[deviceId] = (clock[deviceId] || 0) + 1
   const previous = result.records[id] || []
   result.records[id] = [{ clock, doc: doc ? cleanDoc(doc) : null, ...(id.startsWith('account/') && doc && previous.length === 1 && previous[0].doc ? { base: cleanDoc(previous[0].doc) } : {}) }]
+  const touched = [id]
   if (!doc && isBusinessRecord(id)) {
     let counter = Object.values(result.records).reduce((max, entries) => entries.reduce((value, entry) => Math.max(value, entry.clock[deviceId] || 0), max), 0)
     previous.filter(entry => entry.doc).forEach(entry => {
       const recoveryId = 'recovery/' + deviceId + '-' + (++counter)
       result.records[recoveryId] = [{ clock: { [deviceId]: counter }, doc: { _id: recoveryId, sourceId: id, original: cleanDoc(entry.doc), deletedAt: Date.now() } }]
+      touched.push(recoveryId)
     })
   }
-  return validateState(result)
+  for (let i = 0; i < touched.length; i++) validateRecordEntries(result, touched[i], result.records[touched[i]])
+  return result
 }
 function conflicts (state) {
   return Object.entries(state.records).filter(([, entries]) => entries.length > 1).map(([id, entries]) => ({ id, entries: clone(entries) }))
@@ -208,7 +260,7 @@ function materialize (state) {
   return docs
 }
 function reconcile (state, deviceId, docs) {
-  let result = clone(state)
+  let result = state
   const before = new Map(materialize(state).map(doc => [doc._id, doc]))
   const after = new Map(docs.filter(doc => isBusinessRecord(doc._id)).map(doc => [doc._id, cleanDoc(doc)]))
   new Set([...before.keys(), ...after.keys()]).forEach(id => {

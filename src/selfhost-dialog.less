@@ -1,0 +1,93 @@
+.selfhost-modal {
+  max-width: calc(100vw - 24px);
+  padding-bottom: 0;
+
+  .ant-modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 24px);
+    padding: 18px 20px 14px;
+    overflow: hidden;
+  }
+
+  .ant-modal-header {
+    flex-shrink: 0;
+    margin-bottom: 12px;
+  }
+
+  .ant-modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 3px 4px;
+    margin-inline: -3px;
+  }
+
+  .ant-modal-footer {
+    flex-shrink: 0;
+    border-top: 1px solid var(--selfhost-divider);
+    padding-top: 12px;
+    margin-top: 8px;
+  }
+
+  .selfhost-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    .ant-form-item { margin-bottom: 0; min-width: 0; }
+    .ant-form-item-label { padding-bottom: 4px; }
+    .ant-form-item-label > label { font-weight: 500; }
+    .ant-alert-message { overflow-wrap: anywhere; }
+  }
+
+  .selfhost-mode {
+    .ant-radio-group {
+      display: flex;
+      width: 100%;
+    }
+
+    .ant-radio-button-wrapper {
+      flex: 1;
+      height: auto;
+      min-height: 32px;
+      padding: 5px 8px;
+      line-height: 20px;
+      text-align: center;
+    }
+  }
+
+  .selfhost-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  .selfhost-password-option {
+    display: grid;
+    gap: 8px;
+  }
+
+  .selfhost-vault-fields {
+    border-top: 1px solid var(--selfhost-divider);
+    padding-top: 8px;
+  }
+
+  .selfhost-backup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--selfhost-subtle);
+  }
+}
+
+@media (max-width: 440px) {
+  .selfhost-modal {
+    .ant-modal-content { padding-inline: 14px; }
+    .selfhost-fields { grid-template-columns: minmax(0, 1fr); }
+  }
+}

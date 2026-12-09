@@ -14,7 +14,7 @@ assert.equal(manifest.commands['fill-login'].suggested_key.default, 'Ctrl+Shift+
 assert.deepEqual(manifest.host_permissions.sort(), ['http://*/*', 'http://127.0.0.1/*', 'https://*/*'].sort(), '扩展站点权限与计划不一致')
 assert.equal(manifest.content_scripts[0].all_frames, true, '内容脚本必须覆盖登录 iframe')
 
-for (const file of ['service-worker.js', 'content-script.js', 'popup.html', 'popup.js', 'sidepanel.html', 'sidepanel.js', 'logo.png']) {
+for (const file of ['service-worker.js', 'content-script.js', 'passkey-main.js', 'popup.html', 'popup.js', 'sidepanel.html', 'sidepanel.js', 'vault-ui.js', 'logo.png']) {
   assert.ok(fs.existsSync(path.join(dist, file)), `Edge 构建产物缺少 ${file}`)
 }
 

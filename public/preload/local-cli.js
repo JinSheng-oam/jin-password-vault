@@ -3,7 +3,6 @@
 const { listCodexModels } = require('../codex-models.js')
 const { resolveCliLaunch, readCli, cliExitError } = require('./cli-runtime')
 const { runStructuredCli, readCliHelp } = require('./cli-ai')
-const { extractJsonObjectText, sanitizeJsonText } = require('./ai-import')
 
 const normalizeType = type => {
   const normalized = String(type || '').replace(/^cli_/, '')
@@ -50,10 +49,7 @@ const callLocalCli = async ({ cliType, model, instructions, schema, messages, ti
     const role = message.role === 'user' ? '用户' : message.role === 'assistant' ? '助手' : '系统'
     parts.push(role + '：\n' + message.content)
   })
-  const output = await runStructuredCli(type, { model, schema, prompt: parts.join('\n\n---\n\n'), timeoutMs })
-  const text = sanitizeJsonText(extractJsonObjectText(output))
-  if (!text) throw cliExitError(type, { code: 0 })
-  return text
+  return runStructuredCli(type, { model, schema, prompt: parts.join('\n\n---\n\n'), timeoutMs })
 }
 
 module.exports = { resolveCliPath, parseAgyModels, checkLocalCli, callLocalCli }

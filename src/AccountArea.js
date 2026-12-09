@@ -1,4 +1,3 @@
-import { isLoginEntry } from '../public/entry-policy'
 import React from 'react'
 import AccountItem from './AccountItem'
 import AccountRoot from './AccountRoot'
@@ -6,6 +5,7 @@ import AccountForm from './AccountForm'
 import { Button, Dropdown, Modal, Tooltip } from 'antd'
 import { DeleteOutlined, PlusOutlined, SettingOutlined, SortAscendingOutlined, SortDescendingOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import { getSortLabel, normalizeSortMode, normalizeSortOrder, readSortPreference, saveSortPreference, sortAccounts, SORT_MODE_LABELS } from './accountSort'
+import { ENTRY_TYPE_OPTIONS } from './accountEntryFields'
 
 export default class AccountArea extends React.Component {
   isMacOs = window.utools.isMacOs()
@@ -67,6 +67,7 @@ export default class AccountArea extends React.Component {
   componentWillUnmount () {
     if (this.restoreSelectionTimer) clearTimeout(this.restoreSelectionTimer)
     if (this.focusTitleTimer) clearTimeout(this.focusTitleTimer)
+    if (this.scrollTimer) clearTimeout(this.scrollTimer)
     window.localStorage.setItem('accountContent.selectedIndex', this.state.selectedIndex)
     window.removeEventListener('keydown', this.keydownAction)
   }
@@ -83,8 +84,16 @@ export default class AccountArea extends React.Component {
         this.setState({ selectedIndex: 0, selectedIndexes: [] })
         return
       }
+      if (nextProps.focusAccountId && nextProps.focusAccountId !== this.props.focusAccountId) {
+        const nextList = this.getAccountList(nextProps)
+        const nextIndex = nextList.findIndex(account => account._id === nextProps.focusAccountId)
+        if (nextIndex !== -1) {
+          this.setState({ selectedIndex: nextIndex, selectedIndexes: [nextIndex] })
+          return
+        }
+      }
       const lastAccount = nextProps.data[nextProps.data.length - 1]
-      if (this.props.data === nextProps.data && lastAccount && (Date.now() - lastAccount.createAt < 100)) {
+      if (this.props.data === nextProps.data && lastAccount && (Date.now() - lastAccount.createAt < 5000)) {
         const nextList = this.getAccountList(nextProps)
         const index = Math.max(0, nextList.indexOf(lastAccount))
         this.setState({ selectedIndex: index, selectedIndexes: [index] })
@@ -110,12 +119,45 @@ export default class AccountArea extends React.Component {
     }
   }
 
-  // 从密码健康检查等入口定位到指定帐号
-  componentDidUpdate (prevProps) {
+  scrollSelectedAccountIntoView = () => {
+    if (this.scrollTimer) clearTimeout(this.scrollTimer)
+    this.scrollTimer = setTimeout(() => {
+      const selectedNode = this.listBodyRef && this.listBodyRef.querySelector('.account-item-selected')
+      if (selectedNode && typeof selectedNode.scrollIntoView === 'function') {
+        selectedNode.scrollIntoView({ block: 'nearest' })
+      }
+    }, 0)
+  }
+
+  focusNewAccountTitle = () => {
+    if (this.focusTitleTimer) clearTimeout(this.focusTitleTimer)
+    const focusNow = () => {
+      const titleInput = document.querySelector('#accountFormTitle')
+      if (titleInput) titleInput.focus()
+    }
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(focusNow)
+    } else {
+      this.focusTitleTimer = setTimeout(focusNow, 20)
+    }
+  }
+
+  // 从密码健康检查或新建入口定位到指定帐号
+  componentDidUpdate (prevProps, prevState) {
     const focusAccountId = this.props.focusAccountId
-    if (!focusAccountId || focusAccountId === prevProps.focusAccountId) return
-    this.selectAccountById(focusAccountId)
-    if (this.props.onFocusConsumed) this.props.onFocusConsumed()
+    if (focusAccountId && focusAccountId !== prevProps.focusAccountId) {
+      this.selectAccountById(focusAccountId)
+      if (this.props.onFocusConsumed) this.props.onFocusConsumed()
+      this.scrollSelectedAccountIntoView()
+      if (this.pendingFocusTitle) {
+        this.pendingFocusTitle = false
+        this.focusNewAccountTitle()
+      }
+      return
+    }
+    if (prevState && (this.state.selectedIndex !== prevState.selectedIndex || this.props.data !== prevProps.data)) {
+      this.scrollSelectedAccountIntoView()
+    }
   }
 
   selectAccountById = (accountId) => {
@@ -148,14 +190,21 @@ export default class AccountArea extends React.Component {
     this.setState({ selectedIndex: index, selectedIndexes: [index] })
   }
 
-  handleCreate = () => {
+  handleCreate = (templateType = 'login') => {
     if (!this.flushBeforeAccountSwitch(-1)) return
-    this.props.onCreate()
-    this.focusTitleTimer = setTimeout(() => {
-      const titleInput = document.querySelector('#accountFormTitle')
-      if (titleInput) titleInput.focus()
-    }, 50)
+    const normalizedType = typeof templateType === 'string' ? templateType : 'login'
+    this.pendingFocusTitle = true
+    this.props.onCreate(normalizedType)
+    this.focusNewAccountTitle()
   }
+
+  buildCreateTypeMenu = () => ({
+    onClick: ({ key }) => this.handleCreate(key),
+    items: ENTRY_TYPE_OPTIONS.map((option) => ({
+      key: option.value,
+      label: '新增' + option.label
+    }))
+  })
 
   getAccountList = (props = this.props, state = this.state) => {
     const accounts = (props && props.data) || []
@@ -368,7 +417,7 @@ export default class AccountArea extends React.Component {
               </Dropdown>
             </span>
           </div>
-          <div className='account-list-body'>
+          <div className='account-list-body' ref={node => { this.listBodyRef = node }}>
             {
               accountList.length > 0
                 ? (
@@ -397,11 +446,13 @@ export default class AccountArea extends React.Component {
             }
           </div>
           <div className='account-list-footer'>
-            <Tooltip title={'新增帐号 ' + (this.isMacOs ? '⌘' : 'Ctrl') + '+N'}>
-              <div>
-                <Button type='text' aria-label='新增帐号' icon={<PlusOutlined />} onClick={this.handleCreate} />
-              </div>
-            </Tooltip>
+            <Dropdown trigger={['contextMenu']} placement='topLeft' menu={this.buildCreateTypeMenu()}>
+              <Tooltip title={'新增条目（右键可选类型）' + (this.isMacOs ? '⌘' : 'Ctrl') + '+N'}>
+                <div>
+                  <Button type='text' aria-label='新增帐号' icon={<PlusOutlined />} onClick={() => this.handleCreate('login')} />
+                </div>
+              </Tooltip>
+            </Dropdown>
             <Tooltip title='删除帐号'>
               <div>
                 <Button type='text' aria-label='删除帐号' icon={<DeleteOutlined />} disabled={accountList.length === 0 || selectedCount === 0} onClick={this.handleShowDeleteConfirm} />

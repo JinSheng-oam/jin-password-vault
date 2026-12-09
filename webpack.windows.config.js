@@ -29,7 +29,7 @@ module.exports = [
     target: 'web',
     entry: './windows/renderer.jsx',
     resolve: { extensions: ['.jsx', '.js', '.json'] },
-    output: { filename: 'renderer.js', path: outputPath, publicPath: './' },
+    output: { filename: 'renderer.js', path: outputPath, publicPath: './', assetModuleFilename: 'assets/[contenthash][ext]' },
     module: {
       rules: [
         { test: /\.jsx?$/, exclude: /node_modules/, use: babel },

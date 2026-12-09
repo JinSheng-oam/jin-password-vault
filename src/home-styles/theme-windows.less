@@ -550,7 +550,10 @@
 
       .ant-input-affix-wrapper,
       textarea.ant-input,
-      & > div > input.ant-input {
+      .ant-select-selector,
+      & > div > input.ant-input,
+      .account-form-row-2 input.ant-input,
+      .account-form-list-row input.ant-input {
         background-color: #ffffff !important;
         border: 1px solid #dcd2bf !important;
         border-radius: 4px !important;
@@ -575,6 +578,29 @@
         &-focused {
           border-color: #9e3a34 !important;
           box-shadow: 0 0 0 2px rgba(158, 58, 52, 0.16) !important;
+        }
+      }
+
+      .account-form-row-2 > input.ant-input,
+      .account-form-list-row > input.ant-input,
+      .account-form-match-select .ant-select-selector {
+        height: 34px !important;
+        min-height: 34px !important;
+      }
+
+      .account-form-list-row .ant-checkbox-wrapper {
+        color: #5c5345;
+      }
+
+      .account-form-add-row {
+        height: 32px !important;
+        border-color: #dcd2bf !important;
+        color: #5c5345 !important;
+        background-color: #ffffff !important;
+        &:hover {
+          border-color: #9e3a34 !important;
+          color: #9e3a34 !important;
+          background-color: #fdfaf3 !important;
         }
       }
 
@@ -612,6 +638,35 @@
         padding: 8px 10px !important;
         resize: none !important;
         font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif !important;
+      }
+
+      .account-form-note-area {
+        height: auto !important;
+        min-height: 150px !important;
+        resize: vertical !important;
+      }
+
+      .account-form-passkey-card {
+        background-color: #ffffff !important;
+        border-color: #dcd2bf !important;
+      }
+
+      .account-form-type-tabs {
+        background-color: #f2ece0 !important;
+        border-color: #dcd2bf !important;
+      }
+
+      .account-form-type-tab {
+        color: #5c5345 !important;
+        &:hover {
+          color: #23201a !important;
+          background-color: rgba(158, 58, 52, 0.08) !important;
+        }
+        &.is-active {
+          background-color: #ffffff !important;
+          border-color: #cdbfa6 !important;
+          color: #9e3a34 !important;
+        }
       }
 
       .account-form-totp {

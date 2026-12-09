@@ -38,6 +38,7 @@ export default function AutofillSettings ({ snapshot, onSaved, onClose }) {
           ['autoFillOnLoad', '页面加载时自动填充', '仅填充唯一同源 HTTPS 账号'],
           ['showInlineMenu', '输入框旁显示账号入口'],
           ['promptToSave', '提交登录后提示保存'],
+          ['enablePasskeys', '启用通行密钥（Passkey）', '在网页中保存和验证通行密钥'],
           ['showMatchCount', '工具栏显示匹配数量'],
           ['contextMenu', '显示右键菜单']
         ].map(([field, label, hint]) => (

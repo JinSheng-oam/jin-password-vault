@@ -569,3 +569,100 @@ test('sync.conflictDetails decrypts differing secrets on demand and WebDAV prese
   const rows = getConflictPlaintextRows(details.versions)
   assert.ok(rows.some(r => r.field === 'password' && r.differs))
 })
+
+test('webauthn passkeys register, preserve privateKey on update, rekey on password change, and produce verifiable ECDSA assertions', async t => {
+  const webauthnFile = path.resolve(__dirname, '../edge-extension/src/webauthn.js')
+  const webauthnMod = { exports: {} }
+  new Function('module', 'exports', 'require', transformFileSync(webauthnFile, { presets: [['@babel/preset-env', { targets: { node: '24' }, modules: 'commonjs' }]] }).code)(webauthnMod, webauthnMod.exports, createRequire(webauthnFile))
+  const {
+    assertValidRpId,
+    buildAssertionResponse,
+    buildRegistrationResponse,
+    fromBase64Url,
+    generatePasskeyMaterial
+  } = webauthnMod.exports
+
+  assert.equal(assertValidRpId('example.com', 'https://app.example.com'), 'example.com')
+  assert.equal(assertValidRpId('', 'http://127.0.0.1:8080'), '127.0.0.1')
+  assert.throws(() => assertValidRpId('co.uk', 'https://app.co.uk'), { name: 'SecurityError' })
+  assert.throws(() => assertValidRpId('evil.com', 'https://app.example.com'), { name: 'SecurityError' })
+  assert.throws(() => assertValidRpId('example.com', 'http://example.com'), { name: 'SecurityError' })
+
+  const vault = createStandaloneVault(storage(), storage())
+  t.after(async () => { await vault.lock() })
+  await vault.createLocal('fixture-passkey-master')
+
+  const material = await generatePasskeyMaterial({
+    rpId: 'example.com',
+    rpName: 'Example Corp',
+    userHandle: 'dXNlcjEyMw',
+    userName: 'alice@example.com',
+    userDisplayName: 'Alice',
+    algorithm: -7
+  })
+  const reg = await buildRegistrationResponse({
+    challenge: 'Y2hhbGxlbmdlMQ',
+    origin: 'https://login.example.com',
+    rpId: 'example.com',
+    material,
+    credProps: true
+  })
+  assert.equal(reg.type, 'public-key')
+  assert.equal(reg.response.publicKeyAlgorithm, -7)
+  assert.deepEqual(reg.clientExtensionResults, { credProps: { rk: true } })
+
+  const created = await vault.call('passkeys.register', {
+    groupId: 'group/default',
+    title: 'Example Passkey',
+    link: 'https://login.example.com',
+    passkey: { ...material.passkeyRecord, id: 'pk-item-1' }
+  })
+  assert.equal(created.hasPasskey, true)
+  assert.equal(created.passkeysCount, 1)
+  assert.equal(created.passkeys[0].privateKey, undefined, 'UI 视图不得暴露通行密钥私钥')
+
+  const fetched = await vault.call('accounts.get', { id: created.id, includePassword: true })
+  assert.equal(fetched.passkeys[0].privateKey, undefined, 'accounts.get 即使含密码也不得暴露通行密钥私钥')
+
+  await vault.call('accounts.update', {
+    ...fetched,
+    title: 'Example Passkey Renamed',
+    expectedRev: fetched.rev
+  })
+
+  const found = await vault.call('passkeys.findForRp', { rpId: 'example.com' })
+  assert.equal(found.length, 1)
+  assert.equal(found[0].title, 'Example Passkey Renamed')
+
+  const rekeyed = await vault.call('maintenance.changePassword', {
+    currentPassword: 'fixture-passkey-master',
+    newPassword: 'fixture-passkey-master-2',
+    confirmed: true
+  })
+  assert.equal(rekeyed.changed, true)
+  await vault.call('session.unlock', { password: 'fixture-passkey-master-2' })
+
+  const consumed = await vault.call('passkeys.consume', { accountId: created.id, passkeyId: 'pk-item-1' })
+  assert.equal(consumed.signCount, 1)
+  assert.ok(consumed.privateKey, 'consume 应返回重加密后的有效私钥')
+
+  const assertion = await buildAssertionResponse({
+    challenge: 'YXNzZXJ0LWNoYWxsZW5nZQ',
+    origin: 'https://login.example.com',
+    passkey: consumed
+  })
+  const authData = Buffer.from(fromBase64Url(assertion.response.authenticatorData))
+  const clientDataHash = crypto.createHash('sha256').update(Buffer.from(fromBase64Url(assertion.response.clientDataJSON))).digest()
+  const spkiKey = crypto.createPublicKey({ key: Buffer.from(fromBase64Url(reg.response.publicKey)), format: 'der', type: 'spki' })
+  const valid = crypto.verify(
+    'sha256',
+    Buffer.concat([authData, clientDataHash]),
+    spkiKey,
+    Buffer.from(fromBase64Url(assertion.response.signature))
+  )
+  assert.equal(valid, true, 'WebAuthn 断言签名必须能被注册公钥验签通过')
+
+  const afterDelete = await vault.call('passkeys.delete', { accountId: created.id, passkeyId: 'pk-item-1' })
+  assert.equal(afterDelete.hasPasskey, false)
+  assert.equal(afterDelete.passkeysCount, 0)
+})

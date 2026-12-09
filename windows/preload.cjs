@@ -1,6 +1,20 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 const listeners = new Set()
+let nextAiProgressId = 0
+const invokeAi = async (channel, params, onProgress) => {
+  if (typeof onProgress !== 'function') return ipcRenderer.invoke(channel, params || {})
+  const progressId = ++nextAiProgressId
+  const forward = (_, message) => {
+    if (message.progressId === progressId) {
+      try { onProgress(message.progress) } catch (_) {}
+    }
+  }
+  ipcRenderer.on('desktop:ai-progress', forward)
+  try { return await ipcRenderer.invoke(channel, { ...params, progressId }) } finally {
+    ipcRenderer.removeListener('desktop:ai-progress', forward)
+  }
+}
 ipcRenderer.on('desktop:event', (_, message) => {
   for (const listener of listeners) {
     try { listener(message.event, message.payload) } catch (_) {}
@@ -51,12 +65,12 @@ contextBridge.exposeInMainWorld('passwordDesk', Object.freeze({
   isMaximized: () => ipcRenderer.invoke('desktop:window-is-maximized'),
   closeWindow: () => ipcRenderer.invoke('desktop:window-close'),
   ai: Object.freeze({
-    analyzeImport: input => ipcRenderer.invoke('desktop:ai-import', input || {}),
+    analyzeImport: (input, onProgress) => invokeAi('desktop:ai-import', input, onProgress),
     getSettings: () => ipcRenderer.invoke('desktop:ai-settings'),
     saveSettings: settings => ipcRenderer.invoke('desktop:ai-save-settings', settings || {}),
     listModels: options => ipcRenderer.invoke('desktop:ai-list-models', options || {}),
     context: options => ipcRenderer.invoke('desktop:ai-context', options || {}),
-    analyze: options => ipcRenderer.invoke('desktop:ai-analyze', options || {}),
+    analyze: (options, onProgress) => invokeAi('desktop:ai-analyze', options, onProgress),
     validate: options => ipcRenderer.invoke('desktop:ai-validate', options || {}),
     apply: options => ipcRenderer.invoke('desktop:ai-apply', options || {}),
     undoLast: () => ipcRenderer.invoke('desktop:ai-undo'),

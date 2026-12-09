@@ -11,9 +11,11 @@ import maintenance from '../../public/mobile-sync-maintenance'
 import { AUTO_LOCK_MODES } from './preferences'
 import {
   ENTRY_TYPES,
+  PASSKEY_ENCRYPTED_FIELDS,
   entryType,
   isLoginEntry,
   normalizeCustomFieldsInput,
+  normalizePasskeysInput,
   normalizeTotpConfig,
   normalizeUrisInput
 } from '../../public/entry-policy'
@@ -679,6 +681,63 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       hidden: Boolean(item?.hidden)
     })))
   }
+  const decodePasskeys = async (doc, includeSecrets = false, targetKey = key) => {
+    if (!Array.isArray(doc?.passkeys) || !doc.passkeys.length) return []
+    return Promise.all(doc.passkeys.map(async item => {
+      const next = {
+        id: item.id,
+        credentialId: item.credentialId ? await decodeField(item.credentialId, targetKey) : '',
+        rpId: item.rpId ? await decodeField(item.rpId, targetKey) : '',
+        rpName: item.rpName ? await decodeField(item.rpName, targetKey) : '',
+        userHandle: item.userHandle ? await decodeField(item.userHandle, targetKey) : '',
+        userName: item.userName ? await decodeField(item.userName, targetKey) : '',
+        userDisplayName: item.userDisplayName ? await decodeField(item.userDisplayName, targetKey) : '',
+        algorithm: item.algorithm,
+        signCount: Number(item.signCount || 0),
+        transports: Array.isArray(item.transports) ? item.transports.slice() : ['internal'],
+        discoverable: item.discoverable !== false,
+        createdAt: Number(item.createdAt || 0),
+        lastUsedAt: Number(item.lastUsedAt || 0)
+      }
+      if (includeSecrets) {
+        next.privateKey = item.privateKey ? await decodeField(item.privateKey, targetKey) : ''
+        next.publicKey = item.publicKey ? await decodeField(item.publicKey, targetKey) : ''
+      }
+      return next
+    }))
+  }
+  const encodePasskeys = async (passkeys, targetKey = key, existingPasskeys = []) => {
+    const existingById = new Map((Array.isArray(existingPasskeys) ? existingPasskeys : []).map(item => [item.id, item]))
+    const prepared = []
+    for (const item of Array.isArray(passkeys) ? passkeys : []) {
+      const existing = item?.id ? existingById.get(item.id) : null
+      if (existing && !item.privateKey) {
+        prepared.push({
+          ...item,
+          privateKey: await decodeField(existing.privateKey, targetKey),
+          publicKey: item.publicKey !== undefined ? item.publicKey : (existing.publicKey ? await decodeField(existing.publicKey, targetKey) : '')
+        })
+      } else {
+        prepared.push(item)
+      }
+    }
+    const normalized = normalizePasskeysInput(prepared)
+    return Promise.all(normalized.map(async item => {
+      const encrypted = {
+        id: item.id,
+        algorithm: item.algorithm,
+        signCount: item.signCount,
+        transports: item.transports,
+        discoverable: item.discoverable,
+        createdAt: item.createdAt,
+        lastUsedAt: item.lastUsedAt
+      }
+      for (const field of PASSKEY_ENCRYPTED_FIELDS) {
+        encrypted[field] = item[field] ? await encodeField(item[field], targetKey) : ''
+      }
+      return encrypted
+    }))
+  }
   const decodeAccountSummaryFields = async (doc, currentKey) => {
     const titleCipher = doc.title || ''
     const usernameCipher = doc.username || ''
@@ -690,6 +749,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const phoneCipher = doc.phone || ''
     const emailCipher = doc.email || ''
     const urisKey = JSON.stringify(doc.uris || [])
+    const passkeysKey = JSON.stringify(doc.passkeys || [])
     const cached = decodedFieldCache.get(doc._id)
     if (
       cached &&
@@ -703,7 +763,8 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       cached.fullNameCipher === fullNameCipher &&
       cached.phoneCipher === phoneCipher &&
       cached.emailCipher === emailCipher &&
-      cached.urisKey === urisKey
+      cached.urisKey === urisKey &&
+      cached.passkeysKey === passkeysKey
     ) {
       return cached.decoded
     }
@@ -718,13 +779,17 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       decodeField(phoneCipher),
       decodeField(emailCipher)
     ])
-    const uris = await decodeUris(doc, link)
+    const [uris, passkeys] = await Promise.all([
+      decodeUris(doc, link),
+      decodePasskeys(doc, false, currentKey)
+    ])
     const cleanNumber = String(cardNumber || '').replace(/\s+/g, '')
     const decoded = {
       title,
       username,
       link: link || uris[0]?.uri || '',
       uris,
+      passkeys,
       remark,
       cardholder,
       cardLast4: cleanNumber ? cleanNumber.slice(-4) : '',
@@ -744,6 +809,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       phoneCipher,
       emailCipher,
       urisKey,
+      passkeysKey,
       decoded
     })
     return decoded
@@ -804,6 +870,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
         email: fields.email,
         hasTotp: Boolean(doc.totp),
         totpConfig: normalizeTotpConfig(doc.totpConfig),
+        hasPasskey: fields.passkeys.length > 0,
+        passkeysCount: fields.passkeys.length,
+        passkeys: fields.passkeys,
         tags
       }
       return {
@@ -818,6 +887,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           summary.email,
           summary.phone,
           ...summary.uris.map(item => item.uri),
+          ...summary.passkeys.flatMap(item => [item.rpId, item.rpName, item.userName]),
           ...tags,
           ...groupPath
         ].join('\n').toLocaleLowerCase()
@@ -834,10 +904,11 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     const publicFields = ['title', 'username', 'link', 'remark', 'cardholder', 'expMonth', 'expYear', 'fullName', 'phone', 'email', 'address']
     const secretFields = includeSecrets ? ['password', 'totp', 'number', 'cvv', 'pin', 'content', 'idNumber'] : []
     const fields = [...publicFields, ...secretFields]
-    const [decodedValues, uris, customFields, rawCardNumber] = await Promise.all([
+    const [decodedValues, uris, customFields, passkeys, rawCardNumber] = await Promise.all([
       Promise.all(fields.map(field => decodeField(doc[field]))),
       decodeUris(doc, ''),
       decodeCustomFields(doc, includeSecrets),
+      decodePasskeys(doc, false),
       includeSecrets ? Promise.resolve('') : decodeField(doc.number)
     ])
     const result = {
@@ -852,6 +923,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       templateType: entryType(doc),
       hasTotp: Boolean(doc.totp),
       totpConfig: normalizeTotpConfig(doc.totpConfig),
+      hasPasskey: passkeys.length > 0,
+      passkeysCount: passkeys.length,
+      passkeys,
       customFields
     }
     fields.forEach((field, index) => { result[field] = decodedValues[index] })
@@ -887,6 +961,103 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
   const touchesSession = (method, params = {}) => !['groups.list', 'accounts.search', 'sync.status', 'accounts.totp'].includes(method) && !(method === 'sync.run' && params.automatic)
   const rpc = async (method, params = {}) => {
     assertKey(undefined, undefined, touchesSession(method, params))
+    if (method === 'passkeys.findForRp') {
+      const rpId = text(params.rpId, 255).trim().toLowerCase()
+      if (!rpId) throw new Error('通行密钥域名无效')
+      const allowIds = Array.isArray(params.credentialIds) ? new Set(params.credentialIds.map(id => String(id || ''))) : null
+      const entries = await getCachedAccountSummaries()
+      const matches = []
+      for (const { summary } of entries) {
+        if (!isLoginEntry(summary) || !Array.isArray(summary.passkeys) || !summary.passkeys.length) continue
+        for (const passkey of summary.passkeys) {
+          if (passkey.rpId !== rpId) continue
+          if (allowIds && allowIds.size > 0 && !allowIds.has(passkey.credentialId)) continue
+          matches.push({
+            accountId: summary.id,
+            rev: summary.rev,
+            title: summary.title,
+            username: summary.username,
+            passkey
+          })
+        }
+      }
+      return matches
+    }
+    if (method === 'passkeys.register') {
+      const incoming = { ...(params.passkey || {}), id: params.passkey?.id || randomId(), createdAt: params.passkey?.createdAt || Date.now(), lastUsedAt: 0 }
+      const [normalized] = normalizePasskeysInput([incoming])
+      const [encryptedPasskey] = await encodePasskeys([normalized])
+      let doc
+      let id
+      if (params.accountId) {
+        id = String(params.accountId)
+        doc = getDoc(id)
+        if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
+        const existing = await decodePasskeys(doc, false)
+        const filtered = (doc.passkeys || []).filter((row, index) => {
+          const plain = existing[index]
+          if (!plain) return true
+          if (plain.credentialId === normalized.credentialId) return false
+          if (normalized.userHandle && plain.rpId === normalized.rpId && plain.userHandle === normalized.userHandle) return false
+          return true
+        })
+        doc.passkeys = [...filtered, encryptedPasskey].slice(-50)
+        doc.updateAt = Date.now()
+      } else {
+        const groupId = text(params.groupId || 'group/default', 200)
+        if (!groupId.startsWith('group/')) throw new Error('请选择分组')
+        getDoc(groupId)
+        const title = text(params.title || normalized.rpName || normalized.rpId, 4096).trim()
+        if (!title) throw new Error('请输入账号标题')
+        id = 'account/' + randomId()
+        const link = text(params.link || `https://${normalized.rpId}`, 4096)
+        doc = {
+          _id: id,
+          templateType: 'login',
+          groupId,
+          title: await encodeField(title),
+          username: await encodeField(text(params.username !== undefined ? params.username : normalized.userName, 4096)),
+          link: await encodeField(link),
+          uris: [{ uri: await encodeField(link), match: 'domain' }],
+          passkeys: [encryptedPasskey],
+          tags: [],
+          createAt: Date.now(),
+          updateAt: Date.now()
+        }
+      }
+      await writeDoc(id, doc)
+      return view(doc, false)
+    }
+    if (method === 'passkeys.consume') {
+      const id = String(params.accountId || '')
+      const passkeyId = String(params.passkeyId || '')
+      const doc = getDoc(id)
+      if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
+      const index = Array.isArray(doc.passkeys) ? doc.passkeys.findIndex(item => item?.id === passkeyId) : -1
+      if (index < 0) throw new Error('通行密钥不存在或已被删除')
+      const plainList = await decodePasskeys(doc, true)
+      const target = plainList[index]
+      const nextCount = Number(target.signCount || 0) + 1
+      const now = Date.now()
+      doc.passkeys[index] = { ...doc.passkeys[index], signCount: nextCount, lastUsedAt: now }
+      doc.lastUsedAt = now
+      doc.updateAt = now
+      await writeDoc(id, doc)
+      return { ...target, signCount: nextCount, lastUsedAt: now }
+    }
+    if (method === 'passkeys.delete') {
+      const id = String(params.accountId || '')
+      const passkeyId = String(params.passkeyId || '')
+      const doc = getDoc(id)
+      if (params.expectedRev !== undefined && params.expectedRev !== revisionFor(id)) throw new Error('数据已变化，请刷新后重试')
+      const next = Array.isArray(doc.passkeys) ? doc.passkeys.filter(item => item?.id !== passkeyId) : []
+      if (next.length === (doc.passkeys || []).length) throw new Error('通行密钥不存在或已被删除')
+      if (next.length) doc.passkeys = next
+      else delete doc.passkeys
+      doc.updateAt = Date.now()
+      await writeDoc(id, doc)
+      return view(doc, false)
+    }
     if (method === 'accounts.totp') {
       const doc = getDoc(params.id)
       if (!isLoginEntry(doc)) throw new Error('仅登录账号支持 TOTP')
@@ -1367,7 +1538,12 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           if (item?.name) item.name = await encodeField(await decodeField(item.name), derived.key)
           if (item?.value) item.value = await encodeField(await decodeField(item.value), derived.key)
         }
-        const unknown = Object.fromEntries(Object.entries(doc).filter(([field]) => !core.FIELDS.includes(field) && !['passwordHistory', 'uris', 'customFields'].includes(field)))
+        for (const item of doc.passkeys || []) {
+          for (const field of PASSKEY_ENCRYPTED_FIELDS) {
+            if (item?.[field]) item[field] = await encodeField(await decodeField(item[field]), derived.key)
+          }
+        }
+        const unknown = Object.fromEntries(Object.entries(doc).filter(([field]) => !core.FIELDS.includes(field) && !['passwordHistory', 'uris', 'customFields', 'passkeys'].includes(field)))
         if (JSON.stringify(unknown).includes('v2:')) throw new Error('条目含有未知加密字段，请使用支持该字段的版本维护主密码')
         return doc
       }
@@ -1480,6 +1656,10 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
             const normalizedFields = normalizeCustomFieldsInput(input.customFields)
             doc.customFields = await Promise.all(normalizedFields.map(async item => ({ name: await encodeField(text(item.name, 200)), value: await encodeField(text(item.value, 4096)), hidden: item.hidden })))
           }
+          if (Array.isArray(input.passkeys) && input.passkeys.length) {
+            if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
+            doc.passkeys = await encodePasskeys(input.passkeys)
+          }
           if (input.totpConfig) doc.totpConfig = normalizeTotpConfig(input.totpConfig)
           if (Array.isArray(input.passwordHistory)) {
             doc.passwordHistory = []
@@ -1570,6 +1750,15 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
           value: await encodeField(text(item.value, 4096)),
           hidden: item.hidden
         })))
+      }
+      if (params.passkeys !== undefined) {
+        if (!Array.isArray(params.passkeys) || params.passkeys.length > 50) throw new Error('通行密钥格式无效')
+        if (params.passkeys.length) {
+          if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
+          doc.passkeys = await encodePasskeys(params.passkeys, key, doc.passkeys)
+        } else {
+          delete doc.passkeys
+        }
       }
       if (params.favorite !== undefined) doc.favorite = params.favorite === true
       if (params.tags !== undefined) {

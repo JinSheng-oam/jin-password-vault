@@ -2,9 +2,23 @@
 
 const crypto = require('crypto')
 
+const TOTP_DEFAULT_ALGORITHM = 'SHA1'
+
+const TOTP_ALGORITHM_HASHES = {
+  SHA1: 'sha1',
+  SHA256: 'sha256',
+  SHA512: 'sha512'
+}
+
 const TOTP_DEFAULT_PERIOD = 30
 
 const TOTP_DEFAULT_DIGITS = 6
+
+const normalizeTotpAlgorithm = (algorithm) => {
+  const raw = String(algorithm || TOTP_DEFAULT_ALGORITHM).trim().toUpperCase()
+  if (!TOTP_ALGORITHM_HASHES[raw]) throw new Error('不支持的 TOTP 算法（仅支持 SHA1/SHA256/SHA512）')
+  return raw
+}
 
 const normalizeTotpSecret = (secret) =>
   String(secret || '')
@@ -50,7 +64,14 @@ const parseTotpInput = (input) => {
   if (!/^otpauth:\/\//i.test(text)) {
     const secret = normalizeTotpSecret(text)
     decodeBase32Secret(secret)
-    return { secret, issuer: '', account: '', period: TOTP_DEFAULT_PERIOD, digits: TOTP_DEFAULT_DIGITS }
+    return {
+      secret,
+      issuer: '',
+      account: '',
+      algorithm: TOTP_DEFAULT_ALGORITHM,
+      period: TOTP_DEFAULT_PERIOD,
+      digits: TOTP_DEFAULT_DIGITS
+    }
   }
   let url = null
   try {
@@ -60,6 +81,7 @@ const parseTotpInput = (input) => {
   }
   if (String(url.host || '').toLowerCase() !== 'totp') throw new Error('目前只支持 totp 类型的动态验证码')
   const params = url.searchParams
+  const algorithm = normalizeTotpAlgorithm(params.get('algorithm'))
   const secret = normalizeTotpSecret(params.get('secret') || '')
   if (!secret) throw new Error('otpauth 链接里没有 secret 参数')
   decodeBase32Secret(secret)
@@ -73,20 +95,22 @@ const parseTotpInput = (input) => {
     secret,
     issuer: params.get('issuer') || '',
     account,
+    algorithm,
     period: clampTotpPeriod(params.get('period')),
     digits: clampTotpDigits(params.get('digits'))
   }
 }
 
-const generateTotpCode = ({ secret = '', period, digits, timestamp = Date.now() } = {}) => {
+const generateTotpCode = ({ secret = '', algorithm = TOTP_DEFAULT_ALGORITHM, period, digits, timestamp = Date.now() } = {}) => {
   const key = decodeBase32Secret(secret)
+  const normalizedAlgorithm = normalizeTotpAlgorithm(algorithm)
   const normalizedPeriod = clampTotpPeriod(period)
   const normalizedDigits = clampTotpDigits(digits)
   const counter = Math.floor(Number(timestamp) / 1000 / normalizedPeriod)
   const buffer = Buffer.alloc(8)
   buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0)
   buffer.writeUInt32BE(counter >>> 0, 4)
-  const hmac = crypto.createHmac('sha1', key).update(buffer).digest()
+  const hmac = crypto.createHmac(TOTP_ALGORITHM_HASHES[normalizedAlgorithm], key).update(buffer).digest()
   const offset = hmac[hmac.length - 1] & 0x0f
   const binary =
     (hmac[offset] & 0x7f) * 0x1000000 +
@@ -97,6 +121,7 @@ const generateTotpCode = ({ secret = '', period, digits, timestamp = Date.now() 
   const elapsedSeconds = (Number(timestamp) / 1000) % normalizedPeriod
   return {
     code,
+    algorithm: normalizedAlgorithm,
     period: normalizedPeriod,
     digits: normalizedDigits,
     remainingSeconds: Math.max(1, Math.ceil(normalizedPeriod - elapsedSeconds))
@@ -104,8 +129,10 @@ const generateTotpCode = ({ secret = '', period, digits, timestamp = Date.now() 
 }
 
 module.exports = {
+  TOTP_DEFAULT_ALGORITHM,
   TOTP_DEFAULT_PERIOD,
   TOTP_DEFAULT_DIGITS,
+  normalizeTotpAlgorithm,
   normalizeTotpSecret,
   decodeBase32Secret,
   clampTotpPeriod,

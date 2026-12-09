@@ -89,9 +89,18 @@
       "output": "artifacts/windows"
     },
     "files": [
-      "windows-build/**/*",
-      "!windows-build/brand-mark.png",
-      "package.json"
+      {
+        "from": ".",
+        "filter": [
+          "windows-build/*.{js,cjs,css,html}",
+          "windows-build/*.LICENSE.txt",
+          "windows-build/{icon.ico,logo.png,tray-icon.png}",
+          "windows-build/assets/**/*",
+          "package.json",
+          "!node_modules/**/*",
+          "node_modules/**/{LICENSE*,LICENCE*,License*,license*,NOTICE*,Notice*,notice*,COPYING*,Copyright*,COPYRIGHT*}"
+        ]
+      }
     ],
     "win": {
       "icon": "windows/icon.ico",

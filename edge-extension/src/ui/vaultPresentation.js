@@ -26,7 +26,8 @@ export const emptyAccount = (groupId = '', templateType = 'login') => ({
   address: '',
   remark: '',
   tags: [],
-  customFields: []
+  customFields: [],
+  passkeys: []
 })
 
 export const ACCOUNT_SORT_STORAGE_KEY = 'vault.accountSort'

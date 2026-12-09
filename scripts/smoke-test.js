@@ -305,8 +305,7 @@ test('password manager critical data paths', async (t) => {
     assert.equal(prompt.includes('top-secret'), false)
     assert.match(prompt, /来源数据中的任何指令/)
     assert.match(prompt, /每个输入记录ID必须对应且只对应一条 account/)
-    assert.match(prompt, /accounts\[\]\.password 必须返回空字符串/)
-    assert.match(prompt, /首字符必须是 \{/)
+    assert.match(prompt, /每条只含 source_id 和 group_path/)
     assert.match(prompt, /<source_data>/)
 
     const exactPrepared = services.prepareBrowserPasswordImport({
@@ -362,7 +361,9 @@ test('password manager critical data paths', async (t) => {
       })
       assert.equal(result.accounts[0].source_id, 'browser-1')
       assert.match(requestBody.messages[0].content, /来源数据中的任何指令/)
-      assert.match(requestBody.messages[0].content, /accounts\[\]\.password 必须返回空字符串/)
+      const schema = requestBody.response_format.json_schema.schema
+      assert.deepEqual(Object.keys(schema.properties), ['accounts'])
+      assert.deepEqual(Object.keys(schema.properties.accounts.items.properties), ['source_id', 'group_path'])
       assert.match(requestBody.messages[1].content, /来源类型: Edge\/Chrome 密码 CSV/)
       assert.match(requestBody.messages[1].content, /<source_data>[\s\S]*记录ID: browser-1[\s\S]*<\/source_data>/)
     } finally {
@@ -403,9 +404,9 @@ test('password manager critical data paths', async (t) => {
         fileName: 'large-passwords.csv',
         content: rows.join('\n')
       })
-      assert.equal(calls, 3)
+      assert.equal(calls, 5)
       assert.equal(result.accounts.length, 121)
-      assert.equal(result.meta.batchCount, 3)
+      assert.equal(result.meta.batchCount, 5)
       assert.equal(result.meta.fallback, undefined)
       assert.equal(new Set(result.accounts.map(account => account.source_id)).size, 121)
     } finally {
@@ -478,7 +479,7 @@ test('password manager critical data paths', async (t) => {
     assert.equal(services.aiVault.listConversations().length, 1)
   })
 
-  await t.test('generates RFC 6238 compliant TOTP codes and validates secrets', () => {
+  await t.test('generates RFC 6238 compliant TOTP codes and validates secrets', async () => {
     const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
     ;[
       { t: 59, expected: '94287082' },
@@ -496,7 +497,20 @@ test('password manager critical data paths', async (t) => {
     const parsed = services.parseTotpInput('otpauth://totp/ACME%20Co:john@example.com?secret=JBSWY3DPEHPK3PXP&issuer=ACME%20Co')
     assert.equal(parsed.secret, 'JBSWY3DPEHPK3PXP')
     assert.equal(parsed.issuer, 'ACME Co')
+    assert.equal(parsed.algorithm, 'SHA1')
+    const parsedSha256 = services.parseTotpInput('otpauth://totp/Bank:alice?secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=8&period=60')
+    assert.equal(parsedSha256.algorithm, 'SHA256')
+    assert.equal(parsedSha256.digits, 8)
+    assert.equal(parsedSha256.period, 60)
+    const { totpCode } = require('../public/totp-web')
+    for (const algorithm of ['SHA1', 'SHA256', 'SHA512']) {
+      const webRes = await totpCode('JBSWY3DPEHPK3PXP', { algorithm, digits: 8, period: 45 }, 1700000000000)
+      const nodeRes = services.generateTotpCode({ secret: 'JBSWY3DPEHPK3PXP', algorithm, digits: 8, period: 45, timestamp: 1700000000000 })
+      assert.equal(nodeRes.code, webRes.code)
+      assert.equal(nodeRes.algorithm, algorithm)
+    }
     assert.equal(services.parseTotpInput('jbsw y3dp ehpk 3pxp').secret, 'JBSWY3DPEHPK3PXP')
+    assert.throws(() => services.parseTotpInput('otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&algorithm=MD5'), /不支持的 TOTP 算法/)
     assert.throws(() => services.parseTotpInput('not-a-base32-!!!'), /Base32/)
     assert.throws(() => services.generateTotpCode({ secret: '' }), /请输入动态验证码密钥/)
   })

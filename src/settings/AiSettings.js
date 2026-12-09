@@ -11,6 +11,7 @@ import { AI_PRESETS } from './settingsDefaults'
 import { CliDiagnostics } from '../CliDiagnostics'
 import { readAiCredential } from '../aiCredential'
 import { isCliMode, readModelCache } from '../aiModelCache'
+import { normalizeApiBaseUrl } from '../../public/preload/ai-import'
 
 export default class AiSettings extends React.Component {
   modelRequestId = 0
@@ -34,12 +35,15 @@ export default class AiSettings extends React.Component {
     this.modelRequestId++
     const isOllama = preset.key === 'ollama'
     const isCli = preset.isCli || preset.key?.startsWith('cli_')
+    const previous = this.state
+    const aiBaseUrl = isCli ? previous.aiBaseUrl : preset.baseUrl
+    const sameEndpoint = normalizeApiBaseUrl(aiBaseUrl) === normalizeApiBaseUrl(previous.aiBaseUrl)
     this.setState(
       {
-        aiBaseUrl: preset.baseUrl,
+        aiBaseUrl,
         aiApiMode: preset.apiMode,
         aiModel: isCli ? '' : preset.model || this.state.aiModel,
-        aiApiKey: isOllama && !this.state.aiApiKey ? 'ollama' : this.state.aiApiKey,
+        aiApiKey: (sameEndpoint ? previous.aiApiKey : '') || (isOllama ? 'ollama' : ''),
         aiModels:
           isCli
             ? []
@@ -109,7 +113,11 @@ export default class AiSettings extends React.Component {
 
   handleAiDraftChange = (field, value) => {
     this.modelRequestId++
-    this.setState({ [field]: value, aiSaveMessage: '', aiTestResult: null, aiModelLoading: false, aiTesting: false })
+    this.setState(prev => ({
+      [field]: value,
+      ...(field === 'aiBaseUrl' && normalizeApiBaseUrl(value) !== normalizeApiBaseUrl(prev.aiBaseUrl) ? { aiApiKey: '', aiModels: [] } : {}),
+      aiSaveMessage: '', aiTestResult: null, aiModelLoading: false, aiTesting: false
+    }))
   }
 
   handleClearAiApiKey = () => {

@@ -75,6 +75,114 @@ test('AI management accepts fenced JSON with surrounding explanation', async () 
   assert.deepEqual(result.operations, [])
 })
 
+test('AI management retries non-JSON once and rejects a second invalid reply', async () => {
+  const args = []
+  const s = setup(async request => {
+    args.push(request)
+    if (args.length === 2) return '示例 {"status":"ignored"}\n结果 {"reply":"整理建议","operations":[]}'
+    return '未返回结构化数据'
+  })
+  const messages = [{ role: 'user', content: '检查虚构账号' }]
+  const result = await s.api.analyze({ contextToken: s.context().contextToken, messages })
+  assert.equal(result.reply, '整理建议')
+  assert.equal(args.length, 2)
+  assert.deepEqual(args[1].messages, args[0].messages)
+  assert.doesNotMatch(JSON.stringify(args[1]), /未返回结构化数据/)
+  assert.match(args[1].instructions, /上一次输出格式无效/)
+  await assert.rejects(s.api.analyze({ contextToken: s.context().contextToken, messages }), /有效 JSON/)
+  assert.equal(args.length, 4)
+})
+
+test('one AI action batches large scopes, reuses proposed groups and builds one atomic preview', async () => {
+  const requests = []
+  const progress = []
+  const s = setup(async ({ messages }) => {
+    const data = JSON.parse(messages[0].content.slice(messages[0].content.indexOf('{')))
+    requests.push(data)
+    if (requests.length > 1) assert.equal(data.destinations.filter(group => group.name === '归类草案').length, 1)
+    return JSON.stringify({
+      reply: '已整理本批',
+      operations: [
+        op('create_group', 'new:proposal', { value: '归类草案' }),
+        ...data.accounts.map(account => op('move_account', account.id, { targetId: 'new:proposal' }))
+      ]
+    })
+  })
+  for (let i = 0; i < 305; i++) {
+    s.db.put({ _id: 'account/batch-' + i, groupId: 'group/a', title: s.encrypt('虚构账号 ' + i), password: s.encrypt('batch-private-fixture') })
+  }
+  const result = await s.api.analyze({ contextToken: s.context().contextToken, messages: [{ role: 'user', content: '将整个范围归入同一组' }] }, event => progress.push(event))
+  assert.ok(requests.length > 1 && requests.every(request => request.accounts.length <= 24))
+  const ids = requests.flatMap(request => request.accounts.map(account => account.id))
+  assert.equal(ids.length, 307)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.doesNotMatch(JSON.stringify(requests), /batch-private-fixture/)
+  assert.equal(progress.length, requests.length)
+  assert.deepEqual(progress[1], { batch: 2, total: requests.length, processed: 24, accountCount: 307 })
+  assert.equal(result.operations.filter(item => item.type === 'create_group').length, 1)
+  assert.equal(result.preview.rows.length, 308)
+  assert.equal(s.db.get('account/batch-304').groupId, 'group/a')
+  assert.equal(s.api.apply({ previewToken: result.preview.previewToken }).count, 308)
+  assert.equal(s.db.get(s.db.get('account/batch-304').groupId).name, '归类草案')
+})
+
+test('a later batch cannot modify earlier accounts or apply partial results', async () => {
+  let calls = 0
+  const s = setup(async () => JSON.stringify({
+    reply: '本批建议',
+    operations: [op('update_account', 'account/a', { field: 'remark', value: '变更草稿 ' + ++calls })]
+  }))
+  for (let i = 0; i < 30; i++) s.db.put({ _id: 'account/batch-' + i, groupId: 'group/a' })
+  await assert.rejects(s.api.analyze({ contextToken: s.context().contextToken, messages: [{ role: 'user', content: '整理说明' }] }), /第 2\/2 批.*超出了本批账号范围/)
+  assert.equal(s.decrypt(s.db.get('account/a').remark), '日常使用')
+  assert.equal(s.api.canUndo(), false)
+})
+
+test('text import only shares grouping metadata and restores the original fields locally', async () => {
+  const { buildExternalAiImportPrompt, parseExternalGroupingResult, runAiImportPipeline } = require('../public/preload/ai-import')
+  const content = '用户名: fictional-user\n密码: sample“quoted”password\n网址: https://example.invalid/login?token=fictional-token\n备注: private fixture note'
+  const input = { sourceType: 'file', fileName: 'fictional-private-file.txt', content, groupingHint: '归入工作 / 项目' }
+  const response = JSON.stringify({ groups: [], accounts: [{ source_id: 'text-1', group_path: ['工作', '项目'], password: 'model-invented' }] })
+  const payloads = []
+  const result = await runAiImportPipeline({ ...input, requestAnalysis: async data => {
+    payloads.push(data)
+    return payloads.length === 1 ? '我建议归入项目' : '```json\n' + response + '\n```'
+  } })
+  const external = buildExternalAiImportPrompt(input)
+  for (const payload of [...payloads, external]) {
+    assert.match(payload, /example\.invalid/)
+    assert.match(payload, /归入工作/)
+    for (const secret of ['fictional-user', 'sample“quoted”password', 'fictional-token', 'private fixture note', input.fileName]) assert.ok(!payload.includes(secret))
+  }
+  assert.equal(payloads.length, 2)
+  assert.equal(result.accounts[0].password, 'sample“quoted”password')
+  assert.equal(result.accounts[0].remark, 'private fixture note')
+  assert.deepEqual(result.accounts[0].group_path, ['工作', '项目'])
+  assert.deepEqual(parseExternalGroupingResult({ ...input, text: response }).accounts, result.accounts)
+  const compact = JSON.stringify({ accounts: [{ source_id: 'text-1', group_path: ['工作', '项目'] }] })
+  const compactResult = await runAiImportPipeline({ ...input, requestAnalysis: async () => compact })
+  assert.deepEqual(compactResult.accounts, result.accounts)
+  assert.deepEqual(parseExternalGroupingResult({ ...input, text: compact }).accounts, result.accounts)
+  assert.throws(() => parseExternalGroupingResult({ text: compact }))
+  await assert.rejects(runAiImportPipeline({ ...input, groupingHint: '密码: sample“quoted”password', requestAnalysis: () => assert.fail('must stay local') }), /不要填写密码/)
+  await assert.rejects(runAiImportPipeline({ ...input, content: 'unidentified raw text', requestAnalysis: () => assert.fail('must stay local') }), /不会把原文发送/)
+})
+
+test('small browser CSV import retries missing IDs and falls back without dropping accounts', async () => {
+  const { runAiImportPipeline } = require('../public/preload/ai-import')
+  const content = 'name,url,username,password\nOne,https://one.invalid/,fixture-one,fictional-one\nTwo,https://two.invalid/,fixture-two,fictional-two'
+  let attempts = 0
+  const result = await runAiImportPipeline({ sourceType: 'browser_password', content, requestAnalysis: async payload => {
+    attempts++
+    assert.match(payload, /记录ID: browser-2/)
+    assert.doesNotMatch(payload, /fixture-one|fictional-one/)
+    return JSON.stringify({ groups: [], accounts: [{ source_id: 'browser-1', group_path: ['工作'] }] })
+  } })
+  assert.equal(attempts, 2)
+  assert.equal(result.meta.fallback, 'heuristic')
+  assert.deepEqual(result.accounts.map(account => account.password), ['fictional-one', 'fictional-two'])
+})
+
 test('AI excludes card, note and explicit unknown types before decrypting metadata or authorizing changes', async () => {
   const s = setup()
   for (const templateType of ['card', 'note', 'future', '', null]) {

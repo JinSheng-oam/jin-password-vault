@@ -20,6 +20,13 @@ import {
   handleCapturePrompt,
   isUnchangedSavedLogin
 } from './capture'
+import {
+  beginPasskeyRequest,
+  cancelPasskeyRequest,
+  checkPasskeyCapability,
+  confirmPasskeyRequest,
+  unlockPasskeyRequest
+} from './passkey'
 
 export const UI_RPC_METHODS = new Set([
   'groups.list',
@@ -34,6 +41,7 @@ export const UI_RPC_METHODS = new Set([
   'accounts.update',
   'accounts.delete',
   'accounts.markUsed',
+  'passkeys.delete',
   'tools.health',
   'trash.list',
   'trash.restore',
@@ -253,6 +261,11 @@ export const handleContentMessage = async (message, sender) => {
   if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !Number.isInteger(sender.frameId))
     throw new Error('不允许的网页消息来源')
   if (!/^https?:\/\//i.test(String(sender.url || sender.tab.url || ''))) throw new Error('不支持的网页来源')
+  if (message.type === 'PASSKEY_CAPABILITY') return checkPasskeyCapability(sender)
+  if (message.type === 'PASSKEY_BEGIN') return beginPasskeyRequest(sender, message.payload || {})
+  if (message.type === 'PASSKEY_UNLOCK') return unlockPasskeyRequest(sender, message.payload || {})
+  if (message.type === 'PASSKEY_CONFIRM') return confirmPasskeyRequest(sender, message.payload || {})
+  if (message.type === 'PASSKEY_CANCEL') return cancelPasskeyRequest(sender, message.payload || {})
   if (message.type === 'OPEN_INLINE_VAULT') {
     await currentContentTab(sender, message.payload?.pageUrl, false)
     return openVault()

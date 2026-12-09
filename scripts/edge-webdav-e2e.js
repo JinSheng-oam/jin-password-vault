@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
 const http = require('node:http')
 const crypto = require('node:crypto')
 const { chromium } = require('@playwright/test')
@@ -36,9 +37,6 @@ const resolveBrowserExecutable = () => {
 
 async function run () {
   const root = path.resolve(__dirname, '..')
-  const temporary = path.join(root, 'tmp')
-  fs.mkdirSync(temporary, { recursive: true })
-  const profile = fs.mkdtempSync(path.join(temporary, 'edge-webdav-e2e-'))
   const files = new Map(); let version = 0; let online = true; let loginSubmitted = false
   const server = http.createServer(async (request, response) => {
     if (request.url === '/login') {
@@ -76,10 +74,13 @@ async function run () {
   } else {
     launchOptions.channel = 'chromium'
   }
+  const temporary = path.resolve(os.tmpdir())
+  let profile, context
   const launch = () => chromium.launchPersistentContext(profile, launchOptions)
-  let context = await launch()
-  context.setDefaultTimeout(30000)
   try {
+    profile = fs.mkdtempSync(path.join(temporary, 'edge-webdav-e2e-'))
+    context = await launch()
+    context.setDefaultTimeout(30000)
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker')
     const id = new URL(worker.url()).host
     const panel = await context.newPage()
@@ -289,8 +290,14 @@ async function run () {
     assert.equal(JSON.parse(files.get('/migrated/utpm-sync-v1/vault.json').body).vaultId, JSON.parse(original).vaultId)
     console.log('独立 WebDAV Chromium E2E 通过：迁移、无 uTools、创建、加密存储、管理、填充、同步、离线错误、锁定和重启解锁')
   } finally {
-    await context.close()
-    await new Promise(resolve => server.close(resolve))
+    try {
+      await context?.close()
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+      if (profile && path.dirname(profile) === temporary) {
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      }
+    }
   }
 }
 run().catch(error => { console.error(error); process.exitCode = 1 })

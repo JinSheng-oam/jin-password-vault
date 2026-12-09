@@ -2,7 +2,7 @@
 
 ## 产物（适用 Edge / Chrome）
 
-- uTools 衍生端插件：`dist/plugin.json`
+- uTools 插件端：`dist/plugin.json`
 - 浏览器扩展可加载目录：`dist-edge/`（兼容 Microsoft Edge 与 Google Chrome 开发者模式加载）
 - 扩展 ZIP 包：运行 `npm run package:edge` 后生成到 `artifacts/`
 - 扩展 CRX3 包：运行 `npm run package:edge:crx` 后生成到 `artifacts/`

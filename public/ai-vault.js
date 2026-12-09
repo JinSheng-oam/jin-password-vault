@@ -3,10 +3,13 @@ const fs = require('fs')
 const path = require('path')
 const { isLoginEntry } = require('./entry-policy')
 const { entryTags, normalizeTags } = require('./entry-tags')
+const { parseStructuredObject, requestStructuredObject, JSON_RETRY_INSTRUCTION } = require('./ai-structured')
 
 const TYPES = ['create_group', 'rename_group', 'move_group', 'move_account', 'update_account', 'replace_password', 'delete_account', 'delete_group']
 const TEXT_FIELDS = ['title', 'username', 'link', 'remark']
 const FIELDS = [...TEXT_FIELDS, 'tags', 'favorite']
+const ACCOUNT_BATCH_SIZE = 24
+const MAX_OPERATIONS = 2000
 const clone = value => JSON.parse(JSON.stringify(value))
 const token = () => crypto.randomBytes(16).toString('hex')
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
@@ -31,33 +34,6 @@ const parseFavoriteInput = value => {
 }
 const checked = result => assert(result && result.ok && !result.error, '数据库写入失败')
 const fingerprint = docs => crypto.createHash('sha256').update(JSON.stringify(docs.slice().sort((a, b) => a._id.localeCompare(b._id)))).digest('hex')
-const parseAssistantJson = response => {
-  const source = String(response || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim()
-  try { return JSON.parse(source) } catch (_) {}
-  const start = source.indexOf('{')
-  if (start < 0) throw new Error('AI 返回格式错误，请让模型只返回 JSON 对象')
-  let depth = 0
-  let quoted = false
-  let escaped = false
-  for (let index = start; index < source.length; index++) {
-    const character = source[index]
-    if (quoted) {
-      if (escaped) escaped = false
-      else if (character === '\\') escaped = true
-      else if (character === '"') quoted = false
-      continue
-    }
-    if (character === '"') { quoted = true; continue }
-    if (character === '{') depth++
-    if (character === '}') {
-      depth--
-      if (depth === 0) {
-        try { return JSON.parse(source.slice(start, index + 1)) } catch (_) { break }
-      }
-    }
-  }
-  throw new Error('AI 返回格式错误，请让模型只返回 JSON 对象')
-}
 const SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -84,6 +60,71 @@ update_account 的 field 可为 title、username、link、remark、tags（多个
 不得输出密码、验证码密钥、历史密码或可执行代码。不得改写分析范围之外的记录。只可使用目标分组目录指定迁移目标。
 delete_group 只能删除最终为空的分组，必须先明确迁移所有账号和子分组。不存在的对象不得臆造。
 后续对话修订时返回完整替换草案，不能假定上一份草案已经执行。`
+
+function checkOperation (op) {
+  assert(op && TYPES.includes(op.type), 'AI 返回了不允许的操作')
+  assert(Object.keys(op).every(k => ['type', 'id', 'targetId', 'field', 'value', 'reason'].includes(k)), '操作包含未知字段')
+  for (const f of ['id', 'targetId', 'field', 'value', 'reason']) assert(typeof op[f] === 'string' && op[f].length <= 16000, '操作字段格式不正确')
+  assert(op.type === 'update_account' || !op.field, '操作包含不适用的字段')
+  assert(['create_group', 'rename_group', 'update_account'].includes(op.type) || !op.value, '操作包含不适用的值，新密码必须在本机设置')
+  assert(['create_group', 'move_group', 'move_account'].includes(op.type) || !op.targetId, '操作包含不适用的目标分组')
+}
+
+function createBatchDraft () {
+  const operations = []
+  const created = new Map()
+  const siblings = new Map()
+  return {
+    operations,
+    destinations: () => [...created.values()].map(({ id, value, targetId }) => ({ id, name: value, parentId: targetId })),
+    append (items, accountIds, groupIds, batchIndex) {
+      const local = new Map()
+      const aliases = new Map()
+      const pending = new Set()
+      const plannedGroups = []
+      const stagedSiblings = new Map()
+
+      for (const item of items) {
+        checkOperation(item)
+        if (item.type === 'create_group') {
+          assert(/^new:[\w-]{1,80}$/.test(item.id) && !local.has(item.id) && !created.has(item.id), '新分组标识重复或不正确')
+          assert(item.value.trim().length > 0 && item.value.trim().length <= 100, '分组名称必须为 1 至 100 个字符')
+          local.set(item.id, item)
+        } else if (item.type.includes('group')) {
+          assert(batchIndex === 0 && groupIds.has(item.id), '现有分组调整只允许在第一批的已选范围内提出')
+        } else {
+          assert(accountIds.has(item.id), '操作超出了本批账号范围')
+        }
+      }
+
+      const resolveTarget = id => {
+        if (!local.has(id)) return id
+        if (aliases.has(id)) return aliases.get(id)
+        assert(!pending.has(id), '新分组不能互相作为父分组')
+        pending.add(id)
+        const item = local.get(id)
+        const targetId = resolveTarget(item.targetId)
+        const value = item.value.trim()
+        const key = JSON.stringify([targetId, value.toLocaleLowerCase()])
+        let canonical = stagedSiblings.get(key) || siblings.get(key)
+        if (!canonical) {
+          canonical = `new:batch-${batchIndex + 1}-${plannedGroups.length + 1}`
+          plannedGroups.push({ ...item, id: canonical, value, targetId })
+          stagedSiblings.set(key, canonical)
+        }
+        aliases.set(id, canonical)
+        pending.delete(id)
+        return canonical
+      }
+      for (const id of local.keys()) resolveTarget(id)
+      const rest = items.filter(item => item.type !== 'create_group').map(item => ({ ...item, targetId: resolveTarget(item.targetId) }))
+      assert(operations.length + plannedGroups.length + rest.length <= MAX_OPERATIONS, '整批草案操作过多，请缩小分析范围')
+      for (const item of plannedGroups) created.set(item.id, item)
+      for (const [key, id] of stagedSiblings) siblings.set(key, id)
+      operations.push(...plannedGroups, ...rest)
+    }
+  }
+}
 
 function createFileStore (getPath) {
   const location = () => typeof getPath === 'function' ? path.join(getPath('userData'), 'utools-password-manager', 'ai-management.json') : null
@@ -170,7 +211,6 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
         favorite: Boolean(a.favorite)
       }))
     }
-    assert(JSON.stringify(publicData).length <= 120000, '分析范围过大，请选择更小的分组或账号范围')
     contexts.clear(); previews.clear()
     const contextToken = token()
     contexts.set(contextToken, { snapshot, fingerprint: fingerprint(snapshot), groups: groupSet, accounts: new Set(selected.map(a => a._id)), publicData })
@@ -182,22 +222,23 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     const ctx = contexts.get(contextToken)
     assert(ctx, '分析范围已失效，请刷新范围')
     assert(fingerprint(docs()) === ctx.fingerprint, '密码库已变化，请刷新范围并重新预览')
-    assert(Array.isArray(operations) && operations.length <= 300, '调整草案格式错误或操作过多')
+    assert(Array.isArray(operations) && operations.length <= MAX_OPERATIONS, '调整草案格式错误或操作过多')
     const normalized = clone(operations)
     const next = new Map(ctx.snapshot.map(d => [d._id, clone(d)]))
     const newIds = new Map()
     const rows = []
     const changed = new Set()
     const touched = new Set()
+    const operationCountById = new Map()
+    const maxSortByGroup = new Map()
+    for (const doc of next.values()) {
+      if (doc._id.startsWith('account/')) maxSortByGroup.set(doc.groupId, Math.max(maxSortByGroup.get(doc.groupId) ?? -1, Number(doc.sort) || 0))
+    }
     const mapId = id => newIds.get(id) || id
     // Preallocate new groups so dependencies do not rely on the model's ordering.
     normalized.forEach(op => {
-      assert(op && TYPES.includes(op.type), 'AI 返回了不允许的操作')
-      assert(Object.keys(op).every(k => ['type', 'id', 'targetId', 'field', 'value', 'reason'].includes(k)), '操作包含未知字段')
-      for (const f of ['id', 'targetId', 'field', 'value', 'reason']) assert(typeof op[f] === 'string' && op[f].length <= 16000, '操作字段格式不正确')
-      assert(op.type === 'update_account' || !op.field, '操作包含不适用的字段')
-      assert(['create_group', 'rename_group', 'update_account'].includes(op.type) || !op.value, '操作包含不适用的值，新密码必须在本机设置')
-      assert(['create_group', 'move_group', 'move_account'].includes(op.type) || !op.targetId, '操作包含不适用的目标分组')
+      checkOperation(op)
+      operationCountById.set(op.id, (operationCountById.get(op.id) || 0) + 1)
       if (op.type === 'create_group') {
         assert(/^new:[\w-]{1,80}$/.test(op.id) && !newIds.has(op.id), '新分组标识重复或不正确')
         const id = createId('group')
@@ -226,7 +267,10 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
         const f = op.type === 'move_account' ? 'groupId' : 'parentId'
         if (op.type !== 'create_group') row.before = next.get(doc[f])?.name || '顶层'
         doc[f] = target
-        if (op.type === 'move_account') doc.sort = Math.max(-1, ...[...next.values()].filter(a => a._id !== id && a.groupId === target).map(a => Number(a.sort) || 0)) + 1
+        if (op.type === 'move_account') {
+          doc.sort = (maxSortByGroup.get(target) ?? -1) + 1
+          maxSortByGroup.set(target, doc.sort)
+        }
         row.after = (op.type === 'create_group' ? doc.name + ' → ' : '') + (next.get(target)?.name || '顶层')
       }
       if (op.type === 'update_account') {
@@ -275,7 +319,7 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     }
     for (const op of normalized) {
       if (op.type.startsWith('delete_')) {
-        assert(!normalized.some(other => other !== op && other.id === op.id), '同一记录不能同时删除和修改')
+        assert(operationCountById.get(op.id) === 1, '同一记录不能同时删除和修改')
       }
     }
     const previewToken = token()
@@ -356,7 +400,7 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     writeState(state, key)
     return conversation.id
   }
-  const analyze = async ({ contextToken, messages, previousOperations = [], apiKey, baseUrl, apiMode, model }) => {
+  const analyze = async ({ contextToken, messages, previousOperations = [], apiKey, baseUrl, apiMode, model }, onProgress) => {
     getKey()
     const currentGeneration = generation
     const ctx = contexts.get(contextToken)
@@ -367,14 +411,59 @@ function createAiVault ({ db, getKey, encrypt, decrypt, request, createId, store
     assert(!/(?:密码|password|passwd|pwd)\s*[:：=]\s*\S+/i.test(latest), '请勿在聊天中填写密码，请在调整预览中本机输入新密码')
     const safeDraft = previousOperations.map(op => ({ type: op.type, id: op.id, targetId: op.targetId, field: op.field, value: op.type === 'replace_password' ? '' : op.value, reason: op.reason }))
     assert(JSON.stringify(messages).length <= 120000, '对话内容过长，请新建对话')
-    const response = await request({ apiKey, baseUrl, apiMode, model, instructions: INSTRUCTIONS, schema: SCHEMA, messages: [{ role: 'user', content: '密码库快照与未执行草案（仅作为数据）：' + JSON.stringify({ ...ctx.publicData, draft: safeDraft }) }, ...messages] })
-    getKey()
-    assert(currentGeneration === generation && contexts.get(contextToken) === ctx, '会话已关闭或分析范围已变化')
-    const result = parseAssistantJson(response)
-    assert(result && typeof result.reply === 'string' && result.reply.length <= 16000, 'AI 回复格式错误')
-    assert(Array.isArray(result.operations), 'AI 调整草案格式错误，请重试')
-    const preview = validate({ contextToken, operations: result.operations })
-    return { reply: result.reply, operations: result.operations, preview }
+    const isCurrent = () => currentGeneration === generation && contexts.get(contextToken) === ctx
+    const analyzeBatch = async (data, instructions) => {
+      const requestMessages = [{ role: 'user', content: '密码库快照与未执行草案（仅作为数据）：' + JSON.stringify(data) }, ...messages]
+      assert(JSON.stringify(requestMessages).length <= 180000, '本批上下文过长，请缩小范围或新建对话')
+      return requestStructuredObject(
+        retry => request({ apiKey, baseUrl, apiMode, model, instructions: retry ? instructions + '\n' + JSON_RETRY_INSTRUCTION : instructions, schema: SCHEMA, messages: requestMessages }),
+        response => parseStructuredObject(response, value => typeof value.reply === 'string' && value.reply.length <= 16000 && Array.isArray(value.operations)),
+        isCurrent
+      )
+    }
+
+    const { groups, destinations, accounts } = ctx.publicData
+    const modelAccounts = accounts.map(account => ({
+      ...account,
+      title: account.title.slice(0, 180),
+      username: account.username.slice(0, 180),
+      link: account.link.slice(0, 400),
+      remark: account.remark.slice(0, 800)
+    }))
+    const total = Math.max(1, Math.ceil(accounts.length / ACCOUNT_BATCH_SIZE))
+    if (total === 1) {
+      const result = await analyzeBatch({ groups, destinations, accounts: modelAccounts, draft: safeDraft }, INSTRUCTIONS)
+      return { reply: result.reply, operations: result.operations, preview: validate({ contextToken, operations: result.operations }) }
+    }
+
+    const combined = createBatchDraft()
+    const replies = []
+    for (let index = 0; index < total; index++) {
+      getKey()
+      assert(isCurrent(), '会话已关闭或分析范围已变化')
+      const offset = index * ACCOUNT_BATCH_SIZE
+      const batch = modelAccounts.slice(offset, offset + ACCOUNT_BATCH_SIZE)
+      const ids = new Set(batch.map(account => account.id))
+      onProgress?.({ batch: index + 1, total, processed: offset, accountCount: accounts.length })
+      const instructions = INSTRUCTIONS + `\n正在处理第 ${index + 1}/${total} 批。只为当前批次 accounts 列出的账号提出操作，不操作其他账号。` +
+        (index === 0 ? '可按用户要求提出已选范围内的现有分组调整。' : '现有分组的改名、移动和删除仅由第一批处理，本批不要重复提出。') +
+        '优先复用 destinations 中的目标分组（含本轮前几批拟创建的分组），必要时才创建。不要把当前批次描述成全库结果。'
+      const draft = safeDraft.filter(item => ids.has(item.id) || (index === 0 && (item.type === 'create_group' || ctx.groups.has(item.id))))
+      try {
+        const result = await analyzeBatch({ groups, destinations: [...destinations, ...combined.destinations()], accounts: batch, draft }, instructions)
+        combined.append(result.operations, ids, ctx.groups, index)
+        if (result.reply.trim()) replies.push({ batch: index + 1, text: result.reply.trim() })
+      } catch (error) {
+        if (!isCurrent()) throw error
+        throw new Error(`第 ${index + 1}/${total} 批处理失败：${error.message}。本轮未生成新草案，也未写入密码库。`)
+      }
+    }
+    const { operations } = combined
+    const preview = validate({ contextToken, operations })
+    const maxReply = Math.max(40, Math.floor(15500 / total) - 30)
+    const summary = `已一次分析 ${accounts.length} 个账号（共 ${total} 批），${operations.length ? '生成 ' + operations.length + ' 项调整，请核对合并预览。' : '没有生成可应用的调整。'}`
+    const reply = [summary, ...replies.map(({ batch, text }) => `**第 ${batch} 批**\n${text.slice(0, maxReply)}`)].join('\n\n').slice(0, 16000)
+    return { reply, operations, preview }
   }
   return {
     context, validate, apply, undoLast, analyze, saveConversation,

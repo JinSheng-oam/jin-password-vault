@@ -1,3 +1,4 @@
+import { entryType } from '../public/entry-policy'
 import React from 'react'
 import AccountForm from './AccountForm'
 import { FolderOutlined } from '@ant-design/icons'
@@ -73,9 +74,9 @@ export default class Search extends React.Component {
                   aria-current={selectedAccount && selectedAccount.account._id === item.account._id ? 'true' : undefined}
                 >
                   <span className='search-result-icon' aria-hidden='true'>
-                    {getAccountServiceIcon(item.title)}
+                    {getAccountServiceIcon(item.title, entryType(item.account))}
                   </span>
-                  <span className='search-result-content'><strong>{item.title || '未命名账号'}</strong><small>{item.username || item.link || '无用户名'}</small></span>
+                  <span className='search-result-content'><strong>{item.title || '未命名账号'}</strong><small>{item.subtitle || item.username || item.link || '无详情'}</small></span>
                   <span className='search-result-path'>{item.groupPath}</span>
                 </button>
               ))}
