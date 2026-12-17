@@ -28,12 +28,19 @@
     color: #e2e8f0;
 
     .vault-shell, .vault-shell-popup { background: #0f172a !important; color: #e2e8f0 !important; }
-    .vault-header, .popup-footer, .panel-heading, .account-editor-heading,
-    .vault-workspace, .account-list-panel, .account-editor, .site-quick-access, .vault-gate, .match-item {
+    .vault-header, .popup-topbar, .popup-tabbar, .panel-heading, .account-editor-heading,
+    .vault-workspace, .account-list-panel, .account-editor, .site-quick-access, .vault-gate, .match-item,
+    .popup-row, .popup-gen-card, .popup-gen-section, .popup-more-status-card, .popup-menu-list, .popup-more-window-tile, .popup-shortcut-list, .popup-sort-trigger, .autofill-settings-card, .webdav-card {
       background: #111827 !important;
       border-color: #334155 !important;
       color: #e2e8f0 !important;
     }
+    .popup-row[data-tone="0"] .account-mark-seal { background: #1e3a5f !important; border-color: #1d4ed8 !important; color: #93c5fd !important; }
+    .popup-row[data-tone="1"] .account-mark-seal { background: #134e4a !important; border-color: #0f766e !important; color: #5eead4 !important; }
+    .popup-row[data-tone="2"] .account-mark-seal { background: #451a03 !important; border-color: #b45309 !important; color: #fcd34d !important; }
+    .popup-row[data-tone="3"] .account-mark-seal { background: #4c0519 !important; border-color: #be123c !important; color: #fda4af !important; }
+    .popup-row[data-tone="4"] .account-mark-seal { background: #2e1065 !important; border-color: #6d28d9 !important; color: #c4b5fd !important; }
+    .popup-row[data-tone="5"] .account-mark-seal { background: #1e293b !important; border-color: #475569 !important; color: #cbd5e1 !important; }
     .brand-name, .popup-site, .panel-heading strong, .account-editor-heading strong,
     .account-row strong, .account-row-title strong, .vault-gate h1, .match-item strong,
     .account-detail-head-card h1, .account-detail-field .account-detail-text,
@@ -47,7 +54,12 @@
 
     .vault-gate label, .modal-field-label, .webdav-dialog > p { color: #cbd5e1 !important; }
     .vault-header-actions .ant-btn { color: #cbd5e1; &:hover { background: rgba(255, 255, 255, 0.08) !important; } }
-    .vault-gate-icon { background: #1e3a5f !important; color: #93c5fd !important; }
+    .vault-gate-icon { background: #1e3a5f !important; border-color: #334155 !important; color: #93c5fd !important; }
+    .vault-shell-popup.is-gate { background: radial-gradient(circle at 50% 18%, rgba(59, 130, 246, 0.14) 0%, transparent 56%), #111827 !important; }
+    .popup-gate-footer { background: #0f172a !important; border-color: #334155 !important; }
+    .popup-gate-hint kbd { background: #1e293b !important; border-color: #334155 !important; color: #e2e8f0 !important; }
+    .popup-gate-link { color: #94a3b8 !important; &:hover { background: rgba(255, 255, 255, 0.08) !important; color: #f8fafc !important; } }
+    .vault-gate-meta { background: #1e293b !important; border-color: #334155 !important; color: #94a3b8 !important; }
 
     .popup-site-card, .account-detail-field, .webdav-pair-form, .import-preview-list {
       background: #111c2f !important;
@@ -65,10 +77,19 @@
     .account-detail-head-card { border-bottom-color: #1e293b; }
     .editor-actions { background: #0f172a; }
 
-    .match-item:hover, .account-row:hover, .account-row-shell:hover .account-row, .account-row-shell:focus-within .account-row {
+    .popup-row:hover, .popup-menu-row:hover, .match-item:hover, .account-row:hover, .account-row-shell:hover .account-row, .account-row-shell:focus-within .account-row {
       background: #1e293b !important;
       border-color: #475569 !important;
     }
+    .popup-row.is-active {
+      background: #1e3a5f !important;
+      border-color: #60a5fa !important;
+    }
+    .popup-gen-ch.is-symbol { color: #fbbf24 !important; }
+    .popup-icon-action.is-copied { background: #14532d !important; border-color: #22c55e !important; color: #86efac !important; }
+    .popup-toast.is-success { background: #1e293b !important; border: 1px solid #475569; color: #f8fafc !important; }
+    .popup-toast.is-error { background: #451a25 !important; border-color: #7f1d1d !important; color: #fecaca !important; }
+    .popup-inline-banner.is-warning { background: #332918 !important; border-color: #92400e !important; color: #fcd34d !important; }
     .account-row { background: #111827 !important; border-color: #334155 !important; }
     .account-row.is-active { background: #1e3a5f !important; border-color: #60a5fa !important; }
 

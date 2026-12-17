@@ -191,7 +191,7 @@ async function run () {
       source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'immediately' }
     }))
     const windowLauncher = await context.newPage()
-    await windowLauncher.setViewportSize({ width: 380, height: 700 })
+    await windowLauncher.setViewportSize({ width: 420, height: 640 })
     await windowLauncher.goto(`chrome-extension://${id}/popup.html`)
     await windowLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
     const independentWindowPromise = context.waitForEvent('page', {
@@ -218,7 +218,7 @@ async function run () {
       source: 'utpm-ui', type: 'SAVE_PREFERENCES', payload: { autoLockMode: 'immediately' }
     }))
     const sidepanelLauncher = await context.newPage()
-    await sidepanelLauncher.setViewportSize({ width: 380, height: 700 })
+    await sidepanelLauncher.setViewportSize({ width: 420, height: 640 })
     await sidepanelLauncher.goto(`chrome-extension://${id}/popup.html`)
     await sidepanelLauncher.getByRole('button', { name: '选择密码库打开方式' }).click()
     const sidepanelLauncherClosed = sidepanelLauncher.waitForEvent('close', { timeout: 10000 })

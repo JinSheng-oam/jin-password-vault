@@ -34,7 +34,8 @@
   }
 
   .vault-header,
-  .popup-footer,
+  .popup-topbar,
+  .popup-tabbar,
   .panel-heading,
   .account-editor-heading {
     background: #ffffff !important;
@@ -151,9 +152,11 @@
   }
 
   .vault-gate-icon {
-    border-radius: 12px !important;
-    background: #eff6ff !important;
+    border-radius: 16px !important;
+    border-color: #dbeafe !important;
+    background: linear-gradient(145deg, #eff6ff 0%, #dbeafe 100%) !important;
     color: var(--vault-primary) !important;
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.12) !important;
   }
 
   .ant-btn,
@@ -196,9 +199,13 @@
     }
 
     .ant-modal-header,
-    .ant-modal-body,
     .ant-modal-footer {
       background: var(--vault-surface) !important;
+      border-color: var(--vault-border) !important;
+    }
+
+    .ant-modal-body {
+      background: var(--vault-surface);
       border-color: var(--vault-border) !important;
     }
 

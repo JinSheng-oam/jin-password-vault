@@ -1,13 +1,18 @@
-import { FullVault } from './ui/FullVault'
 import { PopupVault } from './ui/PopupVault'
 import { savedLocally } from '../../public/save-status'
-import { GeneratorDialog } from './ui/GeneratorDialog'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, ConfigProvider, Modal, Spin, theme as antdTheme } from 'antd'
-import { KeyOutlined } from '@ant-design/icons'
-import WebdavDialog from './WebdavDialog'
-import AutofillSettings from './AutofillSettings'
+import { ExportOutlined, KeyOutlined, LayoutOutlined } from '@ant-design/icons'
 import { DEFAULT_PREFERENCES, THEME_STYLES } from './preferences'
+
+const FullVault = React.lazy(() =>
+  import(/* webpackChunkName: "full-vault" */ './ui/FullVault').then((mod) => ({ default: mod.FullVault }))
+)
+const GeneratorDialog = React.lazy(() =>
+  import(/* webpackChunkName: "generator-dialog" */ './ui/GeneratorDialog').then((mod) => ({ default: mod.GeneratorDialog }))
+)
+const WebdavDialog = React.lazy(() => import(/* webpackChunkName: "webdav-dialog" */ './WebdavDialog'))
+const AutofillSettings = React.lazy(() => import(/* webpackChunkName: "autofill-settings" */ './AutofillSettings'))
 import {
   callVault,
   clearClipboardIfMatchesDigest,
@@ -107,8 +112,10 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   const [query, setQuery] = useState('')
   const [deferredQuery, setDeferredQuery] = useState('')
   const [favoriteOnly, setFavoriteOnly] = useState(false)
-  const [popupScope, setPopupScope] = useState('site')
   const [copying, setCopying] = useState('')
+  const [copiedKey, setCopiedKey] = useState('')
+  const copiedTimerRef = useRef(null)
+  const lastWakeRef = useRef(0)
   const [groupFilter, setGroupFilter] = useState('')
   const [accountSort, setAccountSort] = useState(
     () => window.localStorage.getItem(ACCOUNT_SORT_STORAGE_KEY) || 'default'
@@ -146,7 +153,11 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     const palette = EDGE_THEME_TOKENS[activeStyle][dark ? 'dark' : 'light']
     return { algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm, token: palette }
   }, [themeStyle, prefersDark])
-  const withTheme = (content) => <ConfigProvider theme={antThemeConfig}>{content}</ConfigProvider>
+  const withTheme = (content) => (
+    <ConfigProvider theme={antThemeConfig} button={{ autoInsertSpace: false }}>
+      {content}
+    </ConfigProvider>
+  )
 
   useEffect(() => {
     if (!query || snapshot.accounts.length < 150) {
@@ -173,7 +184,13 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       document.documentElement.dataset.themeStyle = themeStyle
       document.body.dataset.themeStyle = themeStyle
     }
+    try {
+      window.localStorage.setItem('vault.themeStyle', themeStyle)
+    } catch (_) {}
   }, [themeStyle])
+  useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+  }, [])
   useEffect(() => {
     const lockWhenClosed = () => {
       chrome.runtime.sendMessage({ source: 'utpm-ui', type: 'EXTENSION_UI_CLOSED' }).catch(() => {})
@@ -245,12 +262,23 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   }, [refresh])
 
   useEffect(() => {
+    let wakeTimer = null
     const wakeSync = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastWakeRef.current < 20000) return
+      lastWakeRef.current = now
+      const runWake = () => {
         sendUiMessage('SYNC_WAKE').catch(() => {})
         sendUiMessage('CONSUME_CLIPBOARD_CLEAR')
           .then((pending) => (pending?.digest ? clearClipboardIfMatchesDigest(pending.digest) : false))
           .catch(() => {})
+      }
+      if (compact) {
+        if (wakeTimer) clearTimeout(wakeTimer)
+        wakeTimer = setTimeout(runWake, 260)
+      } else {
+        runWake()
       }
     }
     const onRuntimeMessage = (message, _sender, sendResponse) => {
@@ -267,11 +295,12 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     document.addEventListener('visibilitychange', wakeSync)
     window.addEventListener('focus', wakeSync)
     return () => {
+      if (wakeTimer) clearTimeout(wakeTimer)
       chrome?.runtime?.onMessage?.removeListener?.(onRuntimeMessage)
       document.removeEventListener('visibilitychange', wakeSync)
       window.removeEventListener('focus', wakeSync)
     }
-  }, [])
+  }, [compact])
 
   useEffect(() => {
     if (compact && snapshot.connection === 'unlocked') searchInputRef.current?.focus()
@@ -293,7 +322,16 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     setImportPreview(null)
   }, [snapshot.connection])
 
-  const run = async (task, successMessage = '') => {
+  const flashCopied = useCallback((key) => {
+    setCopiedKey(key)
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = null
+      setCopiedKey('')
+    }, 1600)
+  }, [])
+
+  const run = useCallback(async (task, successMessage = '') => {
     setBusy(true)
     setError('')
     setNotice('')
@@ -307,7 +345,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     } finally {
       setBusy(false)
     }
-  }
+  }, [])
 
   const pair = (code) =>
     run(async () => {
@@ -335,7 +373,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       commitSnapshot(await sendUiMessage('UNPAIR'))
     }, '已断开当前扩展')
 
-  const fill = async (account, allowMismatch = false) => {
+  const fill = useCallback(async (account, allowMismatch = false) => {
     if (!snapshot.tab) return
     setBusyFillId(account.id)
     setError('')
@@ -362,25 +400,36 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     } finally {
       setBusyFillId('')
     }
-  }
+  }, [snapshot.tab, mismatch, refresh])
 
-  const copyCredential = async (account, field) => {
+  const copyCredential = useCallback(async (account, field) => {
     setCopying(account.id + ':' + field)
     try {
       await run(async () => {
         const result = await copyAccountField(account.id, field)
+        flashCopied(account.id + ':' + field)
         if (field === 'totp') {
           setNotice(`动态验证码已复制（剩余 ${result?.remaining || 30} 秒），30 秒后自动清理`)
         } else if (field === 'password') {
           setNotice('密码已复制，30 秒后自动清理剪贴板')
-        } else {
+        } else if (field === 'username') {
           setNotice('用户名已复制')
+        } else if (field === 'number') {
+          setNotice('卡号已复制，30 秒后自动清理剪贴板')
+        } else if (field === 'cvv') {
+          setNotice('安全码已复制，30 秒后自动清理剪贴板')
+        } else if (field === 'content') {
+          setNotice('便签内容已复制，30 秒后自动清理剪贴板')
+        } else if (field === 'idNumber') {
+          setNotice('证件号已复制，30 秒后自动清理剪贴板')
+        } else {
+          setNotice('内容已复制')
         }
       })
     } finally {
       setCopying('')
     }
-  }
+  }, [run, flashCopied])
 
   const openGenerator = () => {
     setGeneratedPassword(generatePassword({ ...generatorOptions, length: generatorLength }))
@@ -541,6 +590,38 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
     window.requestAnimationFrame(() => titleInputRef.current?.focus())
   }
 
+  const createAccountForSite = useCallback((templateType = 'login') => {
+    const defaultGroupId = groupFilter || (snapshot.groups[0] && snapshot.groups[0].id) || ''
+    const draft = emptyAccount(defaultGroupId, templateType)
+    if (templateType === 'login' && snapshot.tab && /^https?:\/\//i.test(snapshot.tab.url || '')) {
+      try {
+        const parsed = new URL(snapshot.tab.url)
+        const hostTitle = parsed.hostname.replace(/^www\./i, '')
+        draft.title = hostTitle
+        draft.link = parsed.origin + (parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '')
+      } catch (_) {}
+    }
+    setSelectedAccount(null)
+    setAccountDraft(draft)
+    setRevealedPassword('')
+    setEditorOpen(true)
+    window.requestAnimationFrame(() => titleInputRef.current?.focus())
+  }, [groupFilter, snapshot.groups, snapshot.tab])
+
+  const updateThemeStyle = useCallback(async (nextTheme) => {
+    if (!THEME_STYLES.includes(nextTheme)) return
+    setSnapshot((current) => ({
+      ...current,
+      preferences: { ...(current.preferences || {}), themeStyle: nextTheme }
+    }))
+    try {
+      const preferences = await sendUiMessage('SAVE_PREFERENCES', { themeStyle: nextTheme })
+      setSnapshot((current) => ({ ...current, preferences }))
+    } catch (failure) {
+      setError(failure.message || '切换外观失败')
+    }
+  }, [])
+
   const editSelectedAccount = (overrides = null) => {
     if (!selectedAccount) return
     setAccountDraft(overrides && typeof overrides === 'object' ? { ...selectedAccount, ...overrides } : { ...selectedAccount })
@@ -576,6 +657,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           : await callVault('accounts.create', accountDraft)
         setSelectedAccount(result)
         setAccountDraft({ ...result })
+        if (compact) setEditorOpen(false)
         const sync = snapshot.vaultMode === 'standalone' ? await callVault('sync.status').catch(() => null) : null
         await refresh()
         setNotice(savedLocally(sync))
@@ -682,10 +764,11 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, '加密备份已下载')
 
-  const copyGeneratedPassword = () =>
+  const copyGeneratedPassword = useCallback(() =>
     run(async () => {
       await copySensitiveText(generatedPassword)
-    }, '随机密码已复制，30 秒后自动清理剪贴板')
+      flashCopied('generator:password')
+    }, '随机密码已复制，30 秒后自动清理剪贴板'), [run, generatedPassword, flashCopied])
 
   const changeGenerator = (patch) => {
     try {
@@ -736,7 +819,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
   }
 
   const sharedDialogs = (
-    <>
+    <Suspense fallback={null}>
       {settingsOpen && (
         <AutofillSettings
           snapshot={snapshot}
@@ -770,21 +853,23 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         {mismatch?.details.frameUrl !== mismatch?.details.pageUrl && <p>实际填充框架：{mismatch?.details.frameUrl}</p>}
         <Alert type="warning" showIcon message="仅在确认当前页面可信时继续，避免将密码填入仿冒网站。" />
       </Modal>
-      <GeneratorDialog
-        model={{
-          generatorOpen,
-          compact,
-          busy,
-          error,
-          notice,
-          generatorLength,
-          generatorOptions,
-          generatedPassword,
-          snapshot
-        }}
-        actions={{ setGeneratorOpen, copyGeneratedPassword, useGeneratedPassword, changeGenerator, run, setSnapshot }}
-      />
-    </>
+      {!compact && generatorOpen && (
+        <GeneratorDialog
+          model={{
+            generatorOpen,
+            compact,
+            busy,
+            error,
+            notice,
+            generatorLength,
+            generatorOptions,
+            generatedPassword,
+            snapshot
+          }}
+          actions={{ setGeneratorOpen, copyGeneratedPassword, useGeneratedPassword, changeGenerator, run, setSnapshot }}
+        />
+      )}
+    </Suspense>
   )
 
   if (snapshot.connection === 'loading') {
@@ -843,7 +928,7 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   if (gate) {
     return withTheme(
-      <div className={'vault-shell vault-shell-' + mode + ' theme-' + themeStyle} data-theme-style={themeStyle}>
+      <div className={'vault-shell vault-shell-' + mode + (compact ? ' is-gate' : '') + ' theme-' + themeStyle} data-theme-style={themeStyle}>
         <ShellHeader
           snapshot={snapshot}
           onRefresh={refresh}
@@ -854,6 +939,29 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           compact={compact}
         />
         {gate}
+        {compact && (
+          <footer className="popup-gate-footer">
+            <span className="popup-gate-hint">
+              {snapshot.connection === 'locked' ? (
+                <>
+                  <kbd>Enter</kbd> 解锁
+                </>
+              ) : (
+                snapshot.vaultMode === 'standalone' ? '独立密码库' : 'uTools 本地连接'
+              )}
+            </span>
+            <div className="popup-gate-links">
+              <button type="button" className="popup-gate-link" onClick={openSidePanel}>
+                <LayoutOutlined aria-hidden="true" />
+                <span>侧边栏</span>
+              </button>
+              <button type="button" className="popup-gate-link" onClick={openVaultWindow}>
+                <ExportOutlined aria-hidden="true" />
+                <span>独立窗口</span>
+              </button>
+            </div>
+          </footer>
+        )}
         {sharedDialogs}
       </div>
     )
@@ -877,12 +985,22 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           favoriteOnly,
           favoriteCount,
           accountSort,
-          popupScope,
           filteredAccounts,
           sortedMatchedAccounts,
           copying,
+          copiedKey,
           busyFillId,
           canFill,
+          selectedAccount,
+          editorOpen,
+          accountDraft,
+          revealedPassword,
+          revealing,
+          titleInputRef,
+          deleteAccountOpen,
+          generatorLength,
+          generatorOptions,
+          generatedPassword,
           sharedDialogs
         }}
         actions={{
@@ -898,12 +1016,26 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
           setQuery,
           setFavoriteOnly,
           updateAccountSort,
-          setPopupScope,
           fill,
           copyCredential,
-          openGenerator,
           openSidePanel,
-          openVaultWindow
+          openVaultWindow,
+          selectAccount,
+          closeInspector,
+          editSelectedAccount,
+          createAccountForSite,
+          toggleFavorite,
+          toggleRevealPassword,
+          setDeleteAccountOpen,
+          updateDraft,
+          saveAccount,
+          deleteSelectedAccount,
+          createGroup,
+          changeGenerator,
+          copyGeneratedPassword,
+          updateThemeStyle,
+          run,
+          setSnapshot
         }}
       />
     )
@@ -911,7 +1043,17 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
 
   const currentGroup = snapshot.groups.find((group) => group.id === groupFilter)
   return withTheme(
-    <FullVault
+    <Suspense
+      fallback={
+        <div className={'vault-shell vault-shell-' + mode + ' theme-' + themeStyle} data-theme-style={themeStyle}>
+          <div className="vault-loading">
+            <Spin size="large" />
+            <span>正在加载密码库界面</span>
+          </div>
+        </div>
+      }
+    >
+      <FullVault
       model={{
         themeStyle,
         snapshot,
@@ -988,5 +1130,6 @@ export default function VaultApp({ mode, initialThemeStyle = 'extension' }) {
         setImportGroupId
       }}
     />
+    </Suspense>
   )
 }

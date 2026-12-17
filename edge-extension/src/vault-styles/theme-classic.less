@@ -50,7 +50,8 @@
 
   .panel-heading,
   .account-editor-heading,
-  .popup-footer {
+  .popup-topbar,
+  .popup-tabbar {
     background: var(--vault-surface) !important;
     border-color: var(--vault-border) !important;
     color: var(--vault-text) !important;
@@ -136,9 +137,13 @@
 
   .ant-modal {
     .ant-modal-content,
-    .ant-modal-body,
     .ant-modal-footer {
       background: var(--vault-surface) !important;
+      border-color: var(--vault-border) !important;
+      color: var(--vault-text) !important;
+    }
+    .ant-modal-body {
+      background: var(--vault-surface);
       border-color: var(--vault-border) !important;
       color: var(--vault-text) !important;
     }

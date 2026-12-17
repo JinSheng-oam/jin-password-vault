@@ -76,8 +76,23 @@ export const sendUiMessage = async (type, payload = {}) => {
 
 export const callVault = (method, params = {}) => sendUiMessage('VAULT_RPC', { method, params })
 
+const COPYABLE_FIELDS = new Set(['username', 'password', 'totp', 'number', 'cvv', 'pin', 'content', 'idNumber', 'phone', 'email', 'fullName'])
+const SENSITIVE_COPY_FIELDS = new Set(['password', 'number', 'cvv', 'pin', 'content', 'idNumber'])
+const EMPTY_FIELD_LABELS = {
+  username: '该账号没有填写用户名',
+  password: '该账号没有保存密码',
+  number: '该银行卡未填写卡号',
+  cvv: '该银行卡未填写安全码',
+  pin: '该银行卡未填写取款密码',
+  content: '该安全便签暂无内容',
+  idNumber: '该身份信息未填写证件号',
+  phone: '该身份信息未填写电话',
+  email: '该身份信息未填写邮箱',
+  fullName: '该身份信息未填写姓名'
+}
+
 export const copyAccountField = async (accountId, field) => {
-  if (!['username', 'password', 'totp'].includes(field)) throw new Error('不支持复制此字段')
+  if (!COPYABLE_FIELDS.has(field)) throw new Error('不支持复制此字段')
   if (field === 'totp') {
     const totp = await callVault('accounts.totp', { id: accountId })
     if (!totp?.configured || !totp.code) throw new Error('该条目未配置动态验证码')
@@ -86,8 +101,8 @@ export const copyAccountField = async (accountId, field) => {
   }
   const account = await callVault('accounts.get', { id: accountId, includePassword: field === 'password' })
   try {
-    if (!account[field]) throw new Error(field === 'password' ? '该账号没有保存密码' : '该账号没有填写用户名')
-    if (field === 'password') {
+    if (!account[field]) throw new Error(EMPTY_FIELD_LABELS[field] || '没有可复制的内容')
+    if (SENSITIVE_COPY_FIELDS.has(field)) {
       await copySensitiveText(account[field])
     } else {
       await navigator.clipboard.writeText(account[field])

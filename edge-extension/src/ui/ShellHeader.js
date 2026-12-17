@@ -5,15 +5,15 @@ import { CloudSyncOutlined } from '@ant-design/icons'
 import { StatusBadge } from './StatusBadge'
 
 export const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, onSettings, compact }) => (
-  <header className="vault-header">
+  <header className={`vault-header${compact ? ' is-compact' : ''}`}>
     <div className="vault-brand">
-      <div className="brand-seal" title="墨匣 密码管理器">
+      <div className={`brand-seal${compact ? ' is-sm' : ''}`} title="墨匣 密码管理器">
         <span>墨</span>
       </div>
       <div className="vault-brand-text">
         <div className="vault-brand-title">
           <strong className="brand-name">墨匣</strong>
-          <span className="brand-sub-title">密码管理器</span>
+          {!compact && <span className="brand-sub-title">密码管理器</span>}
         </div>
         {!compact && (
           <span className="vault-mode-caption">
@@ -23,7 +23,7 @@ export const ShellHeader = ({ snapshot, onRefresh, onLock, onUnpair, onWebdav, o
       </div>
     </div>
     <div className="vault-header-actions">
-      <StatusBadge connection={snapshot.connection} independent={snapshot.vaultMode === 'standalone'} />
+      {!compact && <StatusBadge connection={snapshot.connection} independent={snapshot.vaultMode === 'standalone'} />}
       <Tooltip title="自动填充设置">
         <Button aria-label="自动填充设置" icon={<SettingOutlined />} onClick={onSettings} />
       </Tooltip>

@@ -13,6 +13,8 @@ module.exports = {
   },
   output: {
     filename: '[name].js',
+    chunkFilename: 'chunks/[name].js',
+    publicPath: '',
     path: path.join(__dirname, 'dist-edge'),
     clean: true,
     globalObject: 'self'
@@ -30,11 +32,16 @@ module.exports = {
   },
   optimization: {
     splitChunks: {
-      chunks: chunk => chunk.name === 'popup' || chunk.name === 'sidepanel',
+      chunks: 'initial',
       cacheGroups: {
         default: false,
         defaultVendors: false,
-        vaultUi: { name: 'vault-ui', minChunks: 2, enforce: true }
+        vaultUi: {
+          name: 'vault-ui',
+          chunks: chunk => chunk.name === 'popup' || chunk.name === 'sidepanel',
+          minChunks: 2,
+          enforce: true
+        }
       }
     },
     runtimeChunk: false

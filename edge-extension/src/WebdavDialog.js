@@ -250,18 +250,67 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
             <p>正在读取同步状态…</p>
           ) : (
             <>
-              <dl className='webdav-status'>
-                <div><dt>同步目录</dt><dd>{status.url || '仅本地存储（可随时配置 WebDAV）'}</dd></div>
-                <div><dt>本机同步模式</dt><dd>{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</dd></div>
-                <div><dt>最近同步</dt><dd>{status.lastSuccess ? new Date(status.lastSuccess).toLocaleString('zh-CN') : '尚未同步'}</dd></div>
-                <div><dt>待上传 / 冲突</dt><dd>{status.pending} / {status.conflicts}</dd></div>
-                {status.lastRemoteDevice && <div><dt>最近其他设备</dt><dd>{status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{' · ' + peerPullStatus(status.lastRemoteDevice)}</dd></div>}
-                {(status.busy || status.phase === 'retrying') && <div><dt>同步进度</dt><dd>{status.action || ({ pulling: '正在拉取修改', merging: '正在合并修改', uploading: '正在上传结果' })[status.phase] || '正在同步'}{status.retryAt > 0 ? ` · 下次重试 ${new Date(status.retryAt).toLocaleTimeString('zh-CN')}` : ''}</dd></div>}
-              </dl>
+              <section className='webdav-group'>
+                <div className='webdav-group-title'>同步状态</div>
+                <div className='webdav-card'>
+                  <dl className='webdav-status'>
+                    <div><dt>同步目录</dt><dd>{status.url || '仅本地存储（可随时配置 WebDAV）'}</dd></div>
+                    <div><dt>本机模式</dt><dd>{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</dd></div>
+                    <div><dt>最近同步</dt><dd>{status.lastSuccess ? new Date(status.lastSuccess).toLocaleString('zh-CN') : '尚未同步'}</dd></div>
+                    <div><dt>待上传 / 冲突</dt><dd>{status.pending} / {status.conflicts}</dd></div>
+                    {status.lastRemoteDevice && <div><dt>最近其他设备</dt><dd>{status.lastRemoteDevice.platform ? `${status.lastRemoteDevice.platform} · ` : ''}{status.lastRemoteDevice.name} · {new Date(status.lastRemoteDevice.lastSyncedAt || status.lastRemoteDevice.lastSeen).toLocaleString('zh-CN')}{' · ' + peerPullStatus(status.lastRemoteDevice)}</dd></div>}
+                    {(status.busy || status.phase === 'retrying') && <div><dt>同步进度</dt><dd>{status.action || ({ pulling: '正在拉取修改', merging: '正在合并修改', uploading: '正在上传结果' })[status.phase] || '正在同步'}{status.retryAt > 0 ? ` · 下次重试 ${new Date(status.retryAt).toLocaleTimeString('zh-CN')}` : ''}</dd></div>}
+                  </dl>
+                  <div className='webdav-card-footer'>
+                    <Radio.Group
+                      className='webdav-sync-mode-group'
+                      optionType='button'
+                      size='small'
+                      disabled={busy || status.busy || !status.enabled}
+                      value={status.syncMode || 'bidirectional'}
+                      onChange={event => run(async () => setStatus(await callVault('sync.setMode', { mode: event.target.value })))}
+                      options={[
+                        { label: '双向同步', value: 'bidirectional' },
+                        { label: '只拉取', value: 'pull-only' },
+                        { label: '暂停同步', value: 'paused' }
+                      ]}
+                    />
+                    <Button
+                      type='primary'
+                      block
+                      icon={<SyncOutlined />}
+                      loading={busy || status.busy}
+                      disabled={!status.enabled}
+                      onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); if (result.error) throw new Error(result.error); setNotice(syncOutcome(result, status)) })}
+                    >
+                      立即同步
+                    </Button>
+                  </div>
+                  <Collapse
+                    ghost
+                    size='small'
+                    className='webdav-inline-collapse'
+                    defaultActiveKey={status.error || status.warning ? ['diagnostics'] : []}
+                    items={[
+                      {
+                        key: 'diagnostics',
+                        label: '连接诊断详情',
+                        children: (
+                          <dl className='webdav-status is-nested'>
+                            <div><dt>协议 / 写入方式</dt><dd>{status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}</dd></div>
+                            {status.error && <div><dt>最近错误</dt><dd>{status.error}</dd></div>}
+                          </dl>
+                        )
+                      }
+                    ]}
+                  />
+                </div>
+              </section>
+
               {status.error && <Alert type='error' showIcon message={status.error} />}
               {status.warning && <Alert type='warning' showIcon message={status.warning} />}
               {status.epochTakeoverRequired && (
-                <div style={{ padding: 10, borderRadius: 8, border: '1px solid var(--vault-border, rgba(128,128,128,0.25))' }}>
+                <div className='webdav-card is-padded'>
                   <Alert
                     type='warning'
                     showIcon
@@ -280,46 +329,38 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
                   </div>
                 </div>
               )}
-              <Collapse
-                ghost
-                size='small'
-                defaultActiveKey={status.error || status.warning ? ['diagnostics'] : []}
-                items={[
-                  {
-                    key: 'diagnostics',
-                    label: '连接诊断详情',
-                    children: (
-                      <dl className='webdav-status'>
-                        <div><dt>协议 / 写入方式</dt><dd>{status.protocol || '—'} · {status.writeMode === 'lock' ? '独占锁兼容模式' : '条件写入'}</dd></div>
-                        {status.error && <div><dt>最近错误</dt><dd>{status.error}</dd></div>}
-                      </dl>
-                    )
-                  }
-                ]}
-              />
-              <SyncManagement manage={params => callVault('sync.manage', params)} status={status} onChanged={async () => onSnapshot(await sendUiMessage('GET_STATE'))} />
-              <h4 className='webdav-section-title'>同步操作</h4>
-              <div className='webdav-actions'>
-                <Button type='primary' icon={<SyncOutlined />} loading={busy || status.busy} disabled={!status.enabled} onClick={() => run(async () => { const result = await callVault('sync.run'); setStatus(result); onSnapshot(await sendUiMessage('GET_STATE')); if (result.error) throw new Error(result.error); setNotice(syncOutcome(result, status)) })}>立即同步</Button>
-                <Button disabled={busy || status.busy} onClick={showConflicts}>处理冲突 ({status.conflicts})</Button>
-                {status.provider !== 'selfhost' && <Button disabled={busy || status.busy} onClick={() => setEditing(true)}>{status.enabled ? '更换 WebDAV 服务器' : '配置 WebDAV 同步'}</Button>}
-                <Button disabled={busy || status.busy} onClick={() => setSelfhostOpen(true)}>{status.provider === 'selfhost' ? '重新登录自建服务器' : '使用自建服务器'}</Button>
-                <Button icon={<KeyOutlined />} disabled={busy || status.busy} onClick={() => setMaintenanceOpen(true)}>更换主密码</Button>
-              </div>
-              <Radio.Group
-                optionType='button'
-                size='small'
-                disabled={busy || status.busy || !status.enabled}
-                value={status.syncMode || 'bidirectional'}
-                onChange={event => run(async () => setStatus(await callVault('sync.setMode', { mode: event.target.value })))}
-                options={[
-                  { label: '双向同步', value: 'bidirectional' },
-                  { label: '只拉取', value: 'pull-only' },
-                  { label: '暂停同步', value: 'paused' }
-                ]}
-              />
-              <h4 className='webdav-section-title'>加密备份 / 恢复</h4>
-              <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
+
+              <section className='webdav-group'>
+                <div className='webdav-group-title'>同步操作</div>
+                <div className='webdav-card is-padded'>
+                  <div className='webdav-btn-grid'>
+                    {status.provider !== 'selfhost' && (
+                      <Button disabled={busy || status.busy} onClick={() => setEditing(true)}>
+                        {status.enabled ? '更换 WebDAV 服务器' : '配置 WebDAV 同步'}
+                      </Button>
+                    )}
+                    <Button disabled={busy || status.busy} onClick={() => setSelfhostOpen(true)}>
+                      {status.provider === 'selfhost' ? '重新登录自建服务器' : '使用自建服务器'}
+                    </Button>
+                    <Button danger={status.conflicts > 0} disabled={busy || status.busy} onClick={showConflicts}>
+                      处理冲突 ({status.conflicts})
+                    </Button>
+                    <Button icon={<KeyOutlined />} disabled={busy || status.busy} onClick={() => setMaintenanceOpen(true)}>
+                      更换主密码
+                    </Button>
+                  </div>
+                  <div className='webdav-management-row'>
+                    <SyncManagement manage={params => callVault('sync.manage', params)} status={status} onChanged={async () => onSnapshot(await sendUiMessage('GET_STATE'))} />
+                  </div>
+                </div>
+              </section>
+
+              <section className='webdav-group'>
+                <div className='webdav-group-title'>加密备份 / 恢复</div>
+                <div className='webdav-card is-padded webdav-backup-card'>
+                  <ClientBackupActions call={callVault} onChanged={async () => { onSnapshot(await sendUiMessage('GET_STATE')); onClose() }} />
+                </div>
+              </section>
               {editing && (
                 <ChangeWebdavDialog
                   currentUrl={status.url}
@@ -449,18 +490,20 @@ export default function WebdavDialog ({ snapshot, onSnapshot, onClose }) {
           downloadSyncBackup(await callVault('backup.exportEncrypted'))
         }} />}
 
-        <Collapse
-          ghost
-          size='small'
-          defaultActiveKey={!independent ? ['utools'] : []}
-          items={[
-            {
-              key: 'utools',
-              label: '其他连接方式 / 高级（uTools 本机配套）',
-              children: utoolsBridgePanel
-            }
-          ]}
-        />
+        <div className='webdav-card webdav-advanced-card'>
+          <Collapse
+            ghost
+            size='small'
+            defaultActiveKey={!independent ? ['utools'] : []}
+            items={[
+              {
+                key: 'utools',
+                label: '其他连接方式 / 高级（uTools 本机配套）',
+                children: utoolsBridgePanel
+              }
+            ]}
+          />
+        </div>
       </div>
     </Modal>
   )

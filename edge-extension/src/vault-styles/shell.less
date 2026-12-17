@@ -48,7 +48,7 @@
 
   span {
     color: #fff;
-    font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     font-size: 14px;
     font-weight: 700;
     line-height: 1;
@@ -238,24 +238,78 @@
   }
 
   .ant-btn {
-    height: 36px;
-    min-height: 36px;
-    font-size: 13px;
+    height: 40px;
+    min-height: 40px;
+    font-size: 13.5px;
     font-weight: 600;
+  }
+
+  .ant-input-affix-wrapper {
+    height: 40px;
   }
 }
 
+.vault-gate-field {
+  margin-top: 16px;
+}
+
+.vault-gate-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--vault-surface-soft);
+  border: 1px solid var(--vault-border);
+  color: var(--vault-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.vault-gate-meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #d97706;
+}
+
 .vault-gate-icon {
+  position: relative;
   display: grid;
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
   place-items: center;
   margin: 0 auto;
-  border-radius: 14px;
+  border: 1px solid var(--vault-border);
+  border-radius: 16px;
   background: var(--vault-surface-soft);
   color: var(--vault-primary);
   font-size: 24px;
-  box-shadow: 0 2px 8px var(--vault-ring-glow);
+  box-shadow: 0 4px 14px var(--vault-ring-glow);
+
+  &.is-offline {
+    color: var(--vault-danger);
+    border-color: rgba(184, 58, 49, 0.24);
+    background: rgba(184, 58, 49, 0.08);
+    box-shadow: none;
+
+    .vault-gate-status-dot {
+      background: var(--vault-danger);
+    }
+  }
+}
+
+.vault-gate-status-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--vault-surface);
+  border-radius: 999px;
+  background: #d97706;
 }
 
 .vault-gate-note {

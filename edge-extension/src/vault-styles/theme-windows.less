@@ -1,10 +1,10 @@
 // -------------------------------------------------------------
-// 主题风格定制：Windows 经典应用程序风格（纸本文册 · 古典账册 · 宋体）
+// 主题风格定制：Windows 经典应用程序风格（纸本文册 · 温润宣纸）
 // -------------------------------------------------------------
 [data-theme-style="windows"],
 .theme-windows {
   color-scheme: light;
-  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif !important;
   -webkit-font-smoothing: antialiased;
   --vault-bg: #f3ede1;
   --vault-surface: #faf7ef;
@@ -19,10 +19,10 @@
   --vault-ring-glow: rgba(158, 58, 52, 0.16);
 
   .brand-name {
-    font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Microsoft YaHei", serif !important;
-  -webkit-font-smoothing: antialiased;
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif !important;
+    -webkit-font-smoothing: antialiased;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
   }
 
   .account-row {
@@ -100,6 +100,18 @@
   .ant-select {
     border-radius: 3px !important;
     font-family: inherit;
+  }
+
+  .popup-row,
+  .popup-search-box,
+  .popup-gen-card,
+  .popup-gen-section,
+  .popup-more-status-card,
+  .popup-menu-list,
+  .popup-shortcut-list,
+  .popup-theme-chip,
+  .popup-btn {
+    border-radius: 3px !important;
   }
 }
 
