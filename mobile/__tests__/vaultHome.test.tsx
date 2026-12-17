@@ -141,9 +141,9 @@ describe('VaultHome Component', () => {
         />,
       );
     });
-    const tagChip = renderer.root.findByProps({
-      accessibilityLabel: '筛选#工作',
-    });
+    const tagChip = renderer.root
+      .findAllByProps({ accessibilityLabel: '筛选#工作' })
+      .find(node => node.props.accessibilityRole === 'button')!;
     expect(tagChip).toBeDefined();
     await act(async () => {
       tagChip.props.onPress();

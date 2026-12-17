@@ -1,9 +1,10 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, ToastAndroid, View } from 'react-native';
+import { Alert, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { computeTotp, native, parseTotpInput, vault } from "../vault";
 import { colors as C, radius, spacing, useTheme } from "../ui/theme";
 import { Button, Field, SectionHeading } from "../ui/controls";
+import { GlassSwitch as Switch } from '../ui/GlassSwitch';
 import { LiquidGlassSegmentedControl } from "../ui/LiquidGlassSegmentedControl";
 import { ModalScreen } from "../ui/ScreenLayout";
 import type { VaultDoc } from "../../public-types";
@@ -453,8 +454,6 @@ export function AccountEditor({
         <View style={s.switchRow}>
           <Text style={s.label}>设为常用收藏</Text>
           <Switch
-            trackColor={{ false: C.line, true: C.accent }}
-            thumbColor="#FFFFFF"
             accessibilityLabel="收藏账号"
             value={!!draft.favorite}
             onValueChange={v => {

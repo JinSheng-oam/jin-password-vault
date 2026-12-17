@@ -1,8 +1,9 @@
 import React, {useState} from 'react';
-import {Switch, Text, View} from 'react-native';
+import {Text, View} from 'react-native';
 import {native, vault} from '../vault';
 import type {Connection, SelfhostLogin} from '../vault';
 import {Button, Field} from '../ui/controls';
+import {GlassSwitch as Switch} from '../ui/GlassSwitch';
 import {ModalScreen} from '../ui/ScreenLayout';
 import {useAppStyles} from '../ui/appStyles';
 import {useTheme} from '../ui/theme';

@@ -165,10 +165,11 @@ export function DraggableGlassFab({
               ? 'rgba(191, 219, 254, 0.38)'
               : 'rgba(30, 64, 175, 0.35)',
           },
-          !glassActive && styles.glassShadow,
+          isGlass && !glassActive && styles.glassShadow,
+          !isGlass && { borderWidth: 0, borderRadius: 16, backgroundColor: buttonBg, elevation: 3 },
         ]}
       >
-        <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {isGlass && <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
           {glassActive ? (
             <QmLiquidGlassView
               pointerEvents="none"
@@ -198,10 +199,11 @@ export function DraggableGlassFab({
               ]}
             />
           )}
-        </View>
+        </View>}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
+          android_ripple={isGlass ? undefined : { color: 'rgba(127,127,127,0.25)' }}
           onPressIn={() => {
             pressingRef.current = true;
             syncInteracting();

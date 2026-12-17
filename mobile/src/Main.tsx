@@ -1,6 +1,6 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, Switch, Text, ToastAndroid, View, findNodeHandle } from 'react-native';
+import { Alert, Animated, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, Text, ToastAndroid, View, findNodeHandle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncOutcome } from '../../public/save-status';
 import { entryTags } from '../../public/entry-tags';
@@ -14,6 +14,9 @@ import { colors as C, useTheme } from "./ui/theme";
 import { feedback } from "./ui/feedback";
 import { AppIcon } from "./ui/icons";
 import { Button, Field, SectionHeading } from "./ui/controls";
+import { PrismCard, PrismShowcase, PrismText, usePrismTheme } from './prism';
+import { GlassSwitch as Switch } from './ui/GlassSwitch';
+import { LiquidGlassSegmentedControl } from './ui/LiquidGlassSegmentedControl';
 import { PageHeader } from "./ui/ScreenLayout";
 import { HealthCheckModal } from "./HealthCheckModal";
 import type { Connection, VaultView } from "./vault";
@@ -30,12 +33,12 @@ import { SyncManagement } from './screens/SyncManagement'
 import { AmbientBackdrop, BACKGROUND_PRESETS } from './ui/AmbientBackdrop'
 import { DraggableGlassFab } from './ui/DraggableGlassFab'
 import { GlassParamControl } from './ui/GlassParamControl'
-import { LiquidGlassSegmentedControl } from './ui/LiquidGlassSegmentedControl'
 import { WebdavPresetBar } from './ui/WebdavPresetBar'
 import { getGlassBottomLayout } from './ui/glassLayout';
 
 export function Main() {
   const s = useAppStyles();
+  const { scheme: prismScheme } = usePrismTheme();
   const {
     preferences,
     currentTheme,
@@ -73,6 +76,7 @@ export function Main() {
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [prismShowcaseOpen, setPrismShowcaseOpen] = useState(false);
   const [changeServerMode, setChangeServerMode] = useState<'change' | 'relogin' | null>(null);
   const [selfhostOpen, setSelfhostOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
@@ -753,8 +757,6 @@ export function Main() {
                     <View style={s.switchRow}>
                       <Text style={s.body}>同时配置 WebDAV 云同步</Text>
                       <Switch
-                        trackColor={{ false: C.line, true: C.accent }}
-                        thumbColor="#FFFFFF"
                         accessibilityLabel="同时配置 WebDAV 云同步"
                         value={createWithWebdav}
                         onValueChange={setCreateWithWebdav}
@@ -799,8 +801,6 @@ export function Main() {
                         <View style={s.switchRow}>
                           <Text style={s.body}>允许局域网 HTTP</Text>
                           <Switch
-                            trackColor={{ false: C.line, true: C.accent }}
-                            thumbColor="#FFFFFF"
                             accessibilityLabel="允许局域网 HTTP"
                             value={config.allowHttp}
                             onValueChange={allowHttp =>
@@ -1003,8 +1003,6 @@ export function Main() {
                   <View style={s.switchRow}>
                     <Text style={s.body}>允许局域网 HTTP</Text>
                     <Switch
-                      trackColor={{ false: C.line, true: C.accent }}
-                      thumbColor="#FFFFFF"
                       accessibilityLabel="允许局域网 HTTP"
                       value={config.allowHttp}
                       onValueChange={allowHttp =>
@@ -1293,7 +1291,7 @@ export function Main() {
           <FlatList
             data={hierarchicalGroups}
             keyExtractor={item => item.doc._id}
-            contentContainerStyle={[s.list, { paddingBottom: isGlass ? glassLayout.listPaddingBottom : 88 }]}
+            contentContainerStyle={[s.list, { paddingBottom: glassLayout.listPaddingBottom }]}
             ListEmptyComponent={
               <View style={s.card}>
                 <Text style={s.muted}>先创建分组来整理账号。</Text>
@@ -1427,7 +1425,7 @@ export function Main() {
             onPress={addGroup}
             isGlass={isGlass}
             isDark={isDark}
-            bottomOffset={isGlass ? glassLayout.fabBottom : 20}
+            bottomOffset={glassLayout.fabBottom}
             primaryColor={currentTheme.colors.primary}
             onPrimaryColor={currentTheme.colors.onPrimary}
             sourceViewTag={mainBackdropTag}
@@ -1437,7 +1435,7 @@ export function Main() {
         <FlatList
           data={view.conflicts}
           keyExtractor={conflict => conflict.id + core.stable(conflict.entries)}
-          contentContainerStyle={s.content}
+          contentContainerStyle={[s.content, { paddingBottom: glassLayout.listPaddingBottom }]}
           ListEmptyComponent={
             <View style={s.card}>
               <Text style={s.body}>没有待处理冲突。</Text>
@@ -1458,18 +1456,28 @@ export function Main() {
         <ScrollView
           contentContainerStyle={[
             s.content,
-            isGlass && { paddingBottom: glassLayout.listPaddingBottom },
+            { paddingBottom: glassLayout.listPaddingBottom },
           ]}
         >
           {/* 一级设置分类 1：安全与隐私 */}
-          <Text style={s.settingSectionHeader}>安全与隐私</Text>
-          <View
+          <PrismText
+            variant="overline"
+            color={prismScheme.onSurfaceVariant}
+            style={s.settingSectionHeader}
+          >
+            安全与隐私
+          </PrismText>
+          <PrismCard
+            padded={false}
+            radius={20}
+            bordered={!isGlass}
+            gap={12}
             style={[
-              s.settingCard,
+              { padding: 14 },
               isGlass && {
                 backgroundColor: glassCardBg,
                 borderColor: glassCardBorder,
-                borderRadius: 20,
+                borderWidth: 1,
               },
               isGlass && s.glassCardShadow,
             ]}
@@ -1478,8 +1486,6 @@ export function Main() {
               <Text style={[s.settingRowTitle, s.grow]}>允许截屏与后台预览</Text>
               <Switch
                 accessibilityLabel="允许截屏"
-                trackColor={{ false: C.line, true: C.accent }}
-                thumbColor="#FFFFFF"
                 value={allowScreenshots === true}
                 disabled={screenshotBusy || allowScreenshots === null}
                 onValueChange={next =>
@@ -1532,8 +1538,6 @@ export function Main() {
               <Text style={[s.settingRowTitle, s.grow]}>自动填充后复制验证码</Text>
               <Switch
                 accessibilityLabel="自动填充后复制 TOTP 验证码"
-                trackColor={{ false: C.line, true: C.accent }}
-                thumbColor="#FFFFFF"
                 value={autofillCopyTotp}
                 onValueChange={next =>
                   report(async () => {
@@ -1605,10 +1609,16 @@ export function Main() {
                 />
               </View>
             </View>
-          </View>
+          </PrismCard>
 
           {/* 多端同步中心入口 */}
-          <Text style={s.settingSectionHeader}>同步与备份</Text>
+          <PrismText
+            variant="overline"
+            color={prismScheme.onSurfaceVariant}
+            style={s.settingSectionHeader}
+          >
+            同步与备份
+          </PrismText>
           <View
             style={[
               s.syncSummaryCard,
@@ -1718,13 +1728,17 @@ export function Main() {
           </View>
 
           {/* 加密备份与恢复 */}
-          <View
+          <PrismCard
+            padded={false}
+            radius={20}
+            bordered={!isGlass}
+            gap={12}
             style={[
-              s.settingCard,
+              { padding: 14 },
               isGlass && {
                 backgroundColor: glassCardBg,
                 borderColor: glassCardBorder,
-                borderRadius: 20,
+                borderWidth: 1,
               },
               isGlass && s.glassCardShadow,
             ]}
@@ -1793,19 +1807,41 @@ export function Main() {
                 />
               </View>
             </View>
-          </View>
+          </PrismCard>
 
           <ApplicationUpdate />
 
+          <PrismCard gap={10}>
+            <PrismText variant="headline">Prism UI 组件库</PrismText>
+            <PrismText variant="footnote" color={prismScheme.onSurfaceVariant}>
+              按钮、输入框、开关与分段控件已接入 Prism；点击查看完整组件、四种配色风格与明暗预览。
+            </PrismText>
+            <Button
+              secondary
+              title="打开组件预览"
+              onPress={() => setPrismShowcaseOpen(true)}
+            />
+          </PrismCard>
+
           {/* 一级设置分类 3：外观与主题 */}
-          <Text style={s.settingSectionHeader}>外观与主题</Text>
-          <View
+          <PrismText
+            variant="overline"
+            color={prismScheme.onSurfaceVariant}
+            style={s.settingSectionHeader}
+          >
+            外观与主题
+          </PrismText>
+          <PrismCard
+            padded={false}
+            radius={20}
+            bordered={!isGlass}
+            gap={12}
             style={[
-              s.settingCard,
+              { padding: 14 },
               isGlass && {
                 backgroundColor: glassCardBg,
                 borderColor: glassCardBorder,
-                borderRadius: 20,
+                borderWidth: 1,
               },
               isGlass && s.glassCardShadow,
             ]}
@@ -1971,8 +2007,6 @@ export function Main() {
                   </View>
                   <Switch
                     accessibilityLabel="跟随壁纸动态配色"
-                    trackColor={{ false: C.line, true: C.accent }}
-                    thumbColor="#FFFFFF"
                     value={preferences.dynamicColor}
                     disabled={!dynamicColorsSupported}
                     onValueChange={next => {
@@ -2011,8 +2045,6 @@ export function Main() {
                   <Text style={[s.settingRowTitle, s.grow]}>减少透明效果</Text>
                   <Switch
                     accessibilityLabel="减少透明效果"
-                    trackColor={{ false: C.line, true: C.accent }}
-                    thumbColor="#FFFFFF"
                     value={preferences.reduceTransparency}
                     onValueChange={next => {
                       feedback.light();
@@ -2282,8 +2314,6 @@ export function Main() {
               <Text style={[s.settingRowTitle, s.grow]}>减少动画效果</Text>
               <Switch
                 accessibilityLabel="减少动画效果"
-                trackColor={{ false: C.line, true: C.accent }}
-                thumbColor="#FFFFFF"
                 value={preferences.reduceMotion}
                 onValueChange={next => {
                   feedback.light();
@@ -2302,8 +2332,6 @@ export function Main() {
               </View>
               <Switch
                 accessibilityLabel="预测性返回手势"
-                trackColor={{ false: C.line, true: C.accent }}
-                thumbColor="#FFFFFF"
                 value={preferences.predictiveBack}
                 onValueChange={next => {
                   feedback.light();
@@ -2317,8 +2345,6 @@ export function Main() {
               <Text style={[s.settingRowTitle, s.grow]}>触觉反馈</Text>
               <Switch
                 accessibilityLabel="触觉反馈"
-                trackColor={{ false: C.line, true: C.accent }}
-                thumbColor="#FFFFFF"
                 value={hapticsEnabled}
                 onValueChange={next => {
                   feedback.setEnabled(next);
@@ -2351,7 +2377,7 @@ export function Main() {
                 );
               }}
             />
-          </View>
+          </PrismCard>
 
           {/* 精简版关于信息 */}
           <View style={{ alignItems: 'center', marginTop: 8, gap: 2 }}>
@@ -2420,6 +2446,15 @@ export function Main() {
           close={() => { setRestoreOpen(false); setBackupFileText(''); }}
           report={report}
         />
+      ) : null}
+      {prismShowcaseOpen ? (
+        <Modal
+          visible
+          animationType="slide"
+          onRequestClose={() => setPrismShowcaseOpen(false)}
+        >
+          <PrismShowcase />
+        </Modal>
       ) : null}
     </SafeAreaView>
     </Animated.View>

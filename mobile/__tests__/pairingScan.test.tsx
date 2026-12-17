@@ -89,10 +89,14 @@ test('screenshot setting shows the saved value and updates on native success', a
   let renderer!: ReactTestRenderer;
   await act(async () => {renderer = create(<Main />);});
   await act(async () => {renderer.root.findByProps({accessibilityLabel: '设置'}).props.onPress();});
-  expect(renderer.root.findByProps({accessibilityLabel: '允许截屏'}).props.value).toBe(false);
-  await act(async () => {renderer.root.findByProps({accessibilityLabel: '允许截屏'}).props.onValueChange(true);});
+  const findScreenshotSwitch = () =>
+    renderer.root
+      .findAllByProps({ accessibilityLabel: '允许截屏' })
+      .find(node => node.props.accessibilityRole === 'switch')!;
+  expect(findScreenshotSwitch().props.accessibilityState.checked).toBe(false);
+  await act(async () => {findScreenshotSwitch().props.onPress();});
   expect(native.setScreenshotAllowed).toHaveBeenCalledWith(true);
-  expect(renderer.root.findByProps({accessibilityLabel: '允许截屏'}).props.value).toBe(true);
+  expect(findScreenshotSwitch().props.accessibilityState.checked).toBe(true);
   await act(async () => {renderer.unmount();});
   vault.view().unlocked = false;
   stateSpy.mockRestore();

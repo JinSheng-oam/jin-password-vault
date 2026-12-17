@@ -1,3 +1,5 @@
+// @refresh reset
+import { RailLens, railLensStyle } from './RailLens';
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { QmLiquidGlassView } from './QmLiquidGlassView';
@@ -10,6 +12,7 @@ interface LiquidGlassNavigationProps {
   bottomInset: number;
   lensX: Animated.Value | Animated.AnimatedInterpolation<number>;
   lensWidth: number;
+  railWidth: number;
   interacting?: boolean;
   children: React.ReactNode;
 }
@@ -28,114 +31,105 @@ export function LiquidGlassNavigation({
   bottomInset,
   lensX,
   lensWidth,
+  railWidth,
   interacting = false,
   children,
 }: LiquidGlassNavigationProps) {
-  const opaque = reduceTransparency || quality === 'eco';
-  const enhanced = quality === 'enhanced' && !opaque;
-  const lensScale = useRef(new Animated.Value(interacting ? 1 : 0.86)).current;
+  const opaque = reduceTransparency || (quality === 'eco' && !interacting);
+  const showLens = interacting && !opaque;
+  // Extend past the rail caps while keeping the resting pill centered.
+  const extra = showLens ? 16 : 0;
+  const width = lensWidth + extra * 2;
+  const x = React.useMemo(() => Animated.subtract(lensX, extra), [lensX, extra]);
+  const expanded = showLens;
+  const lensScale = useRef(new Animated.Value(expanded ? 1 : 0.92)).current;
 
   useEffect(() => {
     Animated.spring(lensScale, {
-      toValue: interacting ? 1 : 0.86,
+      toValue: expanded ? 1 : 0.92,
       useNativeDriver: true,
       damping: 18,
       stiffness: 300,
       mass: 0.7,
     }).start();
-  }, [interacting, lensScale]);
-
-  if (opaque) {
-    return (
-      <View
-        style={[
-          styles.fallback,
-          {
-            bottom: bottomInset,
-            backgroundColor: dark
-              ? 'rgba(18, 28, 46, 0.96)'
-              : 'rgba(248, 251, 255, 0.96)',
-            borderColor: dark
-              ? 'rgba(191, 219, 254, 0.24)'
-              : 'rgba(255, 255, 255, 0.96)',
-          },
-          dark ? styles.shadowDark : styles.shadowLight,
-        ]}
-      >
-        <View style={styles.content}>{children}</View>
-      </View>
-    );
-  }
+  }, [expanded, lensScale]);
 
   return (
     <>
-      <QmLiquidGlassView
-        glassRole="surface"
+      {/* Keep the rail edges and the space on both sides in the lens source. */}
+      <View
+        collapsable={false}
         pointerEvents="box-none"
-        style={[
-          styles.surface,
-          { bottom: bottomInset },
-          dark ? styles.shadowDark : styles.shadowLight,
-        ]}
-        cornerRadius={32}
-        refractionHeight={12}
-        refractionOffset={-32}
-        blurRadius={22}
-        dispersion={0.18}
-        tintAlpha={dark ? 0.22 : 0.24}
-        tintColorRed={dark ? 0.12 : 1}
-        tintColorGreen={dark ? 0.18 : 1}
-        tintColorBlue={dark ? 0.30 : 1}
-        fallbackColor={dark ? 'rgba(18, 30, 52, 0.72)' : 'rgba(255, 255, 255, 0.65)'}
+        style={[styles.capture, { bottom: bottomInset - 12 }]}
       >
+        {opaque ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.surface,
+              {
+                backgroundColor: dark ? '#121C2E' : '#F8FBFF',
+              },
+            ]}
+          />
+        ) : (
+          <QmLiquidGlassView
+            glassRole="surface"
+            targetDepth={1}
+            pointerEvents="none"
+            style={styles.surface}
+            cornerRadius={32}
+            refractionHeight={12}
+            refractionOffset={-32}
+            blurRadius={22}
+            dispersion={0.18}
+            tintAlpha={dark ? 0.22 : 0.24}
+            tintColorRed={dark ? 0.12 : 1}
+            tintColorGreen={dark ? 0.18 : 1}
+            tintColorBlue={dark ? 0.3 : 1}
+            fallbackColor={
+              dark ? 'rgba(18, 30, 52, 0.72)' : 'rgba(255, 255, 255, 0.65)'
+            }
+          />
+        )}
         <View
           pointerEvents="none"
           style={[
-            StyleSheet.absoluteFill,
             styles.barRim,
             {
               backgroundColor: dark
-                ? 'rgba(20, 32, 54, 0.14)'
-                : 'rgba(255, 255, 255, 0.16)',
+                ? 'rgba(40, 56, 78, 0.25)'
+                : 'rgba(255, 255, 255, 0.12)',
               borderColor: dark
                 ? 'rgba(191, 219, 254, 0.28)'
-                : 'rgba(255, 255, 255, 0.78)',
+                : 'rgba(148, 163, 184, 0.24)',
             },
           ]}
         />
         <View style={styles.content}>{children}</View>
-      </QmLiquidGlassView>
+      </View>
 
       {lensWidth > 0 ? (
         <Animated.View
+          collapsable={false}
           pointerEvents="none"
           style={[
             styles.lensHolder,
+            showLens && railLensStyle(dark),
             {
-              bottom: bottomInset - 6,
-              width: lensWidth,
-              transform: [{ translateX: lensX }, { scale: lensScale }],
+              bottom: bottomInset - 4,
+              width,
+              transform: [{ translateX: x }, { scale: lensScale }],
             },
           ]}
         >
-          {interacting ? (
-            <QmLiquidGlassView
-              pointerEvents="none"
-              style={styles.lensGlass}
-              targetDepth={1}
-              allowGlassTarget
-              cornerRadius={38}
-              refractionHeight={enhanced ? 13 : 11}
-              refractionOffset={-45}
-              blurRadius={0.01}
-              dispersion={enhanced ? 0.92 : 0.75}
-              tintAlpha={dark ? 0.04 : 0.01}
-              tintColorRed={dark ? 0.25 : 1}
-              tintColorGreen={dark ? 0.42 : 1}
-              tintColorBlue={dark ? 0.75 : 1}
-              fallbackColor={
-                dark ? 'rgba(96, 165, 250, 0.18)' : 'rgba(255, 255, 255, 0.24)'
-              }
+          {showLens ? (
+            <RailLens
+              x={x}
+              width={width}
+              height={72}
+              railWidth={railWidth}
+              dark={dark}
             />
           ) : (
             <View
@@ -161,16 +155,29 @@ export function LiquidGlassNavigation({
 const styles = StyleSheet.create({
   surface: {
     position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 8,
+    left: 12,
+    right: 12,
+    top: 12,
     height: 64,
-    zIndex: 20,
+    boxShadow: '0 5px 14px rgba(15,23,42,0.12)',
     borderRadius: 32,
   },
+  capture: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    height: 88,
+    padding: 12,
+    zIndex: 21,
+  },
   barRim: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 12,
+    bottom: 12,
     borderRadius: 32,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   content: {
     flex: 1,
@@ -180,71 +187,16 @@ const styles = StyleSheet.create({
   lensHolder: {
     position: 'absolute',
     left: 20,
-    height: 76,
+    height: 72,
     zIndex: 25,
-    borderRadius: 38,
-  },
-  lensGlass: {
-    flex: 1,
-    borderRadius: 38,
+
+    borderRadius: 36,
+    overflow: 'hidden',
   },
   lensIdle: {
     flex: 1,
-    marginVertical: 8,
+    marginVertical: 7,
     borderRadius: 30,
     borderWidth: 1,
-  },
-  lensShadowLight: {
-    shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.14,
-    shadowRadius: 14,
-    elevation: 10,
-  },
-  lensShadowDark: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    elevation: 12,
-  },
-  glassTintOverlay: {
-    borderRadius: 32,
-    borderWidth: 1.2,
-    overflow: 'hidden',
-  },
-  topSheen: {
-    position: 'absolute',
-    top: 0,
-    left: 24,
-    right: 24,
-    height: 1.5,
-    borderRadius: 999,
-  },
-  fallback: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 8,
-    height: 64,
-    zIndex: 20,
-    borderRadius: 32,
-    borderWidth: 1.2,
-    overflow: 'hidden',
-    justifyContent: 'center',
-  },
-  shadowLight: {
-    shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.1,
-    shadowRadius: 18,
-    elevation: 8,
-  },
-  shadowDark: {
-    shadowColor: '#020617',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.42,
-    shadowRadius: 20,
-    elevation: 10,
   },
 });

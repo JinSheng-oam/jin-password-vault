@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { httpOrigin } from '../../../public/webdav-presets';
 import { native, vault } from '../vault';
 import type { Connection } from '../vault';
 import { Button, Field, SectionHeading } from '../ui/controls';
+import { GlassSwitch as Switch } from '../ui/GlassSwitch';
 import { AppIcon } from '../ui/icons';
 import { ModalScreen } from '../ui/ScreenLayout';
 import { WebdavPresetBar } from '../ui/WebdavPresetBar';
@@ -148,8 +149,6 @@ export function ChangeServerModal({
           </Text>
           <Switch
             accessibilityLabel="允许受信任局域网 HTTP"
-            trackColor={{ false: colors.line, true: colors.accent }}
-            thumbColor="#FFFFFF"
             disabled={busy || !httpOrigin(draft.url)}
             value={draft.allowHttp}
             onValueChange={allowHttp => updateDraft({ allowHttp })}

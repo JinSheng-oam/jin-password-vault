@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// @refresh reset
+// Recreate gesture and animation state together when editing this control.
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Animated,
   PanResponder,
@@ -7,8 +15,9 @@ import {
   Text,
   View,
 } from 'react-native';
-import { QmLiquidGlassView } from './QmLiquidGlassView';
+import { RailLens, railLensStyle } from './RailLens';
 import { feedback } from './feedback';
+import { useTheme } from './theme';
 
 export interface SegmentedOption<T extends string | number> {
   value: T;
@@ -41,7 +50,6 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
   isGlass,
   dark,
   opaque = false,
-  enhanced = false,
   primaryColor = '#2563EB',
 }: LiquidGlassSegmentedControlProps<T>) {
   const count = Math.max(1, options.length);
@@ -135,10 +143,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
           const maxX = lensXForIndex(count - 1);
           const projected = Math.max(
             minX,
-            Math.min(
-              maxX,
-              lensXForIndex(currentIndex) + g.dx + g.vx * 45,
-            ),
+            Math.min(maxX, lensXForIndex(currentIndex) + g.dx + g.vx * 45),
           );
           const targetIdx = Math.max(
             0,
@@ -190,6 +195,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
     ],
   );
 
+  const {currentTheme} = useTheme();
   const glassActive = isGlass && !opaque && interacting;
   const activeIdx = hoverIndex !== null ? hoverIndex : currentIndex;
 
@@ -211,15 +217,15 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
                 ? 'rgba(20, 32, 54, 0.62)'
                 : 'rgba(241, 245, 249, 0.88)'
               : dark
-                ? 'rgba(30, 41, 59, 0.9)'
-                : '#F1F5F9',
+              ? 'rgba(30, 41, 59, 0.9)'
+              : '#F1F5F9',
             borderColor: isGlass
               ? dark
                 ? 'rgba(191, 219, 254, 0.30)'
                 : 'rgba(148, 163, 184, 0.36)'
               : dark
-                ? 'rgba(148, 163, 184, 0.25)'
-                : '#CBD5E1',
+              ? 'rgba(148, 163, 184, 0.25)'
+              : '#CBD5E1',
           },
         ]}
       >
@@ -245,7 +251,9 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
                   onChange(option.value);
                 }
               }}
-              style={styles.segment}
+              style={[styles.segment, !isGlass && highlighted && {
+                backgroundColor: primaryColor, borderRadius: 22,
+              }]}
             >
               <Text
                 numberOfLines={1}
@@ -259,10 +267,10 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
                         ? dark
                           ? '#93C5FD'
                           : '#2563EB'
-                        : primaryColor
+                        : currentTheme.colors.onPrimary
                       : dark
-                        ? '#CBD5E1'
-                        : '#334155',
+                      ? '#CBD5E1'
+                      : '#334155',
                     fontWeight: highlighted ? '700' : '600',
                   },
                 ]}
@@ -275,11 +283,13 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
       </View>
 
       {/* Child 1: Floating lens above the track (identical shader profile to LiquidGlassNavigation) */}
-      {lensWidth > 0 ? (
+      {isGlass && lensWidth > 0 ? (
         <Animated.View
+          collapsable={false}
           pointerEvents="none"
           style={[
             styles.lensHolder,
+            glassActive && railLensStyle(dark),
             {
               width: lensWidth,
               transform: [{ translateX: lensX }, { scale: lensScale }],
@@ -287,22 +297,12 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
           ]}
         >
           {glassActive ? (
-            <QmLiquidGlassView
-              pointerEvents="none"
-              style={styles.lensGlass}
-              targetDepth={1}
-              cornerRadius={30}
-              refractionHeight={enhanced ? 12 : 10}
-              refractionOffset={-45}
-              blurRadius={0.01}
-              dispersion={enhanced ? 0.92 : 0.78}
-              tintAlpha={dark ? 0.04 : 0.01}
-              tintColorRed={dark ? 0.25 : 1}
-              tintColorGreen={dark ? 0.42 : 1}
-              tintColorBlue={dark ? 0.75 : 1}
-              fallbackColor={
-                dark ? 'rgba(96, 165, 250, 0.18)' : 'rgba(255, 255, 255, 0.24)'
-              }
+            <RailLens
+              x={lensX}
+              width={lensWidth}
+              height={60}
+              railWidth={trackWidth}
+              dark={dark}
             />
           ) : (
             <View
@@ -314,15 +314,15 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
                       ? 'rgba(147, 197, 253, 0.16)'
                       : 'rgba(37, 99, 235, 0.11)'
                     : dark
-                      ? 'rgba(147, 197, 253, 0.18)'
-                      : 'rgba(37, 99, 235, 0.13)',
+                    ? 'rgba(147, 197, 253, 0.18)'
+                    : 'rgba(37, 99, 235, 0.13)',
                   borderColor: isGlass
                     ? dark
                       ? 'rgba(147, 197, 253, 0.22)'
                       : 'rgba(37, 99, 235, 0.16)'
                     : dark
-                      ? 'rgba(147, 197, 253, 0.30)'
-                      : 'rgba(37, 99, 235, 0.24)',
+                    ? 'rgba(147, 197, 253, 0.30)'
+                    : 'rgba(37, 99, 235, 0.24)',
                 },
               ]}
             />
@@ -364,10 +364,6 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     zIndex: 25,
-  },
-  lensGlass: {
-    flex: 1,
-    borderRadius: 30,
   },
   lensIdle: {
     flex: 1,

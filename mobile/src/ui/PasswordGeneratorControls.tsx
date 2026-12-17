@@ -1,9 +1,9 @@
 import React from 'react';
-import { Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { native } from '../vault';
 import { Field } from './controls';
+import { GlassSwitch as Switch } from '../ui/GlassSwitch';
 import { useAppStyles } from './appStyles';
-import { colors as C } from './theme';
 
 export interface GeneratorOptions {
   length: string;
@@ -108,8 +108,6 @@ export function PasswordGeneratorControls({
         <View key={item.key} style={s.switchRow}>
           <Text style={s.body}>{item.label}</Text>
           <Switch
-            trackColor={{ false: C.line, true: C.accent }}
-            thumbColor="#FFFFFF"
             accessibilityLabel={item.label}
             value={options[item.key]}
             onValueChange={val => onChange({ ...options, [item.key]: val })}

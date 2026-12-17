@@ -3,19 +3,17 @@ import {
   ActivityIndicator,
   Animated,
   Dimensions,
+  Easing,
   findNodeHandle,
   FlatList,
-  LayoutAnimation,
   Modal,
   PanResponder,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  UIManager,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,14 +26,8 @@ import { AmbientBackdrop } from './ui/AmbientBackdrop';
 import { DraggableGlassFab } from './ui/DraggableGlassFab';
 import { LiquidGlassNavigation } from './ui/LiquidGlassNavigation';
 import { QmLiquidGlassView } from './ui/QmLiquidGlassView';
+import { PrismCard, PrismChip, PrismText, usePrismTheme } from './prism';
 import { getGlassBottomLayout } from './ui/glassLayout';
-
-if (
-  Platform.OS === 'android' &&
-  UIManager.setLayoutAnimationEnabledExperimental
-) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const palette = { ...colors, navy: colors.primary, teal: colors.accent };
 export type VaultTab = 'vault' | 'groups' | 'settings' | 'conflicts';
@@ -113,8 +105,6 @@ export function VaultTabs({
   onChange: (tab: VaultTab) => void;
 }) {
   const { currentTheme, preferences } = useTheme();
-  const c = currentTheme.colors;
-  const isGlass = currentTheme.id === 'liquid-glass';
   let insetsBottom = 0;
   try {
     const insets = useSafeAreaInsets?.();
@@ -124,7 +114,6 @@ export function VaultTabs({
   } catch {
     // fallback if context is missing
   }
-  const bottomInset = Math.max(insetsBottom, 8);
   const glassLayout = getGlassBottomLayout(insetsBottom);
 
   const tabs: {
@@ -144,11 +133,8 @@ export function VaultTabs({
   const switchTab = useCallback(
     (nextTab: VaultTab) => {
       if (nextTab !== tab) {
-        try {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-        } catch {}
         feedback.light();
-        onChange(nextTab);
+        React.startTransition(() => onChange(nextTab));
       }
     },
     [tab, onChange],
@@ -169,6 +155,7 @@ export function VaultTabs({
     [lensWidth, slotWidth],
   );
   const lensX = useRef(new Animated.Value(lensXForIndex(currentIndex))).current;
+  const snappedIndex = useRef<number | null>(null);
   const [navInteracting, setNavInteracting] = useState(false);
   const pressingRef = useRef(false);
   const draggingRef = useRef(false);
@@ -176,15 +163,19 @@ export function VaultTabs({
     setNavInteracting(pressingRef.current || draggingRef.current);
   }, []);
 
-  useEffect(() => {
-    Animated.spring(lensX, {
-      toValue: lensXForIndex(currentIndex),
+  const snapTo = useCallback((index: number) => {
+    Animated.timing(lensX, {
+      toValue: lensXForIndex(index),
       useNativeDriver: true,
-      damping: 18,
-      stiffness: 220,
-      mass: 0.8,
+      duration: 135,
+      easing: Easing.out(Easing.cubic),
     }).start();
-  }, [currentIndex, lensX, lensXForIndex]);
+  }, [lensX, lensXForIndex]);
+
+  useEffect(() => {
+    if (snappedIndex.current !== currentIndex) snapTo(currentIndex);
+    snappedIndex.current = null;
+  }, [currentIndex, snapTo]);
 
   const panResponder = useMemo(
     () =>
@@ -194,6 +185,8 @@ export function VaultTabs({
           Math.abs(gestureState.dx) > 6 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.1,
         onPanResponderGrant: () => {
+          snappedIndex.current = null;
+          lensX.stopAnimation();
           draggingRef.current = true;
           syncInteracting();
           feedback.light();
@@ -208,6 +201,7 @@ export function VaultTabs({
           lensX.setValue(nextX);
         },
         onPanResponderRelease: (_, gestureState) => {
+          pressingRef.current = false;
           draggingRef.current = false;
           syncInteracting();
           const minX = lensXForIndex(0);
@@ -229,48 +223,30 @@ export function VaultTabs({
             ),
           );
           const targetTab = tabList[targetIdx];
+          snapTo(targetIdx);
           if (targetTab && targetTab !== tab) {
+            snappedIndex.current = targetIdx;
             switchTab(targetTab);
-          } else {
-            Animated.spring(lensX, {
-              toValue: lensXForIndex(currentIndex),
-              useNativeDriver: true,
-              damping: 18,
-              stiffness: 220,
-              mass: 0.8,
-            }).start();
           }
         },
         onPanResponderTerminate: () => {
+          pressingRef.current = false;
           draggingRef.current = false;
           syncInteracting();
-          Animated.spring(lensX, {
-            toValue: lensXForIndex(currentIndex),
-            useNativeDriver: true,
-            damping: 18,
-            stiffness: 220,
-            mass: 0.8,
-          }).start();
+          snapTo(currentIndex);
         },
       }),
-    [currentIndex, lensX, lensXForIndex, slotWidth, switchTab, syncInteracting, tab, tabList],
+    [currentIndex, lensX, lensXForIndex, slotWidth, snapTo, switchTab, syncInteracting, tab, tabList],
   );
 
-  if (isGlass) {
+  {
     const isDark = currentTheme.dark;
     const activeColor = isDark ? '#93C5FD' : '#2563EB';
     const inactiveColor = isDark ? '#CBD5E1' : '#334155';
 
-    return (
-      <LiquidGlassNavigation
-        quality={preferences.glassQuality}
-        dark={isDark}
-        reduceTransparency={preferences.reduceTransparency}
-        bottomInset={glassLayout.navBottom}
-        lensX={lensX}
-        lensWidth={lensWidth}
-        interacting={navInteracting}
-      >
+    const glass = currentTheme.id === 'liquid-glass';
+    const c = currentTheme.colors;
+    const content = (
         <View
           {...panResponder.panHandlers}
           onLayout={e =>
@@ -284,6 +260,9 @@ export function VaultTabs({
           <View style={styles.tabsRow} accessibilityRole="tablist">
             {tabs.map(item => {
               const selected = item.id === tab;
+              const color = glass
+                ? (selected ? activeColor : inactiveColor)
+                : (selected ? c.onPrimaryContainer : c.muted);
               return (
                 <Pressable
                   key={item.id}
@@ -301,20 +280,27 @@ export function VaultTabs({
                   onPress={() => switchTab(item.id)}
                   style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
                 >
-                  <View style={styles.glassIndicator}>
+                  <View style={glass ? styles.glassIndicator : styles.tabIndicator}>
+                    {!glass && selected && (
+                      <View
+                        pointerEvents="none"
+                        collapsable={false}
+                        style={[styles.materialPill, { backgroundColor: c.primaryContainer }]}
+                      />
+                    )}
                     <AppIcon
                       name={selected ? item.selectedIcon || item.icon : item.icon}
-                      size={20}
-                      color={selected ? activeColor : inactiveColor}
+                      size={glass ? 20 : 22}
+                      color={color}
                     />
                   </View>
                   <Text
                     style={[
                       styles.tabText,
                       {
-                        fontSize: 11,
-                        color: selected ? activeColor : inactiveColor,
-                        fontWeight: selected ? '700' : '600',
+                        fontSize: glass ? 11 : 12,
+                        color: glass ? color : (selected ? c.ink : c.muted),
+                        fontWeight: selected ? '700' : glass ? '600' : '500',
                       },
                     ]}
                   >
@@ -325,73 +311,33 @@ export function VaultTabs({
             })}
           </View>
         </View>
+    );
+    if (!glass) {
+      return (
+        <View style={[styles.tabs, {
+          position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20,
+          backgroundColor: c.surface, borderColor: c.line,
+          paddingBottom: 8 + insetsBottom, height: 68 + insetsBottom,
+        }]}>
+          {content}
+        </View>
+      );
+    }
+    return (
+      <LiquidGlassNavigation
+        quality={preferences.glassQuality}
+        dark={isDark}
+        reduceTransparency={preferences.reduceTransparency}
+        bottomInset={glassLayout.navBottom}
+        lensX={lensX}
+        lensWidth={lensWidth}
+        railWidth={capsuleLayout.width}
+        interacting={navInteracting}
+      >
+        {content}
       </LiquidGlassNavigation>
     );
   }
-
-  return (
-    <View
-      {...panResponder.panHandlers}
-      onLayout={e =>
-        setCapsuleLayout({
-          x: e.nativeEvent.layout.x,
-          width: e.nativeEvent.layout.width,
-        })
-      }
-      style={[
-        styles.tabs,
-        {
-          backgroundColor: c.surfaceElevated,
-          borderColor: c.outline,
-          paddingBottom: bottomInset,
-        },
-      ]}
-    >
-      <View style={styles.tabsRow} accessibilityRole="tablist">
-        {tabs.map(item => {
-          const selected = item.id === tab;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="tab"
-              accessibilityLabel={item.title}
-              accessibilityState={{ selected }}
-              onPress={() => switchTab(item.id)}
-              style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
-            >
-              <View
-                collapsable={false}
-                style={[
-                  styles.tabIndicator,
-                  {
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    borderWidth: selected ? 1 : 0,
-                    borderColor: selected ? c.primaryContainer : 'transparent',
-                    backgroundColor: selected ? c.primaryContainer : 'transparent',
-                  },
-                ]}
-              >
-                <AppIcon
-                  name={selected ? item.selectedIcon || item.icon : item.icon}
-                  size={22}
-                  color={selected ? c.onPrimaryContainer || c.primary : c.muted}
-                />
-              </View>
-              <Text
-                style={[
-                  styles.tabText,
-                  selected && { color: c.primary, fontWeight: '700' },
-                ]}
-              >
-                {item.title}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
 }
 
 export interface VaultHomeProps {
@@ -425,6 +371,7 @@ export interface VaultHomeProps {
 
 export function VaultHome(props: VaultHomeProps) {
   const { currentTheme, preferences } = useTheme();
+  const { radii: prismRadii } = usePrismTheme();
   const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
   const hasCustomOrPresetBg =
@@ -528,60 +475,18 @@ export function VaultHome(props: VaultHomeProps) {
     selected: boolean,
     action: () => void,
   ) => {
-    const glassAccent = currentTheme.dark ? '#3B82F6' : '#2563EB';
-    const chipBg = selected
-      ? isGlass
-        ? glassAccent
-        : c.primaryContainer
-      : isGlass
-      ? c.glassTint
-      : c.soft;
-    const chipBorder = selected
-      ? isGlass
-        ? glassAccent
-        : c.primary
-      : isGlass
-      ? currentTheme.dark
-        ? 'rgba(191, 219, 254, 0.28)'
-        : 'rgba(148, 163, 184, 0.30)'
-      : c.line;
-    const chipColor = selected
-      ? isGlass
-        ? '#FFFFFF'
-        : c.onPrimaryContainer
-      : c.ink;
-
     return (
-      <Pressable
+      <PrismChip
         key={id}
-        accessibilityRole="button"
+        label={label}
+        selected={selected}
         accessibilityLabel={'筛选' + label}
-        accessibilityState={{ selected }}
         onPress={() => {
           feedback.light();
           action();
         }}
-        hitSlop={6}
-        style={({ pressed }) => [
-          styles.chip,
-          {
-            backgroundColor: chipBg,
-            borderColor: chipBorder,
-            borderRadius: isGlass ? 999 : currentTheme.shape.chip,
-          },
-          pressed && styles.pressed,
-        ]}
-      >
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.chipText,
-            { color: chipColor, fontWeight: selected ? '700' : '500' },
-          ]}
-        >
-          {label}
-        </Text>
-      </Pressable>
+        style={{ minWidth: 46 }}
+      />
     );
   };
 
@@ -854,11 +759,9 @@ export function VaultHome(props: VaultHomeProps) {
         style={[styles.scroll, showBackdrop && { backgroundColor: 'transparent' }]}
         contentContainerStyle={[
           styles.listContent,
+          { paddingBottom: glassLayout.listPaddingBottom },
           !isGlass && { paddingTop: 10 },
-          isGlass && {
-            paddingTop: topPanelHeight,
-            paddingBottom: glassLayout.listPaddingBottom,
-          },
+          isGlass && { paddingTop: topPanelHeight },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -888,14 +791,21 @@ export function VaultHome(props: VaultHomeProps) {
                   keyboardShouldPersistTaps="handled"
                 >
                   {shortcuts.map(account => (
-                    <View
+                    <PrismCard
                       key={account._id}
+                      padded={false}
+                      radius={prismRadii.lg}
+                      bordered={!isGlass}
+                      gap={0}
                       style={[
                         styles.shortcut,
                         {
                           width: Math.min(220, Math.max(142, (width - 46) / 2)),
-                          backgroundColor: isGlass ? glassSurfaceBg : c.surface,
-                          borderColor: isGlass ? glassBorderColor : c.favoriteBorder,
+                        },
+                        isGlass && {
+                          backgroundColor: glassSurfaceBg,
+                          borderColor: glassBorderColor,
+                          borderWidth: 1,
                         },
                         isGlass && styles.glassCardShadow,
                       ]}
@@ -913,16 +823,26 @@ export function VaultHome(props: VaultHomeProps) {
                       >
                         <AccountAvatar account={account} large />
                         <View style={styles.shortcutTitleRow}>
-                          <Text numberOfLines={1} style={[styles.shortcutTitle, { color: c.ink }]}>
+                          <PrismText
+                            variant="subhead"
+                            weight="600"
+                            color={c.ink}
+                            numberOfLines={1}
+                            style={styles.shortcutTitle}
+                          >
                             {account.title || '未命名账号'}
-                          </Text>
+                          </PrismText>
                           <AppIcon
                             name="right"
                             size={12}
                             color={c.muted}
                           />
                         </View>
-                        <Text numberOfLines={1} style={[styles.shortcutUsername, { color: c.muted }]}>
+                        <PrismText
+                          variant="footnote"
+                          color={c.muted}
+                          numberOfLines={1}
+                        >
                           {account.templateType === 'card'
                             ? account.number
                               ? account.number.replace(/(\d{4})(?=\d)/g, '$1 ')
@@ -936,10 +856,10 @@ export function VaultHome(props: VaultHomeProps) {
                             : account.username ||
                               account.link ||
                               '未填写用户名'}
-                        </Text>
+                        </PrismText>
                       </Pressable>
                       {favoriteButton(account, true)}
-                    </View>
+                    </PrismCard>
                   ))}
                 </ScrollView>
               </View>
@@ -1027,13 +947,16 @@ export function VaultHome(props: VaultHomeProps) {
           </View>
         }
         renderItem={({ item }) => (
-          <View
+          <PrismCard
+            padded={false}
+            radius={isGlass ? 18 : prismRadii.lg}
+            bordered={!isGlass}
+            gap={0}
             style={[
               styles.accountRow,
-              {
-                backgroundColor: isGlass ? glassSurfaceBg : c.surface,
-                borderColor: isGlass ? glassBorderColor : c.line,
-                borderRadius: isGlass ? 18 : 14,
+              isGlass && {
+                backgroundColor: glassSurfaceBg,
+                borderColor: glassBorderColor,
                 borderWidth: 1,
               },
               isGlass && styles.glassCardShadow,
@@ -1051,10 +974,20 @@ export function VaultHome(props: VaultHomeProps) {
             >
               <AccountAvatar account={item} />
               <View style={styles.accountText}>
-                <Text numberOfLines={1} style={[styles.accountTitle, { color: c.ink }]}>
+                <PrismText
+                  variant="subhead"
+                  weight="600"
+                  color={c.ink}
+                  numberOfLines={1}
+                  style={styles.accountTitle}
+                >
                   {item.title || '未命名账号'}
-                </Text>
-                <Text numberOfLines={1} style={[styles.accountUsername, { color: c.muted }]}>
+                </PrismText>
+                <PrismText
+                  variant="footnote"
+                  color={c.muted}
+                  numberOfLines={1}
+                >
                   {item.templateType === 'card'
                     ? item.number
                       ? item.number.replace(/(\d{4})(?=\d)/g, '$1 ')
@@ -1066,11 +999,16 @@ export function VaultHome(props: VaultHomeProps) {
                     : item.templateType === 'identity'
                     ? item.fullName || item.phone || item.email || '身份信息'
                     : item.username || item.link || '未填写用户名'}
-                </Text>
+                </PrismText>
                 {Array.isArray(item.tags) && item.tags.length > 0 ? (
-                  <Text numberOfLines={1} style={[styles.accountUsername, { color: c.muted, marginTop: 2 }]}>
+                  <PrismText
+                    variant="footnote"
+                    color={c.muted}
+                    numberOfLines={1}
+                    style={{ marginTop: 2 }}
+                  >
                     {item.tags.slice(0, 3).map(t => `#${t}`).join('  ')}
-                  </Text>
+                  </PrismText>
                 ) : null}
               </View>
             </Pressable>
@@ -1132,7 +1070,7 @@ export function VaultHome(props: VaultHomeProps) {
                 <AppIcon name="right" size={14} color={c.muted} />
               </Pressable>
             </View>
-          </View>
+          </PrismCard>
         )}
       />
       </View>
@@ -1143,9 +1081,9 @@ export function VaultHome(props: VaultHomeProps) {
         onPress={props.onAddAccount}
         isGlass={isGlass}
         isDark={currentTheme.dark}
-        bottomOffset={isGlass ? glassLayout.fabBottom : 20}
+        bottomOffset={glassLayout.fabBottom}
         primaryColor={c.primary}
-        onPrimaryColor="#FFFFFF"
+        onPrimaryColor={c.onPrimary}
         sourceViewTag={backdropTag}
       />
 
@@ -1521,10 +1459,6 @@ const styles = StyleSheet.create({
   },
   shortcuts: { gap: 10, paddingBottom: 2 },
   shortcut: {
-    backgroundColor: palette.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: palette.favoriteBorder,
     minHeight: 106,
     overflow: 'hidden',
   },
@@ -1612,10 +1546,6 @@ const styles = StyleSheet.create({
     minHeight: 62,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: palette.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: palette.line,
     paddingLeft: 12,
     paddingRight: 8,
     marginBottom: 8,
@@ -1633,7 +1563,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     fontWeight: '600',
-    color: palette.ink,
   },
   accountUsername: { fontSize: 13, lineHeight: 18, color: palette.muted },
   rowActions: {
@@ -1767,12 +1696,18 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   tabIndicator: {
-    width: 64,
+    width: 60,
     height: 32,
     borderRadius: 16,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 1,
+  },
+  materialPill: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   glassIndicator: {
     width: 52,
