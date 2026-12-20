@@ -45,6 +45,7 @@ const actionIcons: Record<string, IconName> = {
   复制银行卡号: 'copy',
   '复制 CVV': 'copy',
   复制便签正文: 'copy',
+  复制笔记正文: 'copy',
   复制验证码: 'copy',
   复制此历史密码: 'copy',
   显示密码: 'eye',
@@ -53,6 +54,7 @@ const actionIcons: Record<string, IconName> = {
   '隐藏 CVV': 'eyeOff',
   明文查看正文: 'eye',
   遮罩便签正文: 'eyeOff',
+  遮罩笔记正文: 'eyeOff',
 };
 
 export function Button({
@@ -73,6 +75,7 @@ export function Button({
   icon?: IconName;
 }) {
   const { currentTheme, preferences } = useTheme();
+  const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
   const isDark = currentTheme.dark;
   const opaque = preferences.reduceTransparency || preferences.glassQuality === 'eco';
@@ -105,10 +108,12 @@ export function Button({
           ? '#93C5FD'
           : '#1D4ED8'
     : danger
-      ? colors.danger
+      ? c.danger
       : secondary
-        ? colors.primary
-        : colors.onPrimary;
+        ? c.primary
+        : isGlass
+          ? '#FFFFFF'
+          : c.onPrimary;
 
   if (isGlass) {
     const idleBg = danger
@@ -133,7 +138,7 @@ export function Button({
           ? 'rgba(147, 197, 253, 0.35)'
           : 'rgba(255, 255, 255, 0.75)'
       : danger
-        ? colors.dangerBorder
+        ? c.dangerBorder
         : secondary
           ? isDark
             ? 'rgba(191, 219, 254, 0.24)'
@@ -222,17 +227,17 @@ export function Button({
         styles.button,
         {
           backgroundColor: danger
-            ? colors.dangerSurface
+            ? c.dangerSurface
             : selected
-              ? currentTheme.colors.primaryContainer
+              ? c.primaryContainer
               : secondary
-                ? currentTheme.colors.surfaceVariant
-                : currentTheme.colors.primary,
+                ? c.surfaceVariant
+                : c.primary,
           borderColor: danger
-            ? colors.dangerBorder
+            ? c.dangerBorder
             : selected || !secondary
-              ? currentTheme.colors.primary
-              : currentTheme.colors.line,
+              ? c.primary
+              : c.line,
         },
         (pressed || disabled) && styles.dim,
       ]}
@@ -263,6 +268,9 @@ export function Field({
   editable = true,
   placeholder,
   keyboardType,
+  returnKeyType,
+  onSubmitEditing,
+  maxHeight,
 }: {
   label: string;
   value: string;
@@ -272,6 +280,9 @@ export function Field({
   editable?: boolean;
   placeholder?: string;
   keyboardType?: TextInputProps['keyboardType'];
+  returnKeyType?: TextInputProps['returnKeyType'];
+  onSubmitEditing?: TextInputProps['onSubmitEditing'];
+  maxHeight?: number;
 }) {
   const [focused, setFocused] = useState(false);
   const { currentTheme } = useTheme();
@@ -302,15 +313,18 @@ export function Field({
                 : '#CBD5E1',
           },
           multiline && styles.multiline,
+          maxHeight ? { maxHeight } : null,
         ]}
         value={value}
         editable={editable}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        secureTextEntry={secret}
+        secureTextEntry={secret && !multiline}
         multiline={multiline}
         keyboardType={keyboardType}
+        returnKeyType={returnKeyType}
+        onSubmitEditing={onSubmitEditing}
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="off"
@@ -328,12 +342,14 @@ export function SectionHeading({
   title: string;
   icon: IconName;
 }) {
+  const { currentTheme } = useTheme();
+  const c = currentTheme.colors;
   return (
     <View style={styles.sectionHeading}>
-      <View style={styles.sectionIconWrap}>
-        <AppIcon name={icon} size={18} color={colors.primary} />
+      <View style={[styles.sectionIconWrap, { backgroundColor: c.favorite }]}>
+        <AppIcon name={icon} size={18} color={c.primary} />
       </View>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text style={[styles.sectionTitle, { color: c.ink }]}>{title}</Text>
     </View>
   );
 }

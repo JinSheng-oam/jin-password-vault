@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  Dimensions,
   PanResponder,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { AppIcon } from './icons';
@@ -57,7 +57,7 @@ export function DraggableGlassFab({
     }).start();
   }, [interacting, scale]);
 
-  const screen = Dimensions.get('window');
+  const screen = useWindowDimensions();
   const minX = -(screen.width - 176);
   const maxX = 8;
   const minY = -(screen.height - bottomOffset - 160);
@@ -69,32 +69,25 @@ export function DraggableGlassFab({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onStartShouldSetPanResponderCapture: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponderCapture: () => true,
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 8 || Math.abs(g.dy) > 8,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
-          movedRef.current = false;
+          movedRef.current = true;
           pressingRef.current = true;
-          draggingActiveRef.current = false;
+          draggingActiveRef.current = true;
           syncInteracting();
           feedback.light();
         },
         onPanResponderMove: (_, g) => {
-          if (!movedRef.current && (Math.abs(g.dx) > 10 || Math.abs(g.dy) > 10)) {
-            movedRef.current = true;
-            draggingActiveRef.current = true;
-          }
-          if (movedRef.current) {
-            const nextX = clamp(offset.current.x + g.dx, minX, maxX);
-            const nextY = clamp(offset.current.y + g.dy, minY, maxY);
-            pan.setValue({ x: nextX, y: nextY });
-          }
+          const nextX = clamp(offset.current.x + g.dx, minX, maxX);
+          const nextY = clamp(offset.current.y + g.dy, minY, maxY);
+          pan.setValue({ x: nextX, y: nextY });
         },
         onPanResponderRelease: (_, g) => {
           const didDrag =
-            movedRef.current || Math.abs(g.dx) > 10 || Math.abs(g.dy) > 10;
+            movedRef.current || Math.abs(g.dx) > 8 || Math.abs(g.dy) > 8;
           if (didDrag) {
             offset.current = {
               x: clamp(offset.current.x + g.dx, minX, maxX),
@@ -158,6 +151,13 @@ export function DraggableGlassFab({
     >
       <View
         style={[
+          styles.shadowWrap,
+          isGlass && !glassActive && styles.glassShadow,
+          !isGlass && styles.materialShadow,
+        ]}
+      >
+      <View
+        style={[
           styles.glassOuter,
           {
             borderWidth: glassActive ? 0 : 1,
@@ -165,8 +165,7 @@ export function DraggableGlassFab({
               ? 'rgba(191, 219, 254, 0.38)'
               : 'rgba(30, 64, 175, 0.35)',
           },
-          isGlass && !glassActive && styles.glassShadow,
-          !isGlass && { borderWidth: 0, borderRadius: 16, backgroundColor: buttonBg, elevation: 3 },
+          !isGlass && { borderWidth: 0, borderRadius: 16, backgroundColor: buttonBg },
         ]}
       >
         {isGlass && <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -219,6 +218,7 @@ export function DraggableGlassFab({
           <Text style={[styles.fabText, { color: contentColor }]}>{label}</Text>
         </Pressable>
       </View>
+      </View>
     </Animated.View>
   );
 }
@@ -228,6 +228,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 20,
     zIndex: 15,
+  },
+  shadowWrap: {
+    borderRadius: 24,
+  },
+  materialShadow: {
+    borderRadius: 16,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
   },
   glassOuter: {
     borderRadius: 24,
@@ -243,13 +254,6 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 6,
   },
-  activeGlassShadow: {
-    shadowColor: '#1E3A8A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.24,
-    shadowRadius: 16,
-    elevation: 10,
-  },
   fabInner: {
     minHeight: 48,
     paddingHorizontal: 18,
@@ -258,23 +262,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  materialFab: {
-    minHeight: 48,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 4,
-  },
   fabText: {
     fontSize: 15,
     fontWeight: '700',
   },
-  pressed: { opacity: 0.72 },
 });

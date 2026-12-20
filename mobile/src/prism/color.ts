@@ -297,7 +297,7 @@ const TONES = {
   },
   dark: {
     surface: 6,
-    surfaceBright: 24,
+    surfaceBright: 42,
     surfaceContainerLowest: 4,
     surfaceContainerLow: 10,
     surfaceContainer: 14,

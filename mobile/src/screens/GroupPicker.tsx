@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -149,18 +151,24 @@ export function GroupPicker({
         onRequestClose={closeModal}
       >
         <SafeAreaProvider>
-          <View style={s.scrim}>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+          <Pressable style={s.scrim} onPress={closeModal}>
             <SafeAreaView
               edges={['bottom', 'left', 'right']}
               style={[
                 s.sheet,
                 {
-                  backgroundColor: c.surface,
+                  backgroundColor: currentTheme.dark ? c.elevated : c.background,
                   borderTopColor: c.line,
+                  borderTopWidth: StyleSheet.hairlineWidth,
                   maxHeight: '82%',
                 },
               ]}
             >
+              <Pressable onPress={e => e.stopPropagation()} style={{ gap: 14, flexShrink: 1 }}>
               <View style={s.sheetHandle} />
               <Text style={[s.h2, { color: c.ink }]}>选择分组</Text>
 
@@ -195,6 +203,7 @@ export function GroupPicker({
                     accessibilityLabel="清空分组搜索"
                     hitSlop={8}
                     onPress={() => setSearch('')}
+                    style={({ pressed }) => [pressed && styles.pressed]}
                   >
                     <Text style={[styles.clearText, { color: c.primary }]}>
                       清空
@@ -320,9 +329,10 @@ export function GroupPicker({
                             accessibilityLabel={
                               (isExpanded ? '收起子分组 ' : '展开子分组 ') + label
                             }
+                            accessibilityState={{ expanded: isExpanded }}
                             hitSlop={8}
                             onPress={() => toggleExpand(item.doc._id)}
-                            style={styles.chevronBtn}
+                            style={({ pressed }) => [styles.chevronBtn, pressed && styles.pressed]}
                           >
                             <View
                               style={{
@@ -377,8 +387,10 @@ export function GroupPicker({
               </ScrollView>
 
               <Button secondary title="返回" onPress={closeModal} />
+              </Pressable>
             </SafeAreaView>
-          </View>
+          </Pressable>
+          </KeyboardAvoidingView>
         </SafeAreaProvider>
       </Modal>
     </View>

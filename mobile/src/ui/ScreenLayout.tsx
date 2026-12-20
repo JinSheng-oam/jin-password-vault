@@ -27,15 +27,18 @@ export function PageHeader({
   const { currentTheme } = useTheme();
   const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass' && !onBack;
+  const glassHeaderBg = currentTheme.dark
+    ? 'rgba(10, 15, 29, 0.72)'
+    : 'rgba(246, 249, 253, 0.78)';
 
   return (
     <View
       style={[
         styles.header,
         {
-          backgroundColor: isGlass ? 'transparent' : c.surface,
-          borderColor: isGlass ? 'transparent' : c.line,
-          borderBottomWidth: isGlass ? 0 : StyleSheet.hairlineWidth,
+          backgroundColor: isGlass ? glassHeaderBg : c.surface,
+          borderColor: isGlass ? c.glassStroke : c.line,
+          borderBottomWidth: StyleSheet.hairlineWidth,
         },
         onBack && styles.detailHeader,
       ]}

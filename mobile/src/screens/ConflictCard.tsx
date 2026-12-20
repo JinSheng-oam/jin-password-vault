@@ -17,9 +17,12 @@ export function ConflictCard({
 }) {
   const s = useAppStyles();
   const [docs, setDocs] = useState<(VaultDoc | null)[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showPlaintext, setShowPlaintext] = useState(false);
   useEffect(() => {
     setShowPlaintext(false);
+    setDocs([]);
+    setLoadFailed(false);
     let cancelled = false;
     Promise.all(
       conflict.entries.map(entry =>
@@ -33,7 +36,11 @@ export function ConflictCard({
           setDocs(values);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) {
+          setLoadFailed(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -87,7 +94,7 @@ export function ConflictCard({
           <Text style={s.label}>
             版本 {i + 1} ·{' '}
             {entry.doc
-              ? docs[i]?.title || docs[i]?.name || '读取中…'
+              ? docs[i]?.title || docs[i]?.name || (loadFailed ? '解密失败' : '读取中…')
               : '删除此记录'}
           </Text>
           {docs[i]?.username ? (
@@ -103,7 +110,7 @@ export function ConflictCard({
             title="使用此版本"
             onPress={() =>
               Alert.alert('确认选择？', '其他冲突版本将被当前选择替代。', [
-                { text: '取消' },
+                { text: '取消', style: 'cancel' },
                 {
                   text: '确认',
                   onPress: () => report(() => vault.resolve(conflict, i)),

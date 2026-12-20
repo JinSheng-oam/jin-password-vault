@@ -1,7 +1,7 @@
 import React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, AppState, BackHandler, DeviceEventEmitter, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, Text, ToastAndroid, View, findNodeHandle } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { syncOutcome } from '../../public/save-status';
 import { entryTags } from '../../public/entry-tags';
 import { computeTotp, core, native, vault } from "./vault";
@@ -29,6 +29,7 @@ import { GroupEditor } from './screens/GroupEditor'
 import { PasswordGenerator } from './screens/PasswordGenerator'
 import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
+import mobilePkg from '../package.json'
 import { SyncManagement } from './screens/SyncManagement'
 import { TotpScreen } from './screens/TotpScreen'
 import { AmbientBackdrop, BACKGROUND_PRESETS } from './ui/AmbientBackdrop'
@@ -36,6 +37,12 @@ import { DraggableGlassFab } from './ui/DraggableGlassFab'
 import { GlassParamControl } from './ui/GlassParamControl'
 import { WebdavPresetBar } from './ui/WebdavPresetBar'
 import { getGlassBottomLayout } from './ui/glassLayout';
+
+function showToast(message: string) {
+  if (Platform.OS === 'android' && ToastAndroid?.show) {
+    ToastAndroid.show(message, ToastAndroid.SHORT);
+  }
+}
 
 export function Main() {
   const s = useAppStyles();
@@ -57,8 +64,7 @@ export function Main() {
     setBackgroundDim,
     resetPreferences,
   } = useTheme();
-  const insets = useSafeAreaInsets();
-  const glassLayout = getGlassBottomLayout(insets.bottom);
+  const glassLayout = getGlassBottomLayout(0);
   const [hapticsEnabled, setHapticsEnabled] = useState(feedback.isEnabled());
   const [view, setView] = useState<VaultView>(vault.view());
   const [tab, setTab] = useState<Tab>('vault');
@@ -88,6 +94,7 @@ export function Main() {
   const lockScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [password, setPassword] = useState('');
   const [pairingCode, setPairingCode] = useState('');
+  const [pairingDraft, setPairingDraft] = useState('');
   const [createMode, setCreateMode] = useState<'connect' | 'create'>('connect');
   const [newMasterPassword, setNewMasterPassword] = useState('');
   const [newMasterConfirm, setNewMasterConfirm] = useState('');
@@ -649,15 +656,29 @@ export function Main() {
     });
   if (!view.unlocked) {
     const isSetup = (setup && !connecting) || Boolean(pairingCode);
+    const lockIsGlass = preferences.visualTheme === 'liquid-glass';
+    const lockBgPreset = preferences.backgroundPreset ?? 'default';
+    const lockShowBackdrop =
+      lockIsGlass ||
+      (lockBgPreset !== 'default' &&
+        (lockBgPreset !== 'custom' || Boolean(preferences.customBackgroundUri)));
     return (
       <KeyboardAvoidingView
         style={s.full}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <SafeAreaView
-          style={s.full}
+          style={[s.full, lockShowBackdrop && { backgroundColor: 'transparent' }]}
           onTouchStart={() => native.touch().catch(() => {})}
         >
+          {lockShowBackdrop ? (
+            <AmbientBackdrop
+              isDark={isDark}
+              preset={preferences.backgroundPreset}
+              customUri={preferences.customBackgroundUri}
+              dimOpacity={preferences.backgroundDim}
+            />
+          ) : null}
           <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
           <ScrollView
             ref={lockScroll}
@@ -871,10 +892,19 @@ export function Main() {
                     <Field
                       label="或直接粘贴配对码 (utpm-pair:...)"
                       placeholder="粘贴 utpm-pair: 开头的配对串"
-                      value=""
+                      value={pairingDraft}
                       onChange={val => {
-                        if (val.trim().startsWith('utpm-pair:')) {
-                          acceptPairingCode(val.trim());
+                        const trimmed = val.trim();
+                        if (trimmed.startsWith('utpm-pair:')) {
+                          setPairingDraft('');
+                          acceptPairingCode(trimmed);
+                        } else {
+                          setPairingDraft(val);
+                          if (trimmed.length > 0) {
+                            setError('配对码须以 utpm-pair: 开头');
+                          } else {
+                            setError('');
+                          }
                         }
                       }}
                     />
@@ -1051,6 +1081,12 @@ export function Main() {
                   placeholder="请输入开门主密码"
                   value={password}
                   secret
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    if (!working && password) {
+                      operate(() => vault.unlock(password));
+                    }
+                  }}
                   onChange={setPassword}
                 />
                 <Button
@@ -1096,7 +1132,7 @@ export function Main() {
                 />
               </View>
             )}
-            {error ? (
+            {error && !pairingCode ? (
               <View style={s.errorBanner}>
                 <AppIcon name="warning" size={18} color={C.danger} />
                 <Text accessibilityRole="alert" style={s.error}>
@@ -1220,11 +1256,11 @@ export function Main() {
             }
             onLock={() => report(() => vault.lock())}
           />
-          {view.error || view.conflicts.length > 0 ? (
+          {tab !== 'conflicts' && (view.error || view.conflicts.length > 0) ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={'查看同步状态，' + syncText}
-              style={[s.syncBanner, s.syncWarning]}
+              style={({ pressed }) => [s.syncBanner, s.syncWarning, pressed && s.dim]}
               onPress={() =>
                 setTab(view.conflicts.length ? 'conflicts' : 'settings')
               }
@@ -1294,7 +1330,7 @@ export function Main() {
       ) : tab === 'totp' ? (
         <TotpScreen
           accounts={summaries}
-          bottomPadding={glassLayout.listPaddingBottom}
+          bottomPadding={glassLayout.navOnlyPaddingBottom}
           groupLabel={groupId =>
             groupId ? groupMeta.get(groupId)?.path || '' : ''
           }
@@ -1338,7 +1374,8 @@ export function Main() {
                       accessibilityLabel={
                         isCollapsed ? '展开子分组' : '折叠子分组'
                       }
-                      hitSlop={8}
+                      accessibilityState={{ expanded: !isCollapsed }}
+                      hitSlop={10}
                       onPress={() =>
                         setExpandedGroups(prev => ({
                           ...prev,
@@ -1450,8 +1487,8 @@ export function Main() {
       ) : tab === 'conflicts' ? (
         <FlatList
           data={view.conflicts}
-          keyExtractor={conflict => conflict.id + core.stable(conflict.entries)}
-          contentContainerStyle={[s.content, { paddingBottom: glassLayout.listPaddingBottom }]}
+          keyExtractor={conflict => conflict.id}
+          contentContainerStyle={[s.content, { paddingBottom: glassLayout.navOnlyPaddingBottom }]}
           ListEmptyComponent={
             <View style={s.card}>
               <Text style={s.body}>没有待处理冲突。</Text>
@@ -1470,9 +1507,11 @@ export function Main() {
         />
       ) : (
         <ScrollView
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={[
             s.content,
-            { paddingBottom: glassLayout.listPaddingBottom },
+            { paddingBottom: glassLayout.navOnlyPaddingBottom },
           ]}
         >
           {/* 一级设置分类 1：安全与隐私 */}
@@ -1677,7 +1716,7 @@ export function Main() {
             </View>
 
             {view.epochTakeoverRequired ? (
-              <View style={{ marginVertical: 8 }}>
+              <View style={{ marginVertical: 8, gap: 10 }}>
                 <Text style={s.body}>
                   主设备已在原 WebDAV 目录更换主密码与同步代次，输入新主密码即可自动接管。
                 </Text>
@@ -1696,7 +1735,7 @@ export function Main() {
                       const submitted = takeoverPassword;
                       setTakeoverPassword('');
                       await vault.takeoverEpoch(submitted);
-                      ToastAndroid.show('已接管新主密码同步代次', ToastAndroid.SHORT);
+                      showToast('已接管新主密码同步代次');
                     })
                   }
                 />
@@ -1713,7 +1752,7 @@ export function Main() {
                   await vault.coordinator.syncNow();
                   const current = vault.view();
                   if (current.error) throw new Error(current.error);
-                  ToastAndroid.show(syncOutcome({...current, conflicts: current.conflicts.length}, view), ToastAndroid.SHORT);
+                  showToast(syncOutcome({...current, conflicts: current.conflicts.length}, view));
                 });
               }}
               onChangeServer={() => setChangeServerMode('change')}
@@ -1827,17 +1866,19 @@ export function Main() {
 
           <ApplicationUpdate />
 
-          <PrismCard gap={10}>
-            <PrismText variant="headline">Prism UI 组件库</PrismText>
-            <PrismText variant="footnote" color={prismScheme.onSurfaceVariant}>
-              按钮、输入框、开关与分段控件已接入 Prism；点击查看完整组件、四种配色风格与明暗预览。
-            </PrismText>
-            <Button
-              secondary
-              title="打开组件预览"
-              onPress={() => setPrismShowcaseOpen(true)}
-            />
-          </PrismCard>
+          {__DEV__ ? (
+            <PrismCard gap={10}>
+              <PrismText variant="headline">Prism UI 组件库</PrismText>
+              <PrismText variant="footnote" color={prismScheme.onSurfaceVariant}>
+                按钮、输入框、开关与分段控件已接入 Prism；点击查看完整组件、四种配色风格与明暗预览。
+              </PrismText>
+              <Button
+                secondary
+                title="打开组件预览"
+                onPress={() => setPrismShowcaseOpen(true)}
+              />
+            </PrismCard>
+          ) : null}
 
           {/* 一级设置分类 3：外观与主题 */}
           <PrismText
@@ -1868,14 +1909,18 @@ export function Main() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="选择 Material 3 Expressive 风格"
+                accessibilityState={{
+                  selected: preferences.visualTheme === 'material-expressive',
+                }}
                 onPress={() => {
                   feedback.light();
                   setVisualTheme('material-expressive');
                 }}
-                style={[
+                style={({ pressed }) => [
                   s.themePreviewCard,
                   preferences.visualTheme === 'material-expressive' &&
                     s.themePreviewCardActive,
+                  pressed && s.dim,
                 ]}
               >
                 <View style={s.themePreviewHeader}>
@@ -1925,14 +1970,18 @@ export function Main() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="选择 Liquid Glass 风格"
+                accessibilityState={{
+                  selected: preferences.visualTheme === 'liquid-glass',
+                }}
                 onPress={() => {
                   feedback.light();
                   setVisualTheme('liquid-glass');
                 }}
-                style={[
+                style={({ pressed }) => [
                   s.themePreviewCard,
                   preferences.visualTheme === 'liquid-glass' &&
                     s.themePreviewCardActive,
+                  pressed && s.dim,
                 ]}
               >
                 <View style={s.themePreviewHeader}>
@@ -2094,15 +2143,19 @@ export function Main() {
                       key={item.id}
                       accessibilityRole="button"
                       accessibilityLabel={`选择背景 ${displayLabel}`}
+                      accessibilityState={{ selected }}
                       onPress={() => {
                         feedback.light();
                         setBackgroundPreset(item.id);
                       }}
-                      style={{
-                        width: 78,
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
+                      style={({ pressed }) => [
+                        {
+                          width: 78,
+                          alignItems: 'center',
+                          gap: 6,
+                        },
+                        pressed && s.dim,
+                      ]}
                     >
                       <View
                         style={{
@@ -2176,10 +2229,11 @@ export function Main() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="选择自定义背景图片"
+                  accessibilityState={{ selected: activeBgPreset === 'custom' }}
                   onPress={() => {
                     feedback.light();
                     if (typeof native.pickBackgroundImage !== 'function') {
-                      ToastAndroid.show('当前版本暂不支持选择图片', ToastAndroid.SHORT);
+                      showToast('当前版本暂不支持选择图片');
                       return;
                     }
                     native
@@ -2187,21 +2241,23 @@ export function Main() {
                       .then(uri => {
                         if (uri) {
                           setCustomBackground(uri);
-                          ToastAndroid.show('已更换自定义背景', ToastAndroid.SHORT);
+                          showToast('已更换自定义背景');
                         }
                       })
                       .catch(err => {
-                        ToastAndroid.show(
+                        showToast(
                           err instanceof Error ? err.message : '选择图片失败',
-                          ToastAndroid.SHORT,
                         );
                       });
                   }}
-                  style={{
-                    width: 78,
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
+                  style={({ pressed }) => [
+                    {
+                      width: 78,
+                      alignItems: 'center',
+                      gap: 6,
+                    },
+                    pressed && s.dim,
+                  ]}
                 >
                   <View
                     style={{
@@ -2272,10 +2328,10 @@ export function Main() {
                             .then(uri => {
                               if (uri) {
                                 setCustomBackground(uri);
-                                ToastAndroid.show('已更换自定义背景', ToastAndroid.SHORT);
+                                showToast('已更换自定义背景');
                               }
                             })
-                            .catch(() => ToastAndroid.show('选择图片失败', ToastAndroid.SHORT));
+                            .catch(() => showToast('选择图片失败'));
                         }}
                       />
                     </View>
@@ -2398,7 +2454,7 @@ export function Main() {
           {/* 精简版关于信息 */}
           <View style={{ alignItems: 'center', marginTop: 8, gap: 2 }}>
             <Text style={[s.footnote, { marginTop: 0, fontWeight: '600' }]}>
-              墨匣 v2.4.2
+              墨匣 v{mobilePkg.version}
             </Text>
             <Text style={[s.footnote, { marginTop: 0 }]}>
               AES-256-GCM 本地零知识加密 · WebDAV 多端同步
@@ -2469,7 +2525,13 @@ export function Main() {
           animationType="slide"
           onRequestClose={() => setPrismShowcaseOpen(false)}
         >
-          <PrismShowcase />
+          <SafeAreaView style={s.full}>
+            <PageHeader
+              title="Prism UI 组件库"
+              onBack={() => setPrismShowcaseOpen(false)}
+            />
+            <PrismShowcase />
+          </SafeAreaView>
         </Modal>
       ) : null}
     </SafeAreaView>

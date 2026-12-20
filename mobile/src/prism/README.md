@@ -69,9 +69,9 @@ export default PrismShowcase;
 
 以下现有模块已改用 Prism 组件：
 
-- `src/ui/controls.tsx`：`Button` → `PrismButton`、`Field` → `PrismTextField`、`SectionHeading` → `PrismText` + 主题色；所有使用这些控件的页面（解锁/配对、设置、账号/分组编辑、同步管理、恢复备份、自建服务器、密码生成器等）自动切换为 Prism 外观。
-- `Switch`：`Main.tsx`、`AccountEditor.tsx`、`ChangeServerModal.tsx`、`SelfhostModal.tsx`、`PasswordGeneratorControls.tsx` 已从 React Native `Switch` 迁移为 `PrismSwitch`（保留 `onValueChange` 兼容别名）。
-- `VaultHome.tsx`：筛选 Chips 改用 `PrismChip`，保持 `筛选…` 无障碍标签与点击反馈。
+- `src/ui/controls.tsx`：`Button`、`Field`、`SectionHeading` 通过 `useTheme()` 动态跟随当前主题色（保留 Liquid Glass 折射与 Material 外观，未替换为 `PrismButton` / `PrismTextField`）。
+- `Switch`：`Main.tsx`、`AccountEditor.tsx`、`ChangeServerModal.tsx`、`SelfhostModal.tsx`、`PasswordGeneratorControls.tsx` 使用 `src/ui/GlassSwitch.tsx`（保留 `onValueChange` 兼容别名）。
+- `VaultHome.tsx` / `Main.tsx`：卡片与标题/筛选 Chips 使用 `PrismCard`、`PrismText`、`PrismChip`；`PrismShowcase` 仅在 `__DEV__` 下从设置页入口打开。
 
 ## 验证
 

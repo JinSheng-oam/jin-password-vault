@@ -3,7 +3,9 @@
 
 import React from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { PrismButton } from './Button';
 import { withAlpha } from './color';
 import { PrismText } from './PrismText';
@@ -40,6 +43,10 @@ export function PrismSheet({
   testID,
 }: PrismSheetProps) {
   const { scheme, radii, spacing } = usePrismTheme();
+  const insets = React.useContext(
+    SafeAreaInsetsContext ?? React.createContext<{ bottom?: number } | null>(null),
+  );
+  const bottomInset = insets?.bottom ?? 0;
   const sheetBackground =
     scheme.brightness === 'dark'
       ? scheme.surfaceContainerHigh
@@ -65,14 +72,18 @@ export function PrismSheet({
       statusBarTranslucent
       onRequestClose={onRequestClose}
     >
-      <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Pressable
           style={[
             StyleSheet.absoluteFill,
             { backgroundColor: withAlpha(scheme.scrim, 0.42) },
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="关闭面板"
+          accessibilityRole={dismissOnBackdropPress ? 'button' : undefined}
+          accessibilityLabel={dismissOnBackdropPress ? '关闭面板' : undefined}
+          accessible={dismissOnBackdropPress}
           disabled={!dismissOnBackdropPress}
           onPress={dismissOnBackdropPress ? onRequestClose : undefined}
         />
@@ -86,7 +97,7 @@ export function PrismSheet({
               borderTopRightRadius: radii.sheet,
               paddingHorizontal: spacing.xl,
               paddingTop: 10,
-              paddingBottom: 28,
+              paddingBottom: Math.max(20, bottomInset + 12),
               maxHeight: '88%',
               gap: spacing.md,
             },
@@ -116,7 +127,7 @@ export function PrismSheet({
           {body}
           {footer ? <View style={{ gap: spacing.sm }}>{footer}</View> : null}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

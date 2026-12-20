@@ -3,8 +3,11 @@
 
 import React from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
   type StyleProp,
@@ -63,7 +66,8 @@ export function PrismDialog({
       statusBarTranslucent
       onRequestClose={onRequestClose}
     >
-      <View
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={[
           styles.overlay,
           {
@@ -74,8 +78,9 @@ export function PrismDialog({
       >
         <Pressable
           style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel="关闭对话框"
+          accessibilityRole={dismissOnBackdropPress ? 'button' : undefined}
+          accessibilityLabel={dismissOnBackdropPress ? '关闭对话框' : undefined}
+          accessible={dismissOnBackdropPress}
           disabled={!dismissOnBackdropPress}
           onPress={dismissOnBackdropPress ? onRequestClose : undefined}
         />
@@ -86,6 +91,7 @@ export function PrismDialog({
             {
               width: '100%',
               maxWidth: 380,
+              maxHeight: '86%',
               backgroundColor: cardBackground,
               borderRadius: radii.sheet,
               padding: spacing.xxl,
@@ -102,16 +108,22 @@ export function PrismDialog({
           <PrismText variant="title" align="center">
             {title}
           </PrismText>
-          {message ? (
-            <PrismText
-              variant="callout"
-              color={scheme.onSurfaceVariant}
-              align="center"
-            >
-              {message}
-            </PrismText>
-          ) : null}
-          {children}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: spacing.md }}
+          >
+            {message ? (
+              <PrismText
+                variant="callout"
+                color={scheme.onSurfaceVariant}
+                align="center"
+              >
+                {message}
+              </PrismText>
+            ) : null}
+            {children}
+          </ScrollView>
           <View style={[styles.actions, { marginTop: spacing.sm }]}>
             {resolvedActions.map((action, index) => (
               <PrismButton
@@ -126,7 +138,7 @@ export function PrismDialog({
             ))}
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

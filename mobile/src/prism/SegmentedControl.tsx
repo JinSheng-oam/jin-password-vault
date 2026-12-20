@@ -122,7 +122,7 @@ export function PrismSegmentedControl<T extends string | number = string>({
         return (
           <Pressable
             key={String(option.value)}
-            accessibilityRole="button"
+            accessibilityRole="tab"
             accessibilityLabel={option.accessibilityLabel ?? option.label}
             accessibilityState={{ selected, disabled: itemDisabled }}
             disabled={itemDisabled}
@@ -131,7 +131,7 @@ export function PrismSegmentedControl<T extends string | number = string>({
                 onChange?.(option.value);
               }
             }}
-            style={styles.segment}
+            style={({ pressed }) => [styles.segment, !selected && pressed && { opacity: 0.65 }]}
           >
             {option.icon}
             <PrismText

@@ -18,7 +18,7 @@ export function WebdavPresetBar({
   const s = useAppStyles();
   const active = detectWebdavPreset(url);
   return (
-    <View>
+    <View style={{ gap: 8 }}>
       <View style={s.presetRow}>
         {WEBDAV_PRESETS.map(preset => {
           const selected = active?.key === preset.key;
@@ -29,9 +29,14 @@ export function WebdavPresetBar({
               disabled={disabled}
               accessibilityState={{ selected, disabled }}
               onPress={() => onSelect(preset)}
-              style={[s.presetChip, selected && s.presetChipActive]}
+              style={({ pressed }) => [
+                s.presetChip,
+                selected && s.presetChipActive,
+                (disabled || pressed) && s.dim,
+              ]}
             >
               <Text
+                numberOfLines={1}
                 style={[s.presetChipText, selected && s.presetChipTextActive]}
               >
                 {preset.name}

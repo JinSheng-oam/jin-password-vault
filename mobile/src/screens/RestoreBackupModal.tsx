@@ -42,6 +42,7 @@ export function RestoreBackupModal({
           editable={!restoring}
           onChange={value => { setBackupText(value); setPreview(null); }}
           multiline
+          maxHeight={180}
         />
         <Field
           label="备份库主密码"
@@ -74,6 +75,7 @@ export function RestoreBackupModal({
                 close();
                 setBackupText('');
                 setPassword('');
+                setPreview(null);
                 Alert.alert(
                   '恢复成功',
                   `恢复完成，本机密码库现有 ${count} 个账号。`,

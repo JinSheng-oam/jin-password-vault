@@ -69,14 +69,19 @@ export function GroupEditor({
           onPress={() => {
             feedback.medium();
             Alert.alert('删除分组？', '分组必须没有账号和子分组。', [
-              { text: '取消' },
+              { text: '取消', style: 'cancel' },
               {
                 text: '删除',
                 style: 'destructive',
                 onPress: () =>
                   report(async () => {
-                    await vault.remove(original);
-                    close();
+                    setSaving(true);
+                    try {
+                      await vault.remove(original);
+                      close();
+                    } finally {
+                      setSaving(false);
+                    }
                   }),
               },
             ]);

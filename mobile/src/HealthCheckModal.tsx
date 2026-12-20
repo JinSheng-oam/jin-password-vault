@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -17,7 +17,7 @@ import {
   type VaultHealthReport,
 } from './healthCheck';
 import { vault } from './vault';
-import { colors as C } from './ui/theme';
+import { useTheme, type SemanticColors } from './ui/theme';
 import { AppIcon } from './ui/icons';
 import { PageHeader } from './ui/ScreenLayout';
 import { feedback } from './ui/feedback';
@@ -35,27 +35,36 @@ export function HealthCheckModal({
   onLocateAccount,
   docs,
 }: HealthCheckModalProps) {
+  const { currentTheme } = useTheme();
+  const C = currentTheme.colors;
+  const styles = useMemo(() => createStyles(C), [C]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<VaultHealthReport | null>(null);
   const [filter, setFilter] = useState<'all' | HealthIssueType>('all');
   const [decryptedAccounts, setDecryptedAccounts] = useState<VaultDoc[]>([]);
+  const runIdRef = useRef(0);
 
   const runAnalysis = async () => {
     if (!visible) {
       return;
     }
+    const runId = ++runIdRef.current;
     setLoading(true);
     setError('');
     try {
       const decrypted = await vault.decryptAllAccounts();
+      if (runId !== runIdRef.current) return;
       setDecryptedAccounts(decrypted);
       const rep = analyzeVaultHealth(decrypted);
       setReport(rep);
     } catch (e) {
+      if (runId !== runIdRef.current) return;
       setError(e instanceof Error ? e.message : '健康检查分析失败');
     } finally {
-      setLoading(false);
+      if (runId === runIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -63,9 +72,14 @@ export function HealthCheckModal({
     if (visible) {
       runAnalysis();
     } else {
+      runIdRef.current += 1;
+      setLoading(false);
       setReport(null);
       setFilter('all');
     }
+    return () => {
+      runIdRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -91,6 +105,19 @@ export function HealthCheckModal({
         return C.danger;
       default:
         return C.primary;
+    }
+  };
+
+  const getScoreBadgeTextColor = (level?: VaultHealthReport['level']) => {
+    if (!currentTheme.dark) return C.onPrimary;
+    switch (level) {
+      case 'excellent':
+      case 'good':
+      case 'warning':
+      case 'danger':
+        return '#0B1220';
+      default:
+        return C.onPrimary;
     }
   };
 
@@ -124,7 +151,7 @@ export function HealthCheckModal({
                 accessibilityRole="button"
                 accessibilityLabel="重新检测"
                 onPress={runAnalysis}
-                style={styles.retryBtn}
+                style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
               >
                 <Text style={styles.retryBtnText}>重新检测</Text>
               </Pressable>
@@ -162,7 +189,12 @@ export function HealthCheckModal({
                             { backgroundColor: getScoreColor(report.level) },
                           ]}
                         >
-                          <Text style={styles.levelBadgeText}>
+                          <Text
+                            style={[
+                              styles.levelBadgeText,
+                              { color: getScoreBadgeTextColor(report.level) },
+                            ]}
+                          >
                             {report.levelLabel}
                           </Text>
                         </View>
@@ -198,7 +230,11 @@ export function HealthCheckModal({
                             accessibilityState={{ selected }}
                             hitSlop={6}
                             onPress={() => setFilter(c.id as typeof filter)}
-                            style={[styles.chip, selected && styles.chipActive]}
+                            style={({ pressed }) => [
+                              styles.chip,
+                              selected && styles.chipActive,
+                              pressed && styles.pressed,
+                            ]}
                           >
                             <Text
                               style={[
@@ -276,7 +312,7 @@ export function HealthCheckModal({
                         accessibilityLabel={'修改 ' + item.title}
                         hitSlop={6}
                         onPress={() => handleFixIssue(item)}
-                        style={styles.fixBtn}
+                        style={({ pressed }) => [styles.fixBtn, pressed && styles.pressed]}
                       >
                         <Text style={styles.fixBtnText}>立即修改</Text>
                       </Pressable>
@@ -294,10 +330,11 @@ export function HealthCheckModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: SemanticColors) {
+  return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: C.bg,
+    backgroundColor: C.background,
   },
   content: {
     flex: 1,
@@ -505,9 +542,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: C.ink,
   },
-  emptySubtitle: {
-    marginTop: 4,
-    fontSize: 13,
-    color: C.muted,
+  pressed: {
+    opacity: 0.68,
   },
-});
+  });
+}

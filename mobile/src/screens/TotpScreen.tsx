@@ -491,13 +491,14 @@ export function TotpScreen({
                 accessibilityLabel="清空搜索"
                 hitSlop={8}
                 onPress={() => setQuery('')}
-                style={[
+                style={({ pressed }) => [
                   styles.clearBtn,
                   {
                     backgroundColor: isDark
                       ? 'rgba(148, 163, 184, 0.2)'
                       : c.soft,
                   },
+                  pressed && styles.pressed,
                 ]}
               >
                 <Text style={[styles.clearText, { color: c.ink }]}>清空</Text>
@@ -509,9 +510,11 @@ export function TotpScreen({
             <View style={styles.filterRow}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`筛选全部，共 ${totpAccounts.length} 条`}
                 accessibilityState={{ selected: filterMode === 'all' }}
+                hitSlop={4}
                 onPress={() => setFilterMode('all')}
-                style={[
+                style={({ pressed }) => [
                   styles.filterChip,
                   {
                     backgroundColor:
@@ -519,12 +522,13 @@ export function TotpScreen({
                     borderColor:
                       filterMode === 'all' ? c.primary : surfaceBorder,
                   },
+                  pressed && styles.pressed,
                 ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: filterMode === 'all' ? '#FFFFFF' : c.muted },
+                    { color: filterMode === 'all' ? c.onPrimary : c.muted },
                   ]}
                 >
                   全部 {totpAccounts.length}
@@ -532,9 +536,11 @@ export function TotpScreen({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`筛选收藏，共 ${favoriteCount} 条`}
                 accessibilityState={{ selected: filterMode === 'favorite' }}
+                hitSlop={4}
                 onPress={() => setFilterMode('favorite')}
-                style={[
+                style={({ pressed }) => [
                   styles.filterChip,
                   {
                     backgroundColor:
@@ -542,17 +548,18 @@ export function TotpScreen({
                     borderColor:
                       filterMode === 'favorite' ? c.primary : surfaceBorder,
                   },
+                  pressed && styles.pressed,
                 ]}
               >
                 <AppIcon
                   name={filterMode === 'favorite' ? 'starFilled' : 'star'}
                   size={12}
-                  color={filterMode === 'favorite' ? '#FFFFFF' : '#F59E0B'}
+                  color={filterMode === 'favorite' ? c.onPrimary : '#F59E0B'}
                 />
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: filterMode === 'favorite' ? '#FFFFFF' : c.muted },
+                    { color: filterMode === 'favorite' ? c.onPrimary : c.muted },
                   ]}
                 >
                   收藏 {favoriteCount}
@@ -567,6 +574,8 @@ export function TotpScreen({
         data={filtered}
         keyExtractor={item => item._id}
         renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={[
           styles.list,
           { paddingBottom: bottomPadding },
@@ -614,8 +623,10 @@ export function TotpScreen({
                   pressed && styles.pressed,
                 ]}
               >
-                <AppIcon name="plus" size={16} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>新建账号</Text>
+                <AppIcon name="plus" size={16} color={c.onPrimary} />
+                <Text style={[styles.primaryBtnText, { color: c.onPrimary }]}>
+                  新建账号
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -642,7 +653,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 14,
     borderWidth: 1,
@@ -684,7 +696,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 30,
+    minHeight: 34,
+    paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 999,
     borderWidth: 1,
@@ -777,7 +790,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    height: 24,
+    minHeight: 24,
+    paddingVertical: 3,
     borderRadius: 999,
     paddingHorizontal: 9,
   },
@@ -820,7 +834,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 28,
+    minHeight: 28,
+    paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 999,
   },
@@ -867,7 +882,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 42,
+    minHeight: 42,
+    paddingVertical: 10,
     paddingHorizontal: 22,
     borderRadius: 12,
   },

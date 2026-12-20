@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Dimensions,
   Easing,
   findNodeHandle,
   FlatList,
@@ -14,11 +13,15 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { VaultDoc } from '../public-types';
-import { colors, radius, sizing, spacing, useTheme } from './ui/theme';
+import { colors as fallbackColors, radius, sizing, spacing, useTheme } from './ui/theme';
+
+const FallbackInsetsContext = React.createContext<{ bottom?: number } | null>(null);
+const SafeInsetsContext = SafeAreaInsetsContext ?? FallbackInsetsContext;
 import { AppIcon } from './ui/icons';
 import type { IconName } from './ui/icons';
 import { feedback } from './ui/feedback';
@@ -29,7 +32,6 @@ import { QmLiquidGlassView } from './ui/QmLiquidGlassView';
 import { PrismCard, PrismChip, PrismText, usePrismTheme } from './prism';
 import { getGlassBottomLayout } from './ui/glassLayout';
 
-const palette = { ...colors, navy: colors.primary, teal: colors.accent };
 export type VaultTab = 'vault' | 'totp' | 'groups' | 'settings' | 'conflicts';
 
 function AccountAvatar({
@@ -39,57 +41,66 @@ function AccountAvatar({
   account: VaultDoc;
   large?: boolean;
 }) {
+  const { currentTheme } = useTheme();
+  const c = currentTheme.colors;
+  const isDark = currentTheme.dark;
   const title = (account.title || '').toLowerCase();
   let host = '';
   try {
     host = new URL(account.link || '').hostname.toLowerCase();
   } catch (_) {}
   let icon: IconName = 'user';
-  let background: string = '#EEF5FF';
-  let color: string = palette.navy;
+  let background: string = isDark ? 'rgba(96, 165, 250, 0.18)' : c.favorite;
+  let color: string = c.primary;
+  let borderColor: string | undefined;
   if (account.templateType === 'card') {
     icon = 'key';
-    background = '#E6F4F1';
-    color = '#08735B';
+    background = isDark ? 'rgba(45, 212, 191, 0.18)' : '#E6F4F1';
+    color = isDark ? '#5EEAD4' : '#08735B';
   } else if (account.templateType === 'note') {
     icon = 'edit';
-    background = '#FEF3C7';
-    color = '#B45309';
+    background = isDark ? 'rgba(251, 191, 36, 0.2)' : '#FEF3C7';
+    color = isDark ? '#FCD34D' : '#B45309';
   } else if (account.templateType === 'identity') {
     icon = 'user';
-    background = '#EDE9FE';
-    color = '#5B21B6';
+    background = isDark ? 'rgba(167, 139, 250, 0.2)' : '#EDE9FE';
+    color = isDark ? '#C4B5FD' : '#5B21B6';
   } else if (
     host === 'github.com' ||
     host.endsWith('.github.com') ||
     title === 'github'
   ) {
     icon = 'github';
-    background = '#171717';
-    color = '#FFFFFF';
+    background = isDark ? '#E2E8F0' : '#171717';
+    color = isDark ? '#0F172A' : '#FFFFFF';
+    borderColor = isDark ? 'rgba(255, 255, 255, 0.12)' : undefined;
   } else if (
     host === 'notion.so' ||
     host.endsWith('.notion.so') ||
     title === 'notion'
   ) {
     icon = 'notion';
-    background = '#F1F5F9';
+    background = isDark ? '#F1F5F9' : '#F1F5F9';
     color = '#171717';
   } else if (/邮箱|邮件|mail/.test(title)) {
     icon = 'mail';
-    background = '#1685FF';
+    background = isDark ? '#2563EB' : '#1685FF';
     color = '#FFFFFF';
   } else if (/nas|服务器/.test(title)) {
     icon = 'server';
-    background = palette.navy;
-    color = '#FFFFFF';
+    background = c.primary;
+    color = c.onPrimary;
   }
   return (
     <View
       style={[
         styles.avatar,
         large && styles.largeAvatar,
-        { backgroundColor: background },
+        {
+          backgroundColor: background,
+          borderWidth: borderColor ? 1 : 0,
+          borderColor,
+        },
       ]}
     >
       <AppIcon name={icon} size={large ? 24 : 20} color={color} />
@@ -105,15 +116,9 @@ export function VaultTabs({
   onChange: (tab: VaultTab) => void;
 }) {
   const { currentTheme, preferences } = useTheme();
-  let insetsBottom = 0;
-  try {
-    const insets = useSafeAreaInsets?.();
-    if (insets && typeof insets.bottom === 'number') {
-      insetsBottom = insets.bottom;
-    }
-  } catch {
-    // fallback if context is missing
-  }
+  const windowDims = useWindowDimensions();
+  const insets = useContext(SafeInsetsContext);
+  const insetsBottom = insets?.bottom ?? 0;
   const glassLayout = getGlassBottomLayout(insetsBottom);
 
   const tabs: {
@@ -129,7 +134,9 @@ export function VaultTabs({
   ];
 
   const tabList: VaultTab[] = useMemo(() => ['vault', 'totp', 'groups', 'settings'], []);
-  const currentIndex = Math.max(0, tabList.indexOf(tab));
+  const rawIndex = tabList.indexOf(tab);
+  const hasActiveTab = rawIndex >= 0;
+  const currentIndex = Math.max(0, rawIndex);
 
   const switchTab = useCallback(
     (nextTab: VaultTab) => {
@@ -143,7 +150,7 @@ export function VaultTabs({
 
   const [capsuleLayout, setCapsuleLayout] = useState<{ x: number; width: number }>({
     x: 20,
-    width: Math.max(240, Dimensions.get('window').width - 40),
+    width: Math.max(240, windowDims.width - 40),
   });
 
   const innerPadding = 10;
@@ -331,7 +338,7 @@ export function VaultTabs({
         reduceTransparency={preferences.reduceTransparency}
         bottomInset={glassLayout.navBottom}
         lensX={lensX}
-        lensWidth={lensWidth}
+        lensWidth={hasActiveTab ? lensWidth : 0}
         railWidth={capsuleLayout.width}
         interacting={navInteracting}
       >
@@ -373,6 +380,9 @@ export interface VaultHomeProps {
 export function VaultHome(props: VaultHomeProps) {
   const { currentTheme, preferences } = useTheme();
   const { radii: prismRadii } = usePrismTheme();
+  const windowDims = useWindowDimensions();
+  const insets = useContext(SafeInsetsContext);
+  const insetsBottom = insets?.bottom ?? 0;
   const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
   const hasCustomOrPresetBg =
@@ -383,7 +393,7 @@ export function VaultHome(props: VaultHomeProps) {
   // The screen itself is hosted inside Main's SafeAreaView; the tab bar owns
   // the device bottom inset. Keep this fallback testable outside a provider.
   const glassLayout = getGlassBottomLayout(0);
-  const [width, setWidth] = useState(390);
+  const [width, setWidth] = useState(() => windowDims.width || 390);
   const [searchFocused, setSearchFocused] = useState(false);
   const [topPanelHeight, setTopPanelHeight] = useState(118);
   const [searchRect, setSearchRect] = useState<{
@@ -454,17 +464,17 @@ export function VaultHome(props: VaultHomeProps) {
       }}
       style={({ pressed }) => [
         card ? styles.cardStar : styles.moreMenuActionButton,
-        account.favorite && !card && styles.favoriteActiveBtn,
+        account.favorite && !card && { backgroundColor: c.accentSurface },
         pressed && styles.pressed,
       ]}
     >
       {props.busyFavorite === account._id ? (
-        <ActivityIndicator size="small" color={palette.teal} />
+        <ActivityIndicator size="small" color={c.accent} />
       ) : (
         <AppIcon
           name={account.favorite ? 'starFilled' : 'star'}
           size={card ? 17 : 20}
-          color={account.favorite ? palette.teal : palette.muted}
+          color={account.favorite ? c.accent : c.muted}
         />
       )}
     </Pressable>
@@ -539,9 +549,9 @@ export function VaultHome(props: VaultHomeProps) {
           <View
             style={[
               styles.countBadge,
-              isGlass && {
-                backgroundColor: glassSurfaceBg,
-                borderColor: glassBorderColor,
+              {
+                backgroundColor: isGlass ? glassSurfaceBg : c.favorite,
+                borderColor: isGlass ? glassBorderColor : c.favoriteBorder,
               },
             ]}
           >
@@ -559,17 +569,23 @@ export function VaultHome(props: VaultHomeProps) {
             onPress={props.onSyncDetails}
             style={({ pressed }) => [
               styles.syncPill,
-              isGlass && {
-                backgroundColor: glassSurfaceBg,
-                borderColor: glassBorderColor,
+              {
+                backgroundColor: isGlass ? glassSurfaceBg : c.soft,
+                borderColor: isGlass ? glassBorderColor : c.line,
               },
-              syncSynced && styles.syncSuccess,
-              props.syncWarning && styles.syncWarningPill,
+              syncSynced && {
+                backgroundColor: c.accentSurface,
+                borderColor: c.accentBorder,
+              },
+              props.syncWarning && {
+                backgroundColor: c.dangerSurface,
+                borderColor: c.dangerBorder,
+              },
               pressed && styles.pressed,
             ]}
           >
             {props.syncing ? (
-              <ActivityIndicator size="small" color={palette.teal} />
+              <ActivityIndicator size="small" color={c.accent} />
             ) : (
               <AppIcon
                 name={
@@ -580,15 +596,16 @@ export function VaultHome(props: VaultHomeProps) {
                     : 'cloud'
                 }
                 size={15}
-                color={props.syncWarning ? palette.danger : palette.teal}
+                color={props.syncWarning ? c.danger : c.accent}
               />
             )}
             <Text
               numberOfLines={1}
               style={[
                 styles.syncText,
-                syncSynced && styles.syncSuccessText,
-                props.syncWarning && styles.warning,
+                { color: c.muted },
+                syncSynced && { color: c.accent },
+                props.syncWarning && { color: c.danger },
               ]}
             >
               {syncLabel}
@@ -603,14 +620,14 @@ export function VaultHome(props: VaultHomeProps) {
               onPress={props.onOpenHealthCheck}
               style={({ pressed }) => [
                 styles.iconButton,
-                isGlass && {
-                  backgroundColor: glassSurfaceBg,
-                  borderColor: glassBorderColor,
+                {
+                  backgroundColor: isGlass ? glassSurfaceBg : c.soft,
+                  borderColor: isGlass ? glassBorderColor : c.line,
                 },
                 pressed && styles.pressed,
               ]}
             >
-              <AppIcon name="shield" size={18} color={palette.teal} />
+              <AppIcon name="shield" size={18} color={c.accent} />
             </Pressable>
           ) : null}
 
@@ -624,9 +641,9 @@ export function VaultHome(props: VaultHomeProps) {
             }}
             style={({ pressed }) => [
               styles.iconButton,
-              isGlass && {
-                backgroundColor: glassSurfaceBg,
-                borderColor: glassBorderColor,
+              {
+                backgroundColor: isGlass ? glassSurfaceBg : c.soft,
+                borderColor: isGlass ? glassBorderColor : c.line,
               },
               pressed && styles.pressed,
             ]}
@@ -702,9 +719,13 @@ export function VaultHome(props: VaultHomeProps) {
             accessibilityLabel="清空搜索"
             hitSlop={8}
             onPress={() => props.onQueryChange('')}
-            style={styles.clearBtn}
+            style={({ pressed }) => [
+              styles.clearBtn,
+              { backgroundColor: c.line },
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.clearBtnText}>清空</Text>
+            <Text style={[styles.clearBtnText, { color: c.ink }]}>清空</Text>
           </Pressable>
         ) : null}
       </View>
@@ -768,7 +789,7 @@ export function VaultHome(props: VaultHomeProps) {
         keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
-            refreshing={false}
+            refreshing={props.syncing}
             onRefresh={props.onRefresh}
             progressViewOffset={isGlass ? topPanelHeight : 0}
             colors={[c.primary]}
@@ -920,25 +941,33 @@ export function VaultHome(props: VaultHomeProps) {
             </View>
 
             {props.query.trim() ? (
-              <Text style={styles.resultCaption}>
+              <Text style={[styles.resultCaption, { color: c.muted }]}>
                 找到 {props.accounts.length} 个账号
               </Text>
             ) : null}
           </View>
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <View style={styles.emptyIconWrap}>
-              <AppIcon name="folder" size={32} color={palette.navy} />
+          <View
+            style={[
+              styles.empty,
+              {
+                backgroundColor: isGlass ? glassSurfaceBg : c.surface,
+                borderColor: isGlass ? glassBorderColor : c.line,
+              },
+            ]}
+          >
+            <View style={[styles.emptyIconWrap, { backgroundColor: c.favorite }]}>
+              <AppIcon name="folder" size={32} color={c.primary} />
             </View>
-            <Text style={styles.emptyTitle}>
+            <Text style={[styles.emptyTitle, { color: c.ink }]}>
               {props.query.trim()
                 ? '没有找到账号'
                 : props.favoritesOnly
                 ? '还没有收藏账号'
                 : '这里还没有账号'}
             </Text>
-            <Text style={styles.emptyText}>
+            <Text style={[styles.emptyText, { color: c.muted }]}>
               {props.query.trim()
                 ? '试试名称、用户名、网址或分组。'
                 : props.favoritesOnly
@@ -1103,7 +1132,7 @@ export function VaultHome(props: VaultHomeProps) {
             },
             currentTheme.dark ? styles.glassSearchShadowDark : styles.glassSearchShadow,
           ]}
-          cornerRadius={24}
+          cornerRadius={Math.round(searchRect.height / 2)}
           refractionHeight={preferences.glassQuality === 'enhanced' ? 20 : 15}
           refractionOffset={-40}
           blurRadius={16}
@@ -1127,19 +1156,30 @@ export function VaultHome(props: VaultHomeProps) {
           onRequestClose={() => setMenuAccount(null)}
         >
           <Pressable
-            style={styles.modalOverlay}
+            style={[styles.modalOverlay, { backgroundColor: c.scrim }]}
             onPress={() => setMenuAccount(null)}
           >
-            <Pressable style={styles.menuSheet} onPress={e => e.stopPropagation()}>
-              <View style={styles.sheetHandle} />
+            <Pressable
+              style={[
+                styles.menuSheet,
+                {
+                  backgroundColor: currentTheme.dark
+                    ? c.elevated
+                    : c.background,
+                  paddingBottom: spacing.xl + insetsBottom,
+                },
+              ]}
+              onPress={e => e.stopPropagation()}
+            >
+              <View style={[styles.sheetHandle, { backgroundColor: c.line }]} />
 
-              <View style={styles.menuHeader}>
+              <View style={[styles.menuHeader, { borderColor: c.line }]}>
                 <AccountAvatar account={menuAccount} large />
                 <View style={styles.menuHeaderText}>
-                  <Text numberOfLines={1} style={styles.menuTitle}>
+                  <Text numberOfLines={1} style={[styles.menuTitle, { color: c.ink }]}>
                     {menuAccount.title || '未命名账号'}
                   </Text>
-                  <Text numberOfLines={1} style={styles.menuSubtitle}>
+                  <Text numberOfLines={1} style={[styles.menuSubtitle, { color: c.muted }]}>
                     {menuAccount.username || menuAccount.link || '无额外信息'}
                   </Text>
                 </View>
@@ -1163,14 +1203,19 @@ export function VaultHome(props: VaultHomeProps) {
                       pressed && styles.pressed,
                     ]}
                   >
-                    <View style={styles.menuActionIcon}>
-                      <AppIcon name="copy" size={18} color={palette.navy} />
+                    <View style={[styles.menuActionIcon, { backgroundColor: c.soft }]}>
+                      <AppIcon name="copy" size={18} color={c.primary} />
                     </View>
-                    <Text style={styles.menuActionLabel}>复制用户名</Text>
+                    <Text style={[styles.menuActionLabel, { color: c.ink }]}>
+                      复制用户名
+                    </Text>
                   </Pressable>
                 ) : null}
 
-                {props.onCopyPassword ? (
+                {props.onCopyPassword &&
+                menuAccount.templateType !== 'note' &&
+                menuAccount.templateType !== 'identity' &&
+                menuAccount.templateType !== 'card' ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
@@ -1187,10 +1232,12 @@ export function VaultHome(props: VaultHomeProps) {
                       pressed && styles.pressed,
                     ]}
                   >
-                    <View style={styles.menuActionIcon}>
-                      <AppIcon name="key" size={18} color={palette.navy} />
+                    <View style={[styles.menuActionIcon, { backgroundColor: c.soft }]}>
+                      <AppIcon name="key" size={18} color={c.primary} />
                     </View>
-                    <Text style={styles.menuActionLabel}>复制密码</Text>
+                    <Text style={[styles.menuActionLabel, { color: c.ink }]}>
+                      复制密码
+                    </Text>
                   </Pressable>
                 ) : null}
 
@@ -1211,10 +1258,12 @@ export function VaultHome(props: VaultHomeProps) {
                       pressed && styles.pressed,
                     ]}
                   >
-                    <View style={styles.menuActionIcon}>
-                      <AppIcon name="shield" size={18} color={palette.teal} />
+                    <View style={[styles.menuActionIcon, { backgroundColor: c.soft }]}>
+                      <AppIcon name="shield" size={18} color={c.accent} />
                     </View>
-                    <Text style={styles.menuActionLabel}>复制动态验证码</Text>
+                    <Text style={[styles.menuActionLabel, { color: c.ink }]}>
+                      复制动态验证码
+                    </Text>
                   </Pressable>
                 ) : null}
 
@@ -1235,14 +1284,14 @@ export function VaultHome(props: VaultHomeProps) {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <View style={styles.menuActionIcon}>
+                  <View style={[styles.menuActionIcon, { backgroundColor: c.soft }]}>
                     <AppIcon
                       name={menuAccount.favorite ? 'starFilled' : 'star'}
                       size={18}
-                      color={menuAccount.favorite ? palette.teal : palette.navy}
+                      color={menuAccount.favorite ? c.accent : c.primary}
                     />
                   </View>
-                  <Text style={styles.menuActionLabel}>
+                  <Text style={[styles.menuActionLabel, { color: c.ink }]}>
                     {menuAccount.favorite ? '取消收藏' : '加入常用收藏'}
                   </Text>
                 </Pressable>
@@ -1260,10 +1309,12 @@ export function VaultHome(props: VaultHomeProps) {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <View style={styles.menuActionIcon}>
-                    <AppIcon name="edit" size={18} color={palette.navy} />
+                  <View style={[styles.menuActionIcon, { backgroundColor: c.soft }]}>
+                    <AppIcon name="edit" size={18} color={c.primary} />
                   </View>
-                  <Text style={styles.menuActionLabel}>查看与编辑详情</Text>
+                  <Text style={[styles.menuActionLabel, { color: c.ink }]}>
+                    查看与编辑详情
+                  </Text>
                 </Pressable>
               </View>
 
@@ -1271,9 +1322,13 @@ export function VaultHome(props: VaultHomeProps) {
                 accessibilityRole="button"
                 accessibilityLabel="关闭菜单"
                 onPress={() => setMenuAccount(null)}
-                style={styles.menuCloseBtn}
+                style={({ pressed }) => [
+                  styles.menuCloseBtn,
+                  { backgroundColor: c.soft },
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.menuCloseText}>关闭</Text>
+                <Text style={[styles.menuCloseText, { color: c.muted }]}>关闭</Text>
               </Pressable>
             </Pressable>
           </Pressable>
@@ -1282,6 +1337,8 @@ export function VaultHome(props: VaultHomeProps) {
     </View>
   );
 }
+
+const palette = fallbackColors;
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.bg },
@@ -1325,7 +1382,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
-    color: palette.navy,
+    color: palette.primary,
   },
   headerActions: {
     flexDirection: 'row',
@@ -1361,7 +1418,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     maxWidth: 108,
   },
-  syncSuccessText: { color: palette.teal },
+  syncSuccessText: { color: palette.accent },
   warning: { color: palette.danger },
   iconButton: {
     width: 34,
@@ -1411,7 +1468,7 @@ const styles = StyleSheet.create({
   },
   searchFocused: {
     backgroundColor: palette.surface,
-    borderColor: palette.navy,
+    borderColor: palette.primary,
   },
   searchInput: {
     flex: 1,
@@ -1527,8 +1584,8 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
   },
   selectedChip: {
-    backgroundColor: palette.navy,
-    borderColor: palette.navy,
+    backgroundColor: palette.primary,
+    borderColor: palette.primary,
   },
   chipText: {
     fontSize: 13,

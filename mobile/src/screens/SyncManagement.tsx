@@ -1,10 +1,11 @@
 import { peerPullStatus, SYNC_CONFIRM_COPY } from '../../../public/save-status';
-import React, {useState} from 'react';
-import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useMemo, useState} from 'react';
+import {Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
 import { useAppStyles } from '../ui/appStyles';
-import {colors as C} from '../ui/theme';
+import {useTheme, type SemanticColors} from '../ui/theme';
 import type {Connection, VaultView} from '../vault';
 
 type Props = {
@@ -62,6 +63,9 @@ export function SyncManagement({
   onInteract,
 }: Props) {
   const s = useAppStyles();
+  const {currentTheme} = useTheme();
+  const c = currentTheme.colors;
+  const styles = useMemo(() => createStyles(c), [c]);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Management | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -148,9 +152,16 @@ export function SyncManagement({
       />
 
       <Modal visible={open} onRequestClose={close} animationType="slide">
+        <SafeAreaProvider>
+          <KeyboardAvoidingView
+            style={{flex: 1, backgroundColor: c.background}}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <SafeAreaView style={{flex: 1, backgroundColor: c.background}} onTouchStart={onInteract}>
         <ScrollView
           contentContainerStyle={[s.content, styles.container]}
-          onTouchStart={onInteract}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           {/* 顶部操作条 */}
           <View style={styles.headerRow}>
@@ -228,9 +239,9 @@ export function SyncManagement({
               onPress={onSync}
             />
             <Text style={s.muted}>本机模式：{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</Text>
-            <Button secondary={status.syncMode !== 'bidirectional'} disabled={status.syncing || busy} title="双向同步" onPress={() => run(async () => { await vault.setSyncMode('bidirectional'); })} />
-            <Button secondary={status.syncMode !== 'pull-only'} disabled={status.syncing || busy} title="只拉取" onPress={() => run(async () => { await vault.setSyncMode('pull-only'); })} />
-            <Button secondary={status.syncMode !== 'paused'} disabled={status.syncing || busy} title={status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'} onPress={() => run(async () => { await vault.setSyncMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'); })} />
+            <Button secondary={status.syncMode !== 'bidirectional'} selected={status.syncMode === 'bidirectional'} disabled={status.syncing || busy} title="双向同步" onPress={() => run(async () => { await vault.setSyncMode('bidirectional'); })} />
+            <Button secondary={status.syncMode !== 'pull-only'} selected={status.syncMode === 'pull-only'} disabled={status.syncing || busy} title="只拉取" onPress={() => run(async () => { await vault.setSyncMode('pull-only'); })} />
+            <Button secondary={status.syncMode !== 'paused'} selected={status.syncMode === 'paused'} disabled={status.syncing || busy} title={status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'} onPress={() => run(async () => { await vault.setSyncMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'); })} />
             {status.conflicts.length > 0 ? (
               <Button
                 secondary
@@ -391,15 +402,24 @@ export function SyncManagement({
                       </View>
                     </View>
 
-                    <View style={styles.checkboxList}>
+                    <ScrollView
+                      nestedScrollEnabled
+                      style={styles.checkboxList}
+                      contentContainerStyle={styles.checkboxListContent}
+                    >
                       {preview.items.map(row => {
                         const isChecked = selected.includes(row.id);
                         return (
                           <Pressable
                             key={row.id}
                             accessibilityRole="checkbox"
+                            accessibilityLabel={`${row.title || '未命名'} ${row.type}`}
                             accessibilityState={{checked: isChecked}}
-                            style={[styles.checkboxRow, isChecked ? styles.checkboxRowChecked : null]}
+                            style={({pressed}) => [
+                              styles.checkboxRow,
+                              isChecked ? styles.checkboxRowChecked : null,
+                              pressed && styles.pressed,
+                            ]}
                             onPress={() =>
                               setSelected(isChecked ? selected.filter(id => id !== row.id) : [...selected, row.id])
                             }
@@ -408,13 +428,13 @@ export function SyncManagement({
                               {isChecked ? <Text style={styles.checkboxCheckmark}>✓</Text> : null}
                             </View>
                             <View style={styles.checkboxLabelWrap}>
-                              <Text style={styles.checkboxTitle}>{row.title || '未命名'}</Text>
+                              <Text style={styles.checkboxTitle} numberOfLines={1}>{row.title || '未命名'}</Text>
                               <Text style={styles.checkboxType}>{row.type}</Text>
                             </View>
                           </Pressable>
                         );
                       })}
-                    </View>
+                    </ScrollView>
 
                     <Button
                       title={`恢复所选 ${selected.length} 条`}
@@ -560,15 +580,19 @@ export function SyncManagement({
             </>
           ) : null}
         </ScrollView>
+            </SafeAreaView>
+          </KeyboardAvoidingView>
+        </SafeAreaProvider>
       </Modal>
     </>
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(C: SemanticColors) {
+  return StyleSheet.create({
   container: {
-    paddingTop: 40,
-    paddingBottom: 48,
+    paddingTop: 16,
+    paddingBottom: 36,
     gap: 16,
   },
   centerCard: {
@@ -596,6 +620,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 4,
+    gap: 10,
   },
   headerTitleWrap: {
     flex: 1,
@@ -603,12 +628,12 @@ const styles = StyleSheet.create({
   errorBox: {
     padding: 12,
     borderRadius: 10,
-    backgroundColor: '#fef2f2',
+    backgroundColor: C.dangerSurface,
     borderWidth: 1,
-    borderColor: '#fecaca',
+    borderColor: C.dangerBorder,
   },
   errorText: {
-    color: '#b91c1c',
+    color: C.danger,
     fontSize: 13,
   },
   statsGrid: {
@@ -626,8 +651,8 @@ const styles = StyleSheet.create({
     borderColor: C.line,
   },
   statCardWarning: {
-    borderColor: '#fde68a',
-    backgroundColor: '#fffbeb',
+    borderColor: C.warningBorder,
+    backgroundColor: C.warningSurface,
   },
   statLabel: {
     fontSize: 11,
@@ -640,36 +665,18 @@ const styles = StyleSheet.create({
     color: C.ink,
   },
   statValueWarning: {
-    color: '#d97706',
+    color: C.warning,
   },
   warningBox: {
     padding: 12,
     borderRadius: 10,
-    backgroundColor: '#fffbeb',
+    backgroundColor: C.warningSurface,
     borderWidth: 1,
-    borderColor: '#fde68a',
+    borderColor: C.warningBorder,
   },
   warningText: {
-    color: '#b45309',
+    color: C.warning,
     fontSize: 12.5,
-    lineHeight: 18,
-  },
-  upgradeCard: {
-    padding: 16,
-    borderRadius: 14,
-    backgroundColor: '#eff6ff',
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-    gap: 8,
-  },
-  upgradeTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#1e40af',
-  },
-  upgradeDesc: {
-    fontSize: 12.5,
-    color: '#2563eb',
     lineHeight: 18,
   },
   sectionWrap: {
@@ -725,10 +732,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   checkboxList: {
-    maxHeight: 220,
+    maxHeight: 240,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: C.line,
+    overflow: 'hidden',
+  },
+  checkboxListContent: {
     padding: 6,
     gap: 4,
   },
@@ -736,11 +746,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
+    minHeight: 40,
     borderRadius: 6,
     gap: 10,
   },
   checkboxRowChecked: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: C.favorite,
   },
   checkboxBox: {
     width: 20,
@@ -756,7 +767,7 @@ const styles = StyleSheet.create({
     borderColor: C.primary,
   },
   checkboxCheckmark: {
-    color: '#ffffff',
+    color: C.onPrimary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -767,6 +778,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   checkboxTitle: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '500',
     color: C.ink,
@@ -862,4 +874,8 @@ const styles = StyleSheet.create({
     gap: 10,
     flexWrap: 'wrap',
   },
-});
+  pressed: {
+    opacity: 0.68,
+  },
+  });
+}

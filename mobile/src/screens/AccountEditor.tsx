@@ -1,8 +1,8 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { computeTotp, native, parseTotpInput, vault } from "../vault";
-import { colors as C, radius, spacing, useTheme } from "../ui/theme";
+import { radius, spacing, useTheme } from "../ui/theme";
 import { Button, Field, SectionHeading } from "../ui/controls";
 import { GlassSwitch as Switch } from '../ui/GlassSwitch';
 import { LiquidGlassSegmentedControl } from "../ui/LiquidGlassSegmentedControl";
@@ -94,7 +94,9 @@ export function AccountEditor({
           next = { ...next, totpConfig: normalizeTotpConfig(next.totpConfig) };
         }
         await vault.saveAccount(next);
-        ToastAndroid.show(savedLocally(vault.coordinator.getStatus()), ToastAndroid.SHORT);
+        if (Platform.OS === 'android' && ToastAndroid?.show) {
+          ToastAndroid.show(savedLocally(vault.coordinator.getStatus()), ToastAndroid.SHORT);
+        }
         close();
       } finally {
         setSaving(false);
@@ -102,6 +104,7 @@ export function AccountEditor({
     });
   const templateType = entryType(draft);
   const { currentTheme, preferences } = useTheme();
+  const c = currentTheme.colors;
   const isGlass = currentTheme.id === 'liquid-glass';
   return (
     <ModalScreen
@@ -113,25 +116,37 @@ export function AccountEditor({
         style={[
           s.card,
           {
-            backgroundColor: currentTheme.colors.surface,
-            borderColor: currentTheme.colors.line,
+            backgroundColor: c.surface,
+            borderColor: c.line,
             borderRadius: isGlass ? 20 : 16,
           },
         ]}
       >
         <View style={editorStyles.badgeRow}>
-          <View style={editorStyles.typeBadge}>
-            <Text style={editorStyles.typeBadgeText}>{typeLabel(draft)}</Text>
+          <View
+            style={[
+              editorStyles.typeBadge,
+              { backgroundColor: c.favorite, borderColor: c.favoriteBorder },
+            ]}
+          >
+            <Text style={[editorStyles.typeBadgeText, { color: c.primary }]}>
+              {typeLabel(draft)}
+            </Text>
           </View>
           {entryTags(draft).map(tag => (
-            <View key={tag} style={editorStyles.tagBadge}>
-              <Text style={editorStyles.tagBadgeText}>#{tag}</Text>
+            <View
+              key={tag}
+              style={[editorStyles.tagBadge, { backgroundColor: c.soft }]}
+            >
+              <Text style={[editorStyles.tagBadgeText, { color: c.muted }]}>
+                #{tag}
+              </Text>
             </View>
           ))}
         </View>
 
         <View style={s.field}>
-          <Text style={[s.label, { color: currentTheme.colors.ink }]}>记录模板</Text>
+          <Text style={[s.label, { color: c.ink }]}>记录模板</Text>
           {!original ? (
             <LiquidGlassSegmentedControl
               options={[
@@ -146,12 +161,17 @@ export function AccountEditor({
               dark={currentTheme.dark}
               opaque={preferences.reduceTransparency || preferences.glassQuality === 'eco'}
               enhanced={preferences.glassQuality === 'enhanced'}
-              primaryColor={currentTheme.colors.primary}
+              primaryColor={c.primary}
             />
           ) : (
-            <View style={s.templateChips}>
-              <View style={[s.templateChip, s.selectedTemplateChip]}>
-                <Text style={[s.templateChipText, s.selectedTemplateChipText]}>
+            <View style={editorStyles.readonlyTemplatePillWrap}>
+              <View
+                style={[
+                  editorStyles.typeBadge,
+                  { backgroundColor: c.primary, borderColor: c.primary },
+                ]}
+              >
+                <Text style={[editorStyles.typeBadgeText, { color: c.onPrimary }]}>
                   {typeLabel(draft)}
                 </Text>
               </View>
@@ -245,13 +265,38 @@ export function AccountEditor({
               value={draft.title || ''}
               onChange={v => update('title', v)}
             />
-            <Field
-              label="安全笔记正文"
-              value={draft.content || ''}
-              onChange={v => update('content', v)}
-              multiline
-              secret={!shown}
-            />
+            {shown ? (
+              <Field
+                label="安全笔记正文"
+                value={draft.content || ''}
+                onChange={v => update('content', v)}
+                multiline
+              />
+            ) : (
+              <View style={s.field}>
+                <Text style={[s.label, { color: c.ink }]}>安全笔记正文</Text>
+                <View
+                  accessibilityLabel="安全笔记正文已隐藏"
+                  style={[
+                    editorStyles.maskedNoteBox,
+                    {
+                      backgroundColor: currentTheme.dark
+                        ? 'rgba(30, 41, 59, 0.72)'
+                        : '#F1F5F9',
+                      borderColor: currentTheme.dark
+                        ? 'rgba(148, 163, 184, 0.36)'
+                        : '#CBD5E1',
+                    },
+                  ]}
+                >
+                  <Text style={[s.muted, { color: c.muted }]}>
+                    {draft.content
+                      ? '••••••••••••（点击下方“明文查看正文”查看或编辑）'
+                      : '正文为空，点击“明文查看正文”开始填写'}
+                  </Text>
+                </View>
+              </View>
+            )}
             <View style={s.row}>
               <View style={s.grow}>
                 <Button
@@ -364,10 +409,10 @@ export function AccountEditor({
                   {
                     color:
                       strength.score >= 3
-                        ? C.accent
+                        ? c.accent
                         : strength.score === 2
-                        ? C.primary
-                        : C.danger,
+                        ? c.primary
+                        : c.danger,
                   },
                 ]}
               >
@@ -439,7 +484,7 @@ export function AccountEditor({
         )}
       </View>
 
-      <View style={s.card}>
+      <View style={[s.card, { borderRadius: isGlass ? 20 : 16 }]}>
         <SectionHeading title="分组与归档" icon="folder" />
         <GroupPicker
           docs={docs}
@@ -465,7 +510,7 @@ export function AccountEditor({
       </View>
 
       {templateType === 'login' ? (
-        <View style={s.card}>
+        <View style={[s.card, { borderRadius: isGlass ? 20 : 16 }]}>
           <Field
             label="TOTP 密钥（或 otpauth 地址）"
             value={draft.totp || ''}
@@ -496,7 +541,7 @@ export function AccountEditor({
         </View>
       ) : null}
       {(draft.passwordHistory || []).length > 0 ? (
-        <View style={s.card}>
+        <View style={[s.card, { borderRadius: isGlass ? 20 : 16 }]}>
           <Button
             secondary
             title={
@@ -541,14 +586,19 @@ export function AccountEditor({
           onPress={() => {
             feedback.medium();
             Alert.alert('删除账号？', '删除将同步到电脑。', [
-              { text: '取消' },
+              { text: '取消', style: 'cancel' },
               {
                 text: '删除',
                 style: 'destructive',
                 onPress: () =>
                   report(async () => {
-                    await vault.remove(original);
-                    close();
+                    setSaving(true);
+                    try {
+                      await vault.remove(original);
+                      close();
+                    } finally {
+                      setSaving(false);
+                    }
                   }),
               },
             ]);
@@ -567,27 +617,34 @@ const editorStyles = StyleSheet.create({
     gap: spacing.xs,
     marginBottom: spacing.xs,
   },
+  readonlyTemplatePillWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  maskedNoteBox: {
+    minHeight: 108,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.2,
+    justifyContent: 'center',
+  },
   typeBadge: {
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: radius.full,
-    backgroundColor: C.favorite,
     borderWidth: 1,
-    borderColor: C.favoriteBorder,
   },
   typeBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: C.primary,
   },
   tagBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.full,
-    backgroundColor: C.soft,
   },
   tagBadgeText: {
     fontSize: 11,
-    color: C.muted,
   },
 });

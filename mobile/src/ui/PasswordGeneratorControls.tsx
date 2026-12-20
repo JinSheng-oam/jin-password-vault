@@ -75,8 +75,8 @@ export function PasswordGeneratorControls({
   ];
 
   return (
-    <View>
-      <View style={s.presetRow}>
+    <View style={{ gap: 12 }}>
+      <View style={[s.presetRow, { flexWrap: 'wrap' }]}>
         {['12', '16', '20', '24', '32'].map(preset => {
           const active = options.length === preset;
           return (
@@ -87,9 +87,15 @@ export function PasswordGeneratorControls({
               accessibilityState={{ selected: active }}
               hitSlop={4}
               onPress={() => onChange({ ...options, length: preset })}
-              style={[s.presetChip, active && s.presetChipActive]}
+              style={({ pressed }) => [
+                s.presetChip,
+                { minWidth: 58, paddingHorizontal: 8 },
+                active && s.presetChipActive,
+                pressed && s.dim,
+              ]}
             >
               <Text
+                numberOfLines={1}
                 style={[s.presetChipText, active && s.presetChipTextActive]}
               >
                 {preset} 位
@@ -106,7 +112,7 @@ export function PasswordGeneratorControls({
       />
       {toggles.map(item => (
         <View key={item.key} style={s.switchRow}>
-          <Text style={s.body}>{item.label}</Text>
+          <Text style={[s.body, s.grow]}>{item.label}</Text>
           <Switch
             accessibilityLabel={item.label}
             value={options[item.key]}

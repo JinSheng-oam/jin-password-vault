@@ -28,19 +28,20 @@ export function SelfhostModal({connection, setup, close, onSaved}: {
   const [newPassword, setNewPassword] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'none' | 'export' | 'save'>('none');
+  const busy = busyAction !== 'none';
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (kind: 'export' | 'save', action: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true); setError('');
+    setBusyAction(kind); setError('');
     try { await action(); }
     catch (failure) {
       const message = failure instanceof Error ? failure.message : '无法连接自建服务器';
       if (/设置新的服务器登录密码/.test(message)) setChangePassword(true);
       setError(message);
-    } finally { setBusy(false); }
+    } finally { setBusyAction('none'); }
   };
-  const save = () => run(async () => {
+  const save = () => run('save', async () => {
     if (create && (masterPassword.length < 8 || masterPassword !== confirmPassword)) throw new Error('请确认两次输入的主密码一致且至少 8 位');
     if (changePassword && newPassword.length < 12) throw new Error('新登录密码至少需要 12 个字符');
     const params: SelfhostLogin = {provider: 'selfhost', url, username, password, masterPassword, newPassword: changePassword ? newPassword : '', allowHttp: false, seed, confirmed};
@@ -74,7 +75,7 @@ export function SelfhostModal({connection, setup, close, onSaved}: {
       <Field label="密码库主密码" value={masterPassword} secret editable={!busy} onChange={setMasterPassword} />
       {setup && create && <Field label="确认主密码" value={confirmPassword} secret editable={!busy} onChange={setConfirmPassword} />}
       {seed && <>
-        <Button secondary disabled={busy} title="导出加密备份" onPress={() => run(async () => {
+        <Button secondary disabled={busy} title={busyAction === 'export' ? '正在导出…' : '导出加密备份'} onPress={() => run('export', async () => {
           if (connection?.url) await vault.sync();
           if (await native.exportBackupFile(await vault.exportEncryptedBackup())) setConfirmed(true);
         })} />
@@ -83,8 +84,12 @@ export function SelfhostModal({connection, setup, close, onSaved}: {
           <Switch accessibilityLabel="已完成源端同步并保存加密备份" disabled={busy} value={confirmed} onValueChange={setConfirmed} />
         </View>
       </>}
-      {error ? <Text accessibilityRole="alert" style={[s.error, {color: colors.danger}]}>{error}</Text> : null}
-      <Button icon="cloud" title={busy ? '正在验证…' : bound ? '重新登录' : '确认连接'} onPress={save}
+      {error ? (
+        <View style={s.errorBanner}>
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.error, {color: colors.danger}]}>{error}</Text>
+        </View>
+      ) : null}
+      <Button icon="cloud" title={busyAction === 'save' ? '正在验证…' : bound ? '重新登录' : '确认连接'} onPress={save}
         disabled={busy || !url.trim() || !username.trim() || !password || !masterPassword || (seed && !confirmed)} />
     </View>
   </ModalScreen>;

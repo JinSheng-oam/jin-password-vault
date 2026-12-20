@@ -91,17 +91,21 @@ function SliderRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`减小 ${label}`}
+          hitSlop={9}
           onPress={() => {
             feedback.light();
             onChange(clampAndRound(value - step, min, max, step, decimals));
           }}
-          style={[styles.stepBtn, { borderColor: trackColor }]}
+          style={({ pressed }) => [styles.stepBtn, { borderColor: trackColor }, pressed && styles.pressed]}
         >
           <Text style={[styles.stepBtnText, { color: textColor }]}>-</Text>
         </Pressable>
 
         <View
           {...responder.panHandlers}
+          accessibilityRole="adjustable"
+          accessibilityLabel={label}
+          accessibilityValue={{ min, max, now: value, text: value.toFixed(decimals) }}
           onLayout={e => {
             const w = e.nativeEvent.layout.width;
             if (w > 0) {
@@ -134,11 +138,12 @@ function SliderRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`增大 ${label}`}
+          hitSlop={9}
           onPress={() => {
             feedback.light();
             onChange(clampAndRound(value + step, min, max, step, decimals));
           }}
-          style={[styles.stepBtn, { borderColor: trackColor }]}
+          style={({ pressed }) => [styles.stepBtn, { borderColor: trackColor }, pressed && styles.pressed]}
         >
           <Text style={[styles.stepBtnText, { color: textColor }]}>+</Text>
         </Pressable>
@@ -167,10 +172,12 @@ export function GlassParamControl() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="恢复默认液态玻璃参数"
+          hitSlop={8}
           onPress={() => {
             feedback.light();
             resetGlassParams();
           }}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
           <Text style={[styles.resetText, { color: c.primary }]}>恢复默认</Text>
         </Pressable>
@@ -472,4 +479,5 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
   },
+  pressed: { opacity: 0.65 },
 });

@@ -48,6 +48,7 @@ export function PrismChip({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: active, disabled }}
+      hitSlop={4}
       disabled={disabled || !onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -62,7 +63,7 @@ export function PrismChip({
       ]}
     >
       {icon}
-      <PrismText variant="subhead" weight="600" color={foreground}>
+      <PrismText variant="subhead" weight="600" color={foreground} numberOfLines={1}>
         {label}
       </PrismText>
     </Pressable>
@@ -75,7 +76,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 34,
+    minHeight: 34,
+    paddingVertical: 6,
     paddingHorizontal: 14,
     borderWidth: 1,
     alignSelf: 'flex-start',
