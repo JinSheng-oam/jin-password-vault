@@ -1,6 +1,6 @@
 import type { VaultDoc } from "../public-types";
 
-export type Tab = 'vault' | 'groups' | 'settings' | 'conflicts';
+export type Tab = 'vault' | 'totp' | 'groups' | 'settings' | 'conflicts';
 
 export type Report = (action: () => Promise<unknown>) => void;
 

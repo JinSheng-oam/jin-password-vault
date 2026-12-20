@@ -30,6 +30,7 @@ import { PasswordGenerator } from './screens/PasswordGenerator'
 import { ChangeServerModal } from './screens/ChangeServerModal'
 import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import { SyncManagement } from './screens/SyncManagement'
+import { TotpScreen } from './screens/TotpScreen'
 import { AmbientBackdrop, BACKGROUND_PRESETS } from './ui/AmbientBackdrop'
 import { DraggableGlassFab } from './ui/DraggableGlassFab'
 import { GlassParamControl } from './ui/GlassParamControl'
@@ -1200,14 +1201,18 @@ export function Main() {
         <>
           <PageHeader
             title={
-              tab === 'groups'
+              tab === 'totp'
+                ? '验证码'
+                : tab === 'groups'
                 ? '分组'
                 : tab === 'conflicts'
                 ? '同步冲突'
                 : '设置'
             }
             subtitle={
-              tab === 'groups'
+              tab === 'totp'
+                ? `${summaries.filter(item => Boolean(item.totp && item.totp.trim())).length}`
+                : tab === 'groups'
                 ? `${groups.length}`
                 : tab === 'conflicts'
                 ? `${view.conflicts.length} 条待处理`
@@ -1285,6 +1290,17 @@ export function Main() {
             })
           }
           onOpenHealthCheck={() => setHealthOpen(true)}
+        />
+      ) : tab === 'totp' ? (
+        <TotpScreen
+          accounts={summaries}
+          bottomPadding={glassLayout.listPaddingBottom}
+          groupLabel={groupId =>
+            groupId ? groupMeta.get(groupId)?.path || '' : ''
+          }
+          onOpenAccount={account => report(() => openAccount(account))}
+          onAddAccount={addAccount}
+          onError={message => setError(message)}
         />
       ) : tab === 'groups' ? (
         <View style={s.grow}>

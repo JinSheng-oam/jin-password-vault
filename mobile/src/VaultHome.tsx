@@ -30,7 +30,7 @@ import { PrismCard, PrismChip, PrismText, usePrismTheme } from './prism';
 import { getGlassBottomLayout } from './ui/glassLayout';
 
 const palette = { ...colors, navy: colors.primary, teal: colors.accent };
-export type VaultTab = 'vault' | 'groups' | 'settings' | 'conflicts';
+export type VaultTab = 'vault' | 'totp' | 'groups' | 'settings' | 'conflicts';
 
 function AccountAvatar({
   account,
@@ -123,11 +123,12 @@ export function VaultTabs({
     selectedIcon?: IconName;
   }[] = [
     { id: 'vault', title: '密码库', icon: 'home', selectedIcon: 'homeFilled' },
+    { id: 'totp', title: '验证码', icon: 'shield' },
     { id: 'groups', title: '分组', icon: 'folder' },
     { id: 'settings', title: '设置', icon: 'settings' },
   ];
 
-  const tabList: VaultTab[] = useMemo(() => ['vault', 'groups', 'settings'], []);
+  const tabList: VaultTab[] = useMemo(() => ['vault', 'totp', 'groups', 'settings'], []);
   const currentIndex = Math.max(0, tabList.indexOf(tab));
 
   const switchTab = useCallback(
@@ -148,7 +149,7 @@ export function VaultTabs({
   const innerPadding = 10;
   const usableWidth = Math.max(120, capsuleLayout.width - innerPadding * 2);
   const slotWidth = usableWidth / tabList.length;
-  const lensWidth = Math.max(76, slotWidth + 6);
+  const lensWidth = Math.max(64, slotWidth + 4);
   const lensXForIndex = useCallback(
     (index: number) =>
       innerPadding + index * slotWidth + (slotWidth - lensWidth) / 2,
