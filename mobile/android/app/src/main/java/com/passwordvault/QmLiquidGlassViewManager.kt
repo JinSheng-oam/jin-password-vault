@@ -1,8 +1,10 @@
 package com.passwordvault
 
+import android.graphics.Outline
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import com.facebook.react.uimanager.PixelUtil
 import com.facebook.react.uimanager.ThemedReactContext
@@ -24,6 +26,7 @@ class QmLiquidGlassViewManager : ViewGroupManager<LiquidGlassView>() {
     var targetDepth: Int = 0
     var allowGlassTarget: Boolean = false
     var boundTarget: ViewGroup? = null
+    var cornerRadiusPx: Float = PixelUtil.toPixelFromDIP(32f)
   }
 
   private val states = WeakHashMap<LiquidGlassView, HostState>()
@@ -40,6 +43,15 @@ class QmLiquidGlassViewManager : ViewGroupManager<LiquidGlassView>() {
     view.setDraggableEnabled(false)
     view.setElasticEnabled(false)
     view.setTouchEffectEnabled(false)
+    view.clipToOutline = true
+    view.outlineProvider = object : ViewOutlineProvider() {
+      override fun getOutline(target: View, outline: Outline) {
+        val radiusPx = (states[view]?.cornerRadiusPx ?: 0f)
+          .coerceAtLeast(0f)
+          .coerceAtMost(minOf(target.width, target.height) / 2f)
+        outline.setRoundRect(0, 0, target.width, target.height, radiusPx)
+      }
+    }
 
     val host = ReactViewGroup(context)
     view.addView(
@@ -55,6 +67,7 @@ class QmLiquidGlassViewManager : ViewGroupManager<LiquidGlassView>() {
       val oldW = oldRight - oldLeft
       val oldH = oldBottom - oldTop
       if (w > 0 && h > 0 && (w != oldW || h != oldH || states[view]?.boundTarget == null)) {
+        view.invalidateOutline()
         view.post { bindSourceIfNeeded(view, forceResize = true) }
       }
     }
@@ -155,7 +168,10 @@ class QmLiquidGlassViewManager : ViewGroupManager<LiquidGlassView>() {
 
   @ReactProp(name = "cornerRadius", defaultFloat = 32f)
   fun setCornerRadius(view: LiquidGlassView, value: Float) {
-    view.setCornerRadius(PixelUtil.toPixelFromDIP(value.coerceAtLeast(0f)))
+    val radiusPx = PixelUtil.toPixelFromDIP(value.coerceAtLeast(0f))
+    states[view]?.cornerRadiusPx = radiusPx
+    view.setCornerRadius(radiusPx)
+    view.invalidateOutline()
   }
 
   @ReactProp(name = "refractionHeight", defaultFloat = 20f)

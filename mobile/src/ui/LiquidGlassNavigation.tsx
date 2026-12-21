@@ -159,8 +159,8 @@ const styles = StyleSheet.create({
     right: 12,
     top: 12,
     height: 64,
-    boxShadow: '0 5px 14px rgba(15,23,42,0.12)',
     borderRadius: 32,
+    overflow: 'hidden',
   },
   capture: {
     position: 'absolute',
@@ -178,6 +178,7 @@ const styles = StyleSheet.create({
     bottom: 12,
     borderRadius: 32,
     borderWidth: 1,
+    boxShadow: '0 5px 14px rgba(15,23,42,0.12)',
   },
   content: {
     flex: 1,

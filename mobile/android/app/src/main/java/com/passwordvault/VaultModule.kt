@@ -169,6 +169,10 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private fun autofillCopyTotp(): Boolean = prefs.getBoolean("autofill-copy-totp", false)
   private val expiryTask = Runnable { synchronized(this) { if (sessionKey != null && SystemClock.elapsedRealtime() >= expires) clearSession() } }
   private val store = object : SQLiteOpenHelper(ctx, "password-vault.db", null, 1) {
+    override fun onConfigure(db: SQLiteDatabase) {
+      super.onConfigure(db)
+      db.enableWriteAheadLogging()
+    }
     override fun onCreate(db: SQLiteDatabase) { db.execSQL("CREATE TABLE vault (id TEXT PRIMARY KEY, envelope TEXT NOT NULL)") }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
   }
@@ -402,7 +406,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       throw VaultFailure("SYNC_GENERATION_CHANGED", "电脑端已重新建立同步代次，请在手机点击“重新连接 WebDAV”后再同步")
     }
     val current = key()
-    try { val result = decrypt(envelope, current); key().fill(0); synchronized(this) { if (remoteHeader.getInt("protocol") > activeHeader.getInt("protocol")) sessionHeader = remoteHeader }; result } finally { current.fill(0) }
+    try { val result = decrypt(envelope, current); synchronized(this) { if (remoteHeader.getInt("protocol") > activeHeader.getInt("protocol")) sessionHeader = remoteHeader }; result } finally { current.fill(0) }
   }
   @ReactMethod fun encryptEnvelope(content: String, promise: Promise) = task(promise) {
     val current = key()
@@ -468,12 +472,20 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       true
     } finally { current.fill(0) }
   }
+  private val entryStringFields = listOf(
+    "title", "username", "password", "remark", "link", "totp",
+    "cardholder", "number", "expMonth", "expYear", "cvv", "pin",
+    "content", "fullName", "idNumber", "phone", "email", "address"
+  )
+  private val passkeyEncryptedFields = listOf(
+    "credentialId", "rpId", "rpName", "userHandle",
+    "userName", "userDisplayName", "privateKey", "publicKey"
+  )
   private fun transformEntryFields(doc: JSONObject, field: (String) -> String) {
-    listOf(
-      "title", "username", "password", "remark", "link", "totp",
-      "cardholder", "number", "expMonth", "expYear", "cvv", "pin",
-      "content", "fullName", "idNumber", "phone", "email", "address"
-    ).forEach { name -> if (doc.has(name)) doc.put(name, field(doc.optString(name))) }
+    for (i in 0 until entryStringFields.size) {
+      val name = entryStringFields[i]
+      if (doc.has(name)) doc.put(name, field(doc.optString(name)))
+    }
     doc.optJSONArray("passwordHistory")?.let { list ->
       for (i in 0 until list.length()) {
         val item = list.getJSONObject(i)
@@ -494,13 +506,10 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       }
     }
     doc.optJSONArray("passkeys")?.let { list ->
-      val encryptedFields = listOf(
-        "credentialId", "rpId", "rpName", "userHandle",
-        "userName", "userDisplayName", "privateKey", "publicKey"
-      )
       for (i in 0 until list.length()) {
         val item = list.optJSONObject(i) ?: continue
-        encryptedFields.forEach { name ->
+        for (j in 0 until passkeyEncryptedFields.size) {
+          val name = passkeyEncryptedFields[j]
           if (item.has(name)) item.put(name, field(item.optString(name)))
         }
       }
@@ -509,17 +518,34 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @ReactMethod fun decryptFields(docJson: String, promise: Promise) = task(promise) {
     val doc = JSONObject(docJson)
     val current = key()
+    val keySpec = SecretKeySpec(current, "AES")
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     try {
-      transformEntryFields(doc) { value -> VaultCrypto.decryptField(value, current) }
-      key().fill(0); doc.toString()
+      transformEntryFields(doc) { value -> VaultCrypto.decryptField(value, keySpec, cipher) }
+      doc.toString()
+    } finally { current.fill(0) }
+  }
+  @ReactMethod fun decryptFieldsBatch(docsJson: String, promise: Promise) = task(promise) {
+    val list = org.json.JSONArray(docsJson)
+    val current = key()
+    val keySpec = SecretKeySpec(current, "AES")
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    try {
+      for (i in 0 until list.length()) {
+        val doc = list.getJSONObject(i)
+        transformEntryFields(doc) { value -> VaultCrypto.decryptField(value, keySpec, cipher) }
+      }
+      list.toString()
     } finally { current.fill(0) }
   }
   @ReactMethod fun encryptFields(docJson: String, promise: Promise) = task(promise) {
     val doc = JSONObject(docJson)
     val current = key()
+    val keySpec = SecretKeySpec(current, "AES")
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     try {
-      transformEntryFields(doc) { value -> VaultCrypto.encryptField(value, current) }
-      key().fill(0); doc.toString()
+      transformEntryFields(doc) { value -> VaultCrypto.encryptField(value, keySpec, cipher) }
+      doc.toString()
     } finally { current.fill(0) }
   }
   @ReactMethod fun randomId(promise: Promise) = task(promise) { hex(ByteArray(16).also { random.nextBytes(it) }) }

@@ -44,6 +44,7 @@ export const native = NativeModules.VaultNative as {
   encryptEnvelope(content: string): Promise<string>;
   saveLocal(content: string): Promise<boolean>;
   decryptFields(doc: string): Promise<string>;
+  decryptFieldsBatch?(docs: string): Promise<string>;
   encryptFields(doc: string): Promise<string>;
   randomId(): Promise<string>;
   scanPairing(): Promise<string>;
@@ -918,12 +919,8 @@ class VaultController {
     this.assert(generation);
     return value;
   }
-  async summary(doc: VaultDoc): Promise<VaultDoc & {cardLast4?: string}> {
-    const generation = this.generation;
-    if (!this.local) {
-      throw new Error('密码库已锁定');
-    }
-    const fields: VaultDoc = {
+  private summaryFields(doc: VaultDoc): VaultDoc {
+    return {
       _id: doc._id,
       title: doc.title || '',
       username: doc.username || '',
@@ -935,20 +932,25 @@ class VaultController {
       email: doc.email || '',
       ...(Array.isArray(doc.uris) ? {uris: doc.uris} : {}),
     };
-    const fingerprint = core.stable(fields);
-    let cached = this.summaries.get(doc._id);
-    if (!cached || cached.fingerprint !== fingerprint) {
-      const value = this.decrypt(fields);
-      cached = {fingerprint, value};
-      this.summaries.set(doc._id, cached);
-      value.catch(() => {
-        if (this.summaries.get(doc._id)?.value === value) {
-          this.summaries.delete(doc._id);
-        }
-      });
-    }
-    const plain = await cached.value;
-    this.assert(generation);
+  }
+  private summaryFingerprint(fields: VaultDoc): string {
+    const uriKey = Array.isArray(fields.uris)
+      ? fields.uris.map(u => `${u?.uri || ''}:${u?.match || ''}`).join('\x1f')
+      : '';
+    return [
+      fields._id,
+      fields.title || '',
+      fields.username || '',
+      fields.link || '',
+      fields.cardholder || '',
+      fields.number || '',
+      fields.fullName || '',
+      fields.phone || '',
+      fields.email || '',
+      uriKey,
+    ].join('\x1e');
+  }
+  private buildSummary(doc: VaultDoc, plain: VaultDoc): VaultDoc & {cardLast4?: string} {
     const cleanNum = String(plain.number || '').replace(/\s+/g, '');
     const cardLast4 = cleanNum ? cleanNum.slice(-4) : '';
     const uris = Array.isArray(plain.uris) && plain.uris.length
@@ -972,6 +974,78 @@ class VaultController {
       passkeysCount: Array.isArray(doc.passkeys) ? doc.passkeys.length : 0,
     };
   }
+  async summary(doc: VaultDoc): Promise<VaultDoc & {cardLast4?: string}> {
+    const generation = this.generation;
+    if (!this.local) {
+      throw new Error('密码库已锁定');
+    }
+    const fields = this.summaryFields(doc);
+    const fingerprint = this.summaryFingerprint(fields);
+    let cached = this.summaries.get(doc._id);
+    if (!cached || cached.fingerprint !== fingerprint) {
+      const value = this.decrypt(fields);
+      cached = {fingerprint, value};
+      this.summaries.set(doc._id, cached);
+      value.catch(() => {
+        if (this.summaries.get(doc._id)?.value === value) {
+          this.summaries.delete(doc._id);
+        }
+      });
+    }
+    const plain = await cached.value;
+    this.assert(generation);
+    return this.buildSummary(doc, plain);
+  }
+  async summariesFor(docs: VaultDoc[]): Promise<(VaultDoc & {cardLast4?: string})[]> {
+    const generation = this.generation;
+    if (!this.local) {
+      throw new Error('密码库已锁定');
+    }
+    if (!docs.length) {
+      return [];
+    }
+    if (typeof native.decryptFieldsBatch !== 'function') {
+      return Promise.all(docs.map(doc => this.summary(doc)));
+    }
+    const fingerprints: string[] = new Array(docs.length);
+    const misses: {index: number; doc: VaultDoc; fields: VaultDoc; fingerprint: string}[] = [];
+    for (let i = 0; i < docs.length; i++) {
+      const doc = docs[i];
+      const fields = this.summaryFields(doc);
+      const fingerprint = this.summaryFingerprint(fields);
+      fingerprints[i] = fingerprint;
+      const cached = this.summaries.get(doc._id);
+      if (!cached || cached.fingerprint !== fingerprint) {
+        misses.push({index: i, doc, fields, fingerprint});
+      }
+    }
+    if (misses.length) {
+      const batchPromise = native
+        .decryptFieldsBatch(JSON.stringify(misses.map(m => m.fields)))
+        .then(raw => JSON.parse(raw) as VaultDoc[]);
+      for (let i = 0; i < misses.length; i++) {
+        const miss = misses[i];
+        const value = batchPromise.then(list => list[i]);
+        this.summaries.set(miss.doc._id, {fingerprint: miss.fingerprint, value});
+        value.catch(() => {
+          if (this.summaries.get(miss.doc._id)?.value === value) {
+            this.summaries.delete(miss.doc._id);
+          }
+        });
+      }
+      await batchPromise;
+      this.assert(generation);
+    }
+    const results: (VaultDoc & {cardLast4?: string})[] = new Array(docs.length);
+    for (let i = 0; i < docs.length; i++) {
+      const doc = docs[i];
+      const cached = this.summaries.get(doc._id);
+      const plain = await cached!.value;
+      results[i] = this.buildSummary(doc, plain);
+    }
+    this.assert(generation);
+    return results;
+  }
   async decryptAllAccounts(): Promise<VaultDoc[]> {
     const generation = this.generation;
     if (!this.local) {
@@ -980,6 +1054,16 @@ class VaultController {
     const accounts = core
       .materialize(this.local.state)
       .filter(doc => doc._id.startsWith('account/'));
+    if (!accounts.length) {
+      return [];
+    }
+    if (typeof native.decryptFieldsBatch === 'function') {
+      const plains = JSON.parse(
+        await native.decryptFieldsBatch(JSON.stringify(accounts)),
+      ) as VaultDoc[];
+      this.assert(generation);
+      return accounts.map((account, i) => ({ ...account, ...plains[i] }));
+    }
     const decrypted = await Promise.all(
       accounts.map(async account => {
         const plain = await this.decrypt(account);

@@ -274,10 +274,10 @@ export function Main() {
     if (!view.unlocked) {
       return;
     }
-    Promise.all(
-      view.docs
-        .filter(doc => doc._id.startsWith('account/'))
-        .map(doc => vault.summary(doc)),
+    const accountDocs = view.docs.filter(doc => doc._id.startsWith('account/'));
+    (typeof vault.summariesFor === 'function'
+      ? vault.summariesFor(accountDocs)
+      : Promise.all(accountDocs.map(doc => vault.summary(doc)))
     )
       .then(docs => {
         if (!cancelled) {
@@ -590,8 +590,27 @@ export function Main() {
         ),
     [summaries, selectedGroupIds, selectedTag, favorites, q, groupMeta],
   );
+  const docsById = useMemo(
+    () => new Map(view.docs.map(doc => [doc._id, doc])),
+    [view.docs],
+  );
+  const totpAccountCount = useMemo(
+    () => summaries.filter(item => Boolean(item.totp && item.totp.trim())).length,
+    [summaries],
+  );
+  const computeTotpCode = useCallback(
+    async (account: VaultDoc) => {
+      const original = docsById.get(account._id) || account;
+      const plain = await vault.decrypt(original);
+      if (!plain.totp) {
+        throw new Error('缺少动态验证码密钥');
+      }
+      return computeTotp(plain.totp, plain.totpConfig);
+    },
+    [docsById],
+  );
   const openAccount = async (summary: VaultDoc) => {
-    const original = view.docs.find(d => d._id === summary._id);
+    const original = docsById.get(summary._id);
     if (!original) {
       throw new Error('账号已变化，请刷新');
     }
@@ -626,7 +645,7 @@ export function Main() {
       if (busyFavorite) {
         return;
       }
-      const original = view.docs.find(doc => doc._id === summary._id);
+      const original = docsById.get(summary._id);
       if (!original) {
         throw new Error('账号已更新，请重新打开密码库');
       }
@@ -1247,7 +1266,7 @@ export function Main() {
             }
             subtitle={
               tab === 'totp'
-                ? `${summaries.filter(item => Boolean(item.totp && item.totp.trim())).length}`
+                ? `${totpAccountCount}`
                 : tab === 'groups'
                 ? `${groups.length}`
                 : tab === 'conflicts'
@@ -1317,7 +1336,7 @@ export function Main() {
           }
           onCopyTotp={account =>
             report(async () => {
-              const original = view.docs.find(d => d._id === account._id) || account;
+              const original = docsById.get(account._id) || account;
               const plain = await vault.decrypt(original);
               if (plain.totp) {
                 const res = await computeTotp(plain.totp, plain.totpConfig);
@@ -1336,14 +1355,7 @@ export function Main() {
           groupLabel={groupId =>
             groupId ? groupMeta.get(groupId)?.path || '' : ''
           }
-          computeCode={async account => {
-            const original = view.docs.find(d => d._id === account._id) || account;
-            const plain = await vault.decrypt(original);
-            if (!plain.totp) {
-              throw new Error('缺少动态验证码密钥');
-            }
-            return computeTotp(plain.totp, plain.totpConfig);
-          }}
+          computeCode={computeTotpCode}
           onOpenAccount={account => report(() => openAccount(account))}
           onAddAccount={addAccount}
           onError={message => setError(message)}

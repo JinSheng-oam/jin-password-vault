@@ -34,7 +34,8 @@ import { getGlassBottomLayout } from './ui/glassLayout';
 
 export type VaultTab = 'vault' | 'totp' | 'groups' | 'settings' | 'conflicts';
 
-function AccountAvatar({
+const URL_HOST_REGEX = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#:]+)/;
+const AccountAvatar = React.memo(function AccountAvatar({
   account,
   large = false,
 }: {
@@ -45,10 +46,8 @@ function AccountAvatar({
   const c = currentTheme.colors;
   const isDark = currentTheme.dark;
   const title = (account.title || '').toLowerCase();
-  let host = '';
-  try {
-    host = new URL(account.link || '').hostname.toLowerCase();
-  } catch (_) {}
+  const linkMatch = account.link ? URL_HOST_REGEX.exec(account.link) : null;
+  const host = linkMatch ? linkMatch[1].toLowerCase() : '';
   let icon: IconName = 'user';
   let background: string = isDark ? 'rgba(96, 165, 250, 0.18)' : c.favorite;
   let color: string = c.primary;
@@ -106,7 +105,7 @@ function AccountAvatar({
       <AppIcon name={icon} size={large ? 24 : 20} color={color} />
     </View>
   );
-}
+});
 
 export function VaultTabs({
   tab,
@@ -796,9 +795,10 @@ export function VaultHome(props: VaultHomeProps) {
             tintColor={c.primary}
           />
         }
-        initialNumToRender={15}
-        maxToRenderPerBatch={15}
-        windowSize={7}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        updateCellsBatchingPeriod={50}
+        windowSize={5}
         ListHeaderComponent={
           <View>
             {showShortcuts ? (
