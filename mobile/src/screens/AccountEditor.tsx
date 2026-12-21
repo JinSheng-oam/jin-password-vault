@@ -55,10 +55,25 @@ export function AccountEditor({
       return;
     }
     let cancelled = false;
-    const refresh = async () => {
+    let lastSlot = -1;
+    let currentCode = '';
+    const cfg = normalizeTotpConfig(draft.totpConfig);
+    const period = cfg.period || 30;
+    const tick = async () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const slot = Math.floor(nowSec / period);
+      const remaining = period - (nowSec % period);
+      if (slot === lastSlot && currentCode) {
+        if (!cancelled) {
+          setOtp(prev => (prev.remaining === remaining ? prev : { code: currentCode, remaining }));
+        }
+        return;
+      }
       try {
         const next = await computeTotp(draft.totp || '', draft.totpConfig);
         if (!cancelled) {
+          lastSlot = slot;
+          currentCode = next.code;
           setOtp(prev =>
             prev.code === next.code && prev.remaining === next.remaining
               ? prev
@@ -72,8 +87,8 @@ export function AccountEditor({
         }
       }
     };
-    refresh();
-    const timer = setInterval(refresh, 1000);
+    tick();
+    const timer = setInterval(tick, 1000);
     return () => {
       cancelled = true;
       clearInterval(timer);

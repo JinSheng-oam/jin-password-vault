@@ -262,13 +262,15 @@ class Home extends React.Component {
     groups.forEach(g => {
       if (g.parentId && groupDic[g.parentId]) {
         const parent = groupDic[g.parentId]
-        parent.childs = [...(parent.childs || []), g]
+        if (!parent.childs) parent.childs = []
+        parent.childs.push(g)
       } else groupTree.push(g)
     })
     const group2Accounts = {}
     const decryptAccountDic = {}
     window.utools.db.allDocs('account/').forEach(account => {
-      group2Accounts[account.groupId] = [...(group2Accounts[account.groupId] || []), account]
+      if (!group2Accounts[account.groupId]) group2Accounts[account.groupId] = []
+      group2Accounts[account.groupId].push(account)
       decryptAccountDic[account._id] = buildDecryptSummary(account, this.props.keyIV)
     })
     Object.values(group2Accounts).forEach(accounts => accounts.sort((a, b) => (a.sort || 0) - (b.sort || 0)))

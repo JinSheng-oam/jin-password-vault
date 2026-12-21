@@ -1,6 +1,11 @@
 'use strict'
 
-const copy = value => value == null ? value : JSON.parse(JSON.stringify(value))
+const copy = value => {
+  if (value == null || typeof value !== 'object') return value
+  if (typeof structuredClone === 'function') return structuredClone(value)
+  return JSON.parse(JSON.stringify(value))
+}
+const copyClock = clock => clock && typeof clock === 'object' ? { ...clock } : {}
 
 const maxDeviceCounter = (versions, deviceId) =>
   Math.max(0, ...(versions || []).map(version => Number(version.clock?.[deviceId]) || 0))
@@ -32,7 +37,7 @@ function collectLocalChanges (previousState, nextState, deviceId) {
       recordId,
       operation: version.doc ? 'upsert' : 'delete',
       baseClock: mergeClock(previous),
-      clock: copy(version.clock || {}),
+      clock: copyClock(version.clock),
       payload: copy(version.doc || null)
     })
   }
@@ -51,23 +56,35 @@ function normalizeOutbox (outbox) {
 }
 
 function appendEntry (result, change, {deviceId, now = Date.now, idFor = (id, counter) => `${id}:${counter}`}, encryptedPayload) {
-  const previous = result.entries.filter(entry => entry.recordId === change.recordId)
+  const entries = result.entries
+  let firstPrev = null
+  let maxRetry = 0
+  let writeIdx = 0
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i]
+    if (item.recordId === change.recordId) {
+      if (!firstPrev) firstPrev = item
+      const r = Number(item.retryCount) || 0
+      if (r > maxRetry) maxRetry = r
+    } else {
+      entries[writeIdx++] = item
+    }
+  }
+  entries.length = writeIdx
   const counter = result.nextCounter++
-  const header = {deviceId, counter, recordId: change.recordId, operation: change.operation, baseClock: copy(previous[0]?.baseClock || change.baseClock)}
   const entry = {
     id: idFor(deviceId, counter),
     deviceId,
     counter,
     recordId: change.recordId,
     operation: change.operation,
-    baseClock: header.baseClock,
-    clock: copy(change.clock || {}),
-    createdAt: Number(previous[0]?.createdAt) || now(),
-    retryCount: Math.max(0, ...previous.map(item => Number(item.retryCount) || 0)),
+    baseClock: copyClock(firstPrev?.baseClock || change.baseClock),
+    clock: copyClock(change.clock),
+    createdAt: Number(firstPrev?.createdAt) || now(),
+    retryCount: maxRetry,
     encryptedPayload
   }
-  result.entries = result.entries.filter(item => item.recordId !== change.recordId)
-  result.entries.push(entry)
+  entries.push(entry)
 }
 
 function appendOutboxSync (outbox, changes, options = {}) {

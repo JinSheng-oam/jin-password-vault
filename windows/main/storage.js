@@ -5,6 +5,14 @@ const { readJson, writeJsonAtomic, secureAvailable } = require('./files')
 
 function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
   let volatileCredentials
+  let vaultCache = null
+  let vaultCacheValid = false
+  let sessionCache = null
+
+  const invalidateVaultCache = () => {
+    vaultCache = null
+    vaultCacheValid = false
+  }
 
   const unpack = record => {
     const data = record.osEncrypted
@@ -29,6 +37,7 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
         : vault
       writeJsonAtomic(dataPath(VAULT_FILE), { version: 1, osEncrypted, credentialsBundled: true, data }, true)
       volatileCredentials = osEncrypted ? undefined : credential
+      invalidateVaultCache()
     },
     async get() {
       if (!secureAvailable()) return null
@@ -45,8 +54,13 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
   const storage = {
     async get(key) {
       if (key !== 'standaloneVault') return {}
+      if (vaultCacheValid) return vaultCache ? { ...vaultCache } : {}
       const file = dataPath(VAULT_FILE)
-      if (!fs.existsSync(file)) return {}
+      if (!fs.existsSync(file)) {
+        vaultCache = null
+        vaultCacheValid = true
+        return {}
+      }
       let record
       try {
         record = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -60,7 +74,10 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
           if (!secureAvailable())
             throw new Error('Windows 安全存储暂不可用，密码库文件未被修改。请稍后重启应用或检查当前 Windows 用户会话。')
           try {
-            return unpack(record)
+            const unpacked = unpack(record)
+            vaultCache = unpacked
+            vaultCacheValid = true
+            return { ...unpacked }
           } catch (decryptErr) {
             const bakCandidates = [
               dataPath(VAULT_FILE + '.bak-dpapi'),
@@ -83,7 +100,10 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
             throw decryptErr
           }
         }
-        return unpack(record)
+        const unpacked = unpack(record)
+        vaultCache = unpacked
+        vaultCacheValid = true
+        return { ...unpacked }
       } catch (failure) {
         throw new Error(failure.message || '密码库文件无法解密，文件未被修改。')
       }
@@ -98,18 +118,21 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
         // The vault envelope itself is authenticated and encrypted with the master password.
         writeJsonAtomic(dataPath(VAULT_FILE), { version: 1, osEncrypted: false, data })
       }
+      invalidateVaultCache()
     },
     async remove(key) {
       if (key === 'standaloneVault') {
         const file = dataPath(VAULT_FILE)
         if (fs.existsSync(file)) fs.unlinkSync(file)
         volatileCredentials = undefined
+        invalidateVaultCache()
       }
     }
   }
 
   let volatileSession
   const readSession = () => {
+    if (sessionCache) return sessionCache
     const values = readJson(dataPath('session.json'), {})
     // Old desktop adapters persisted a browser session key. Retire that field
     // without restoring it; disk data must never be an unlock source.
@@ -117,6 +140,7 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
       delete values.standaloneSession
       try { writeJsonAtomic(dataPath('session.json'), values) } catch (_) { throw new Error('旧会话信息无法安全迁移，请检查客户端数据目录的写入权限') }
     }
+    sessionCache = values
     return values
   }
   try { readSession() } catch (_) { /* Retry before any unlock/session operation so the UI can report the error. */ }
@@ -132,13 +156,19 @@ function createStorage({ dataPath, VAULT_FILE, CREDENTIAL_FILE }) {
         volatileSession = persistent.standaloneSession
         delete persistent.standaloneSession
       }
-      if (Object.keys(persistent).length) writeJsonAtomic(dataPath('session.json'), { ...saved, ...persistent })
+      if (Object.keys(persistent).length) {
+        const next = { ...saved, ...persistent }
+        writeJsonAtomic(dataPath('session.json'), next)
+        sessionCache = next
+      }
     },
     async remove(key) {
       const values = readSession()
       if (key === 'standaloneSession') { volatileSession = undefined; return }
-      delete values[key]
-      writeJsonAtomic(dataPath('session.json'), values)
+      const next = { ...values }
+      delete next[key]
+      writeJsonAtomic(dataPath('session.json'), next)
+      sessionCache = next
     }
   }
   return { credentials, storage, sessionStorage }

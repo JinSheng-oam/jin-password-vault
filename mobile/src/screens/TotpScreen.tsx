@@ -229,11 +229,19 @@ export function TotpScreen({
   const handleCopy = useCallback(
     async (account: VaultDoc) => {
       try {
-        const res = computeCode
-          ? await computeCode(account)
-          : await computeTotp(account.totp || '', account.totpConfig);
-        if (!res.code) return;
-        await native.copy(res.code);
+        const cfg = normalizeTotpConfig(account.totpConfig);
+        const slot = Math.floor(Math.floor(Date.now() / 1000) / cfg.period);
+        const sig = `${account.totp}|${cfg.algorithm}|${cfg.digits}|${cfg.period}`;
+        const cached = cacheRef.current[account._id];
+        let code = cached && cached.sig === sig && cached.slot === slot && !cached.error ? cached.code : '';
+        if (!code) {
+          const res = computeCode
+            ? await computeCode(account)
+            : await computeTotp(account.totp || '', account.totpConfig);
+          code = res.code || '';
+        }
+        if (!code) return;
+        await native.copy(code);
         feedback.light();
         setCopiedId(account._id);
         showCopiedToast(account.title || '账号');

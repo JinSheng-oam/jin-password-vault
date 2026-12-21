@@ -187,24 +187,39 @@ export default class AccountForm extends React.Component {
     this.totpTimer = null
   }
 
-  // 每秒重算一次动态验证码，只有内容变化时才更新界面
+  // 每秒仅更新剩余秒数，周期变化或密钥变更时才调用原生/服务重算动态码
   refreshTotpCode = () => {
     const { totpSecret, totpConfig } = this.state
     if (!totpSecret || !isLoginEntry(this.props.data)) {
+      this._totpCacheKey = ''
+      this._totpCacheSlot = -1
       if (this.state.totpCode) this.setState({ totpCode: '', totpRemaining: 0 })
       return
     }
     try {
       const cfg = normalizeTotpConfig(totpConfig)
+      const period = cfg.period || 30
+      const nowSec = Math.floor(Date.now() / 1000)
+      const slot = Math.floor(nowSec / period)
+      const remaining = period - (nowSec % period)
+      const cacheKey = `${totpSecret}|${cfg.algorithm}|${cfg.digits}|${period}`
+      if (this._totpCacheKey === cacheKey && this._totpCacheSlot === slot && this.state.totpCode) {
+        if (this.state.totpRemaining !== remaining) this.setState({ totpRemaining: remaining })
+        return
+      }
       const result = window.services.generateTotpCode({
         secret: totpSecret,
         algorithm: cfg.algorithm,
         digits: cfg.digits,
-        period: cfg.period
+        period
       })
+      this._totpCacheKey = cacheKey
+      this._totpCacheSlot = slot
       if (result.code === this.state.totpCode && result.remainingSeconds === this.state.totpRemaining) return
       this.setState({ totpCode: result.code, totpRemaining: result.remainingSeconds, totpError: '' })
     } catch (error) {
+      this._totpCacheKey = ''
+      this._totpCacheSlot = -1
       if (this.state.totpCode) this.setState({ totpCode: '', totpRemaining: 0 })
       if (error.message !== this.state.totpError) this.setState({ totpError: error.message || '动态验证码生成失败' })
     }

@@ -159,7 +159,22 @@ function createSelfhostTransport (request, connection, codec, cache = {}, native
 }
 
 const encodeContext = (meta, accountId, name) => stable({ ...meta, accountId, name })
-const fromHex = value => Uint8Array.from(value.match(/../g), part => parseInt(part, 16))
+const fromHex = value => {
+  const len = value.length >>> 1
+  const out = new Uint8Array(len)
+  for (let i = 0; i < len; i++) {
+    out[i] = parseInt(value.slice(i << 1, (i << 1) + 2), 16)
+  }
+  return out
+}
+
+const fromBase64 = value => {
+  const binary = atob(value)
+  const len = binary.length
+  const out = new Uint8Array(len)
+  for (let i = 0; i < len; i++) out[i] = binary.charCodeAt(i)
+  return out
+}
 
 function toBase64 (data) {
   let text = ''
@@ -170,10 +185,21 @@ function toBase64 (data) {
 function createWebCryptoCodec (crypto, getRawKey) {
   const textEncoder = new TextEncoder()
   const textDecoder = new TextDecoder('utf-8', { fatal: true })
+  const keyCache = new Map()
   const derive = async (meta, accountId) => {
     const raw = await getRawKey(meta)
     if (!raw || typeof raw === 'string' && !/^[a-f0-9]{64}$/i.test(raw)) throw syncError('SYNC_EPOCH_TAKEOVER', '请使用当前密码库主密码验证同步代次')
-    const base = await crypto.subtle.importKey('raw', typeof raw === 'string' ? fromHex(raw) : raw, 'HKDF', false, ['deriveKey'])
+    if (typeof raw === 'string') {
+      const cacheKey = `${accountId}:${raw}`
+      const cached = keyCache.get(cacheKey)
+      if (cached) return cached
+      const base = await crypto.subtle.importKey('raw', fromHex(raw), 'HKDF', false, ['deriveKey'])
+      const derived = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: fromHex(accountId), info: textEncoder.encode(FORMAT) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+      if (keyCache.size > 16) keyCache.clear()
+      keyCache.set(cacheKey, derived)
+      return derived
+    }
+    const base = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey'])
     return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: fromHex(accountId), info: textEncoder.encode(FORMAT) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   }
   const params = (meta, accountId, name, iv) => ({ name: 'AES-GCM', iv, additionalData: textEncoder.encode(encodeContext(meta, accountId, name)) })
@@ -187,8 +213,8 @@ function createWebCryptoCodec (crypto, getRawKey) {
       if (!/^[A-Za-z0-9+/]{16}$/.test(wire.iv || '') || typeof wire.ciphertext !== 'string' || wire.ciphertext.length > MAX_WIRE_BYTES) throw syncError('SYNC_FORMAT', '自建同步密文格式异常')
       const key = await derive(meta, accountId)
       try {
-        const iv = Uint8Array.from(atob(wire.iv), char => char.charCodeAt(0))
-        const data = Uint8Array.from(atob(wire.ciphertext), char => char.charCodeAt(0))
+        const iv = fromBase64(wire.iv)
+        const data = fromBase64(wire.ciphertext)
         return JSON.parse(textDecoder.decode(await crypto.subtle.decrypt(params(meta, accountId, name, iv), key, data)))
       } catch (_) { throw syncError('SYNC_INTEGRITY_FAILED', '密码库主密码错误或同步数据未通过验证') }
     }

@@ -884,7 +884,7 @@ class VaultController {
       const queue = outbox.normalizeOutbox(local.outbox);
       local = {...local, outbox: queue, pending: queue.entries.length};
     }
-    if (this.local && core.stable(this.local.state) !== core.stable(local.state)) {
+    if (this.local && this.local.state !== local.state && core.stable(this.local.state) !== core.stable(local.state)) {
       local = {...local, managementRevision: (this.local.managementRevision || 0) + 1, snapshots: maintenance.changed(this.local.state, local.state) ? maintenance.snapshot(local.snapshots || this.local.snapshots, this.local.state, '修改或同步前', await native.randomId(), Date.now(), {nextState: local.state}) : local.snapshots || this.local.snapshots};
       this.assert(generation);
     }
@@ -1209,9 +1209,11 @@ class VaultController {
       if (!this.local) {
         throw new Error('密码库已锁定');
       }
-      const existing = core
-        .materialize(this.local.state)
-        .find(doc => doc._id === plain._id);
+      const existingRecords = this.local.state.records[plain._id] || [];
+      if (existingRecords.length > 1) {
+        throw new Error('请先处理此账号的同步冲突');
+      }
+      const existing = existingRecords.length === 1 ? existingRecords[0]?.doc || undefined : undefined;
       const targetType = Object.prototype.hasOwnProperty.call(plain, 'templateType')
         ? plain.templateType
         : entryType(existing || plain);
@@ -1222,9 +1224,6 @@ class VaultController {
         throw new Error('不能把已有条目转换为其他类型');
       }
       plain = {...plain, templateType: targetType as VaultDoc['templateType']};
-      if ((this.local.state.records[plain._id] || []).length > 1) {
-        throw new Error('请先处理此账号的同步冲突');
-      }
       if (
         !plain.title?.trim() ||
         !this.view().docs.some(

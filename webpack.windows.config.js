@@ -10,10 +10,12 @@ const babel = {
   }
 }
 
-module.exports = [
+module.exports = (env, argv = {}) => {
+  const isProd = argv.mode === 'production'
+  return [
   {
     name: 'windows-main',
-    mode: 'development',
+    mode: isProd ? 'production' : 'development',
     target: 'electron-main',
     entry: './windows/main.js',
     output: { filename: 'main.cjs', path: outputPath, library: { type: 'commonjs2' } },
@@ -24,8 +26,8 @@ module.exports = [
   },
   {
     name: 'windows-renderer',
-    mode: 'development',
-    devtool: 'source-map',
+    mode: isProd ? 'production' : 'development',
+    devtool: isProd ? false : 'source-map',
     target: 'web',
     entry: './windows/renderer.jsx',
     resolve: { extensions: ['.jsx', '.js', '.json'] },
@@ -51,4 +53,5 @@ module.exports = [
     performance: { hints: false },
     optimization: { splitChunks: false, runtimeChunk: false }
   }
-]
+  ]
+}

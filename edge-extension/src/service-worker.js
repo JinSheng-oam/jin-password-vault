@@ -107,5 +107,3 @@ chrome.runtime.onInstalled.addListener(async () => {
       )
   )
 })
-
-configureContextMenus().catch(() => {})

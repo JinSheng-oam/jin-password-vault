@@ -1,4 +1,10 @@
-import jsQR from 'jsqr'
+let jsQrLoader = null
+function loadJsQr () {
+  if (!jsQrLoader) {
+    jsQrLoader = import('jsqr').then(mod => mod.default || mod)
+  }
+  return jsQrLoader
+}
 
 const TOTP_URI_PATTERN = /^otpauth:\/\/totp\//i
 
@@ -14,13 +20,13 @@ function drawImageToCanvas (image, width, height, padding = 0, smoothing = true)
   return { canvas, context }
 }
 
-function decodeCanvasWithJsQr (canvas, context) {
+function decodeCanvasWithJsQr (jsQR, canvas, context) {
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
   const result = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: 'attemptBoth' })
   return result?.data || null
 }
 
-function decodeBinarized (canvas, context, mode = 'stretch') {
+function decodeBinarized (jsQR, canvas, context, mode = 'stretch') {
   const source = context.getImageData(0, 0, canvas.width, canvas.height)
   const data = new Uint8ClampedArray(source.data)
   const count = data.length / 4
@@ -113,7 +119,7 @@ function morphErode (src, width, height, rx, ry) {
   return out
 }
 
-function decodeMaskWithJsQr (mask, width, height) {
+function decodeMaskWithJsQr (jsQR, mask, width, height) {
   const rgba = new Uint8ClampedArray(width * height * 4)
   for (let i = 0; i < width * height; i++) {
     const value = mask[i] ? 0 : 255
@@ -127,7 +133,7 @@ function decodeMaskWithJsQr (mask, width, height) {
   return result?.data || null
 }
 
-function decodeHairlineGaps (canvas, context) {
+function decodeHairlineGaps (jsQR, canvas, context) {
   const { width, height } = canvas
   if (width * height > 1440000) return null
   const source = context.getImageData(0, 0, width, height)
@@ -144,11 +150,11 @@ function decodeHairlineGaps (canvas, context) {
 
   // Heal 1px vertical or horizontal SVG/table subpixel cracks between QR modules.
   const closedH = morphErode(morphDilate(mask, width, height, 1, 0), width, height, 1, 0)
-  const hResult = decodeMaskWithJsQr(closedH, width, height)
+  const hResult = decodeMaskWithJsQr(jsQR, closedH, width, height)
   if (hResult) return hResult
 
   const closedV = morphErode(morphDilate(mask, width, height, 0, 1), width, height, 0, 1)
-  const vResult = decodeMaskWithJsQr(closedV, width, height)
+  const vResult = decodeMaskWithJsQr(jsQR, closedV, width, height)
   if (vResult) return vResult
 
   // Fallback: 3x3 box blur + threshold bridges diagonal/interleaved hairline seams.
@@ -194,6 +200,7 @@ async function decodeWithBarcodeDetector (canvas) {
 }
 
 async function decodeTotpFromImage (image) {
+  const jsQR = await loadJsQr()
   const natW = image.naturalWidth
   const natH = image.naturalHeight
   const maxSide = Math.max(natW, natH)
@@ -205,7 +212,7 @@ async function decodeTotpFromImage (image) {
 
   // 1. Base resolution with white quiet-zone padding (fixes tightly cropped QR screenshots).
   const base = drawImageToCanvas(image, baseW, baseH, pad, true)
-  const direct = decodeCanvasWithJsQr(base.canvas, base.context)
+  const direct = decodeCanvasWithJsQr(jsQR, base.canvas, base.context)
   if (direct) return direct
 
   // 2. Native Chromium BarcodeDetector fallback (still 100% local/offline).
@@ -213,15 +220,15 @@ async function decodeTotpFromImage (image) {
   if (nativeResult) return nativeResult
 
   // 3. Contrast stretch / binarization (fixes low-contrast, gray, or colored QR codes).
-  const stretched = decodeBinarized(base.canvas, base.context, 'stretch')
+  const stretched = decodeBinarized(jsQR, base.canvas, base.context, 'stretch')
   if (stretched) return stretched
-  const midpoint = decodeBinarized(base.canvas, base.context, 'midpoint')
+  const midpoint = decodeBinarized(jsQR, base.canvas, base.context, 'midpoint')
   if (midpoint) return midpoint
-  const mean = decodeBinarized(base.canvas, base.context, 'mean')
+  const mean = decodeBinarized(jsQR, base.canvas, base.context, 'mean')
   if (mean) return mean
 
   // 4. Heal 1px vertical/horizontal hairline cracks from SVG/table subpixel rendering.
-  const healed = decodeHairlineGaps(base.canvas, base.context)
+  const healed = decodeHairlineGaps(jsQR, base.canvas, base.context)
   if (healed) return healed
 
   // 5. Scale retries: upscale small QR codes or downscale large noisy screenshots.
@@ -238,8 +245,8 @@ async function decodeTotpFromImage (image) {
     const h = Math.max(1, Math.round(natH * target.factor))
     const scaledPad = Math.min(80, Math.max(24, Math.round(Math.min(w, h) * 0.12)))
     const candidate = drawImageToCanvas(image, w, h, scaledPad, target.smoothing)
-    const found = decodeCanvasWithJsQr(candidate.canvas, candidate.context) ||
-      decodeBinarized(candidate.canvas, candidate.context, 'midpoint')
+    const found = decodeCanvasWithJsQr(jsQR, candidate.canvas, candidate.context) ||
+      decodeBinarized(jsQR, candidate.canvas, candidate.context, 'midpoint')
     if (found) return found
   }
 

@@ -19,13 +19,17 @@ object VaultHttp {
     headers.keys().forEach { name -> request.header(name, headers.getString(name)) }
     request.method(method, if (method in listOf("PUT", "MKCOL", "LOCK", "POST")) body.toRequestBody(headers.optString("Content-Type", "application/json; charset=utf-8").toMediaType()) else null)
     client.newCall(request.build()).execute().use { response ->
-      val content = response.body?.byteStream()?.use { stream ->
-        val bytes = java.io.ByteArrayOutputStream()
-        val chunk = ByteArray(8192)
-        var count = stream.read(chunk)
+      val content = response.body?.let { body ->
         val limit = (if (selfhost) 44 else 32) * 1024 * 1024
-        while (count >= 0) { require(bytes.size() + count <= limit); bytes.write(chunk, 0, count); count = stream.read(chunk) }
-        bytes.toString("UTF-8")
+        val contentLength = body.contentLength()
+        val initialSize = if (contentLength in 8192L..limit.toLong()) contentLength.toInt() else 8192
+        body.byteStream().use { stream ->
+          val bytes = java.io.ByteArrayOutputStream(initialSize)
+          val chunk = ByteArray(8192)
+          var count = stream.read(chunk)
+          while (count >= 0) { require(bytes.size() + count <= limit); bytes.write(chunk, 0, count); count = stream.read(chunk) }
+          bytes.toString("UTF-8")
+        }
       } ?: ""
       val responseHeaders = JSONObject()
       response.headers.names().forEach { name -> responseHeaders.put(name.lowercase(), response.headers.values(name).joinToString(",")) }

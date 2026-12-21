@@ -414,10 +414,11 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   }
   @ReactMethod fun verifyCurrentPassword(password: String, promise: Promise) = task(promise) {
     val active = synchronized(this) { sessionHeader ?: throw IllegalStateException() }
-    key().fill(0)
-    val candidate = SCrypt.generate(password.toByteArray(Charsets.UTF_8), bytes(active.getString("salt")), 16384, 8, 1, 32)
     val current = key()
-    try { java.security.MessageDigest.isEqual(candidate, current) } finally { candidate.fill(0); current.fill(0) }
+    try {
+      val candidate = SCrypt.generate(password.toByteArray(Charsets.UTF_8), bytes(active.getString("salt")), 16384, 8, 1, 32)
+      try { java.security.MessageDigest.isEqual(candidate, current) } finally { candidate.fill(0) }
+    } finally { current.fill(0) }
   }
   private fun selfhostKey(meta: JSONObject, password: String): ByteArray {
     val salt = meta.getString("salt")
@@ -453,7 +454,6 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     val current = key()
     try {
       val sealed = encrypt(content, current, encryptionHeader(content))
-      key().fill(0)
       val db = store.writableDatabase
       val nextConnection = pendingConnection
       val previous = nextConnection?.let { runCatching { storedConnection() }.getOrNull() }

@@ -165,11 +165,13 @@ function createAiSession({ getVault, storage, dataPath, AI_SETTINGS_FILE, emit }
     const saved = (await storage.get('standaloneVault')).standaloneVault
     if (!saved || !/^[a-f0-9]{32}$/i.test(saved.salt || '') || !/^[a-zA-Z0-9-]{8,100}$/.test(saved.vaultId || ''))
       throw new Error('无法读取密码库加密配置')
-    const nextKey = crypto.scryptSync(String(password), Buffer.from(saved.salt, 'hex'), 32, {
-      N: 16384,
-      r: 8,
-      p: 1,
-      maxmem: 64 * 1024 * 1024
+    const nextKey = await new Promise((resolve, reject) => {
+      crypto.scrypt(String(password), Buffer.from(saved.salt, 'hex'), 32, {
+        N: 16384,
+        r: 8,
+        p: 1,
+        maxmem: 64 * 1024 * 1024
+      }, (err, key) => (err ? reject(err) : resolve(key)))
     })
     if (aiVaultKey) aiVaultKey.fill(0)
     aiVaultKey = nextKey

@@ -191,6 +191,24 @@ function createState (vaultId, epoch, deviceId, docs) {
   docs.filter(doc => isRecord(doc._id)).forEach(doc => { state.records[doc._id] = [{ clock: { [deviceId]: 1 }, doc: cleanDoc(doc) }] })
   return validateState(state)
 }
+function deepEqual (a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (let i = 0; i < keysA.length; i++) {
+    const key = keysA[i]
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !deepEqual(a[key], b[key])) return false
+  }
+  return true
+}
 function merge (a, b) {
   validateState(a); validateState(b)
   if (a.vaultId !== b.vaultId || a.epoch !== b.epoch) throw new Error('密码库或同步代次已变化，请重新连接')
@@ -200,13 +218,13 @@ function merge (a, b) {
   Object.entries(b.records).forEach(([id, entries]) => { result.records[id] = variants([...(result.records[id] || []), ...entries]) })
   Object.entries(result.records).forEach(([id, entries]) => {
     if (!id.startsWith('account/') || entries.length < 2 || entries.some(entry => !entry.doc || !entry.base)) return
-    if (entries.some(entry => stable(entry.base) !== stable(entries[0].base))) return
+    if (entries.some(entry => !deepEqual(entry.base, entries[0].base))) return
     const base = entries[0].base
     const keys = new Set([...Object.keys(base), ...entries.flatMap(entry => Object.keys(entry.doc))])
-    const changed = entries.map(entry => new Set([...keys].filter(key => !['_id', 'updateAt', 'lastUsedAt'].includes(key) && stable(entry.doc[key]) !== stable(base[key]))))
+    const changed = entries.map(entry => new Set([...keys].filter(key => !['_id', 'updateAt', 'lastUsedAt'].includes(key) && !deepEqual(entry.doc[key], base[key]))))
     for (let i = 0; i < entries.length; i++) for (let j = i + 1; j < entries.length; j++) {
       if (SENSITIVE_MERGE_FIELDS.some(key => changed[i].has(key)) && SENSITIVE_MERGE_FIELDS.some(key => changed[j].has(key))) return
-      if ([...changed[i]].some(key => changed[j].has(key) && stable(entries[i].doc[key]) !== stable(entries[j].doc[key]))) return
+      if ([...changed[i]].some(key => changed[j].has(key) && !deepEqual(entries[i].doc[key], entries[j].doc[key]))) return
     }
     const doc = clone(base)
     entries.forEach((entry, index) => changed[index].forEach(key => { if (entry.doc[key] === undefined) delete doc[key]; else doc[key] = clone(entry.doc[key]) }))
@@ -264,7 +282,7 @@ function reconcile (state, deviceId, docs) {
   const before = new Map(materialize(state).map(doc => [doc._id, doc]))
   const after = new Map(docs.filter(doc => isBusinessRecord(doc._id)).map(doc => [doc._id, cleanDoc(doc)]))
   new Set([...before.keys(), ...after.keys()]).forEach(id => {
-    if (stable(before.get(id) || null) !== stable(after.get(id) || null)) {
+    if (!deepEqual(before.get(id) || null, after.get(id) || null)) {
       if ((state.records[id] || []).length > 1) throw new Error('此记录存在同步冲突，请先选择保留版本')
       result = write(result, deviceId, id, after.get(id) || null)
     }

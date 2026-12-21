@@ -9,16 +9,19 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Separate authenticated purpose from sync; never opens a vault session. */
 object VaultPairing {
+  private val NONCE_REGEX = Regex("[a-f0-9]{32}")
+  private val IV_REGEX = Regex("[a-fA-F0-9]{24}")
+  private val TAG_REGEX = Regex("[a-fA-F0-9]{32}")
   fun decode(envelope: JSONObject, password: String, now: Long = System.currentTimeMillis()): JSONObject {
     require(envelope.getString("app") == "utpm-mobile-pairing")
     val vault = JSONObject(envelope.toString()).put("app", "utpm-mobile-sync")
     val meta = VaultCrypto.header(vault).put("app", "utpm-mobile-pairing")
-    require(envelope.getString("nonce").matches(Regex("[a-f0-9]{32}")))
+    require(NONCE_REGEX.matches(envelope.getString("nonce")))
     val expiry = envelope.getLong("expiresAt")
     require(expiry > now && expiry <= now + 240000) { "Pairing expired" }
     meta.put("nonce", envelope.getString("nonce")).put("expiresAt", expiry)
-    require(envelope.getString("iv").matches(Regex("[a-fA-F0-9]{24}")))
-    require(envelope.getString("tag").matches(Regex("[a-fA-F0-9]{32}")))
+    require(IV_REGEX.matches(envelope.getString("iv")))
+    require(TAG_REGEX.matches(envelope.getString("tag")))
     require(envelope.getString("ciphertext").length <= 10000)
     val hash = meta.getString("passwordHash")
     require(hash.substring(4, 6).toInt() in 4..14)

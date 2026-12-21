@@ -293,9 +293,18 @@ export const handleContentMessage = async (message, sender) => {
     return handleCapturePrompt(message, sender)
   if (message.type === 'FORM_STATE') {
     const payload = message.payload || {}
+    const hasFields = Boolean(payload.hasPassword || payload.hasUsername || payload.totpOnly)
+    const frameKey = `${sender.tab.id}:${sender.frameId}`
     await withSessionMutation(async () => {
       const maps = await getSessionMaps()
-      maps.formFrames[`${sender.tab.id}:${sender.frameId}`] = {
+      if (!hasFields) {
+        if (maps.formFrames[frameKey]) {
+          delete maps.formFrames[frameKey]
+          await chrome.storage.session.set({ formFrames: maps.formFrames })
+        }
+        return
+      }
+      maps.formFrames[frameKey] = {
         tabId: sender.tab.id,
         frameId: sender.frameId,
         url: String(payload.url || '').slice(0, 4096),

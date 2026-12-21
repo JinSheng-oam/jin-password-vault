@@ -38,9 +38,15 @@ export default class Search extends React.Component {
     const { keyIV, onAccountUpdate, decryptAccountDic, groupTree, group2Accounts, searchKey, onOpenGroup } = this.props
     // Home can update its dictionaries in place. A parent render refreshes
     // the results, while changing the selection reuses them.
-    if (this.resultProps !== this.props) {
+    if (
+      this.resultSearchKey !== searchKey ||
+      this.resultGroupTree !== groupTree ||
+      this.resultDecryptDic !== decryptAccountDic
+    ) {
       this.results = searchVault(searchKey, groupTree, decryptAccountDic)
-      this.resultProps = this.props
+      this.resultSearchKey = searchKey
+      this.resultGroupTree = groupTree
+      this.resultDecryptDic = decryptAccountDic
     }
     const { groups, accounts } = this.results
     const selectedAccount = accounts.find(item => item.account._id === this.state.selectedAccountId) || accounts[0]

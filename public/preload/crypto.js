@@ -64,11 +64,20 @@ function createCrypto({ getDb }) {
     }
   }
 
+  let cachedKeyHex = ''
+  let cachedKeyBuf = null
+  const getKeyV2Buffer = (keyiv) => {
+    if (!keyiv || !keyiv.keyV2) throw new Error('缺少新版加密密钥')
+    if (keyiv.keyV2 === cachedKeyHex && cachedKeyBuf) return cachedKeyBuf
+    cachedKeyHex = keyiv.keyV2
+    cachedKeyBuf = Buffer.from(keyiv.keyV2, 'hex')
+    return cachedKeyBuf
+  }
+
   const encryptValue = (keyiv, data) => {
     if (!data) return ''
-    if (!keyiv || !keyiv.keyV2) throw new Error('缺少新版加密密钥')
     const iv = crypto.randomBytes(12)
-    const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(keyiv.keyV2, 'hex'), iv)
+    const cipher = crypto.createCipheriv('aes-256-gcm', getKeyV2Buffer(keyiv), iv)
     const encrypted = Buffer.concat([cipher.update(String(data), 'utf8'), cipher.final()])
     const authTag = cipher.getAuthTag()
     return AES_GCM_PREFIX + iv.toString('hex') + ':' + authTag.toString('hex') + ':' + encrypted.toString('hex')
@@ -83,7 +92,7 @@ function createCrypto({ getDb }) {
       if (parts.length !== 4) throw new Error('新版密文格式错误')
       const decipher = crypto.createDecipheriv(
         'aes-256-gcm',
-        Buffer.from(keyiv.keyV2, 'hex'),
+        getKeyV2Buffer(keyiv),
         Buffer.from(parts[1], 'hex')
       )
       decipher.setAuthTag(Buffer.from(parts[2], 'hex'))
