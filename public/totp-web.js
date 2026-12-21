@@ -9,18 +9,20 @@ function parseTotpInput (value, overrideConfig = null) {
   let secret = rawInput
   let config = normalizeTotpConfig(overrideConfig)
   if (/^otpauth:\/\//i.test(rawInput)) {
-    const uri = new URL(rawInput)
-    if (uri.hostname.toLowerCase() !== 'totp') throw new Error('仅支持 TOTP 动态验证码链接')
-    const rawAlg = (uri.searchParams.get('algorithm') || config.algorithm || 'SHA1').toUpperCase()
+    const match = rawInput.match(/^otpauth:\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?(?:#.*)?$/i)
+    if (!match) throw new Error('otpauth 链接格式不正确')
+    if (String(match[1] || '').toLowerCase() !== 'totp') throw new Error('仅支持 TOTP 动态验证码链接')
+    const params = new URLSearchParams(match[3] || '')
+    const rawAlg = (params.get('algorithm') || config.algorithm || 'SHA1').toUpperCase()
     if (!TOTP_ALGORITHMS.includes(rawAlg)) throw new Error('不支持的 TOTP 算法（仅支持 SHA1/SHA256/SHA512）')
-    const rawDigits = uri.searchParams.get('digits')
+    const rawDigits = params.get('digits')
     const digits = rawDigits ? Number(rawDigits) : config.digits
     if (digits !== 6 && digits !== 8) throw new Error('TOTP 位数仅支持 6 位或 8 位')
-    const rawPeriod = uri.searchParams.get('period')
+    const rawPeriod = params.get('period')
     const period = rawPeriod ? Number(rawPeriod) : config.period
     if (!Number.isFinite(period) || period < 10 || period > 300) throw new Error('TOTP 周期需在 10 至 300 秒之间')
     config = normalizeTotpConfig({ algorithm: rawAlg, digits, period })
-    secret = uri.searchParams.get('secret') || ''
+    secret = params.get('secret') || ''
   }
   secret = secret.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()
   if (!/^[A-Z2-7]{2,1024}$/.test(secret)) throw new Error('TOTP 密钥格式无效')

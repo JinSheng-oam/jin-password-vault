@@ -160,7 +160,7 @@ export function TagManagerModal({ open, onClose, tags = [], accounts = [], onSel
           onCancel={() => setEditingTag(null)}
           onOk={handleRenameTag}
         >
-          <p style={{ color: '#685f50', fontSize: 13, marginBottom: 12 }}>
+          <p style={{ color: 'var(--gate-muted, #685f50)', fontSize: 13, marginBottom: 12 }}>
             关联账号中的标签也会更新。
           </p>
           <Input

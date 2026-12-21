@@ -5,10 +5,12 @@ import { Button, Checkbox, Input, InputNumber, Modal, Popconfirm, Popover, Selec
 import {
   BankOutlined,
   CalendarOutlined,
+  CheckCircleOutlined,
   ClockCircleOutlined,
   CopyOutlined,
   CreditCardOutlined,
   DeleteOutlined,
+  ExclamationCircleOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
   ExportOutlined,
@@ -1404,53 +1406,71 @@ export default class AccountForm extends React.Component {
         {totpOpen && (
           <Modal
             open
+            className='account-form-totp-modal'
             title={totpSecret ? '更换动态验证码密钥' : '添加动态验证码'}
             okText='保存'
             cancelText='取消'
-            width={440}
+            width={460}
             centered
             okButtonProps={{ disabled: this.state.totpImageBusy || !totpInput.trim() }}
             onCancel={this.handleCloseTotpEditor}
             onOk={this.handleSaveTotp}
           >
             <div className='account-form-totp-editor' onPaste={this.handleTotpImagePaste}>
-              <div>截取或选择网站的两步验证二维码，也可在此粘贴图片、密钥或 otpauth:// 链接。图片仅在本机识别。</div>
+              <div className='account-form-totp-hint'>支持截图、选择或粘贴二维码（仅本机识别），也可直接输入密钥或 otpauth:// 链接。</div>
               <div className='account-form-totp-image-actions'>
-                <Button icon={<ScissorOutlined />} disabled={this.state.totpImageBusy} onClick={this.handleTotpScreenshot}>截图识别</Button>
-                <Button icon={<PictureOutlined />} loading={this.state.totpImageBusy} onClick={() => this.totpImageFileInput.click()}>选择图片</Button>
+                <Button block icon={<ScissorOutlined />} disabled={this.state.totpImageBusy} onClick={this.handleTotpScreenshot}>截图识别</Button>
+                <Button block icon={<PictureOutlined />} loading={this.state.totpImageBusy} onClick={() => this.totpImageFileInput.click()}>选择图片</Button>
                 <input ref={node => { this.totpImageFileInput = node }} type='file' accept='image/png,image/jpeg,image/webp,image/bmp' hidden onChange={this.handleTotpImageFile} />
               </div>
-              <Input.Password
-                autoFocus
-                aria-label='动态验证码密钥'
-                value={totpInput}
-                onChange={this.handleTotpInputChange}
-                placeholder='例如 JBSWY3DPEHPK3PXP 或 otpauth://totp/...'
-              />
-              <div className='account-form-totp-config-row'>
-                <Select
-                  aria-label='TOTP 算法'
-                  value={totpDraftConfig.algorithm}
-                  options={TOTP_ALGORITHM_OPTIONS}
-                  onChange={(algorithm) => this.setState({ totpDraftConfig: { ...totpDraftConfig, algorithm } })}
-                />
-                <Select
-                  aria-label='TOTP 位数'
-                  value={totpDraftConfig.digits}
-                  options={[{ value: 6, label: '6 位' }, { value: 8, label: '8 位' }]}
-                  onChange={(digits) => this.setState({ totpDraftConfig: { ...totpDraftConfig, digits } })}
-                />
-                <InputNumber
-                  aria-label='TOTP 周期秒数'
-                  min={10}
-                  max={300}
-                  value={totpDraftConfig.period}
-                  onChange={(period) => this.setState({ totpDraftConfig: { ...totpDraftConfig, period: Number(period || 30) } })}
-                  addonAfter='秒'
+              <div className='account-form-totp-group'>
+                <label className='account-form-totp-label' htmlFor='accountFormTotpSecret'>密钥或链接</label>
+                <Input.Password
+                  id='accountFormTotpSecret'
+                  autoFocus
+                  aria-label='动态验证码密钥'
+                  value={totpInput}
+                  onChange={this.handleTotpInputChange}
+                  placeholder='例如 JBSWY3DPEHPK3PXP 或 otpauth://totp/...'
                 />
               </div>
-              {this.state.totpImageResult && <div role='status'>已识别：{this.state.totpImageResult}</div>}
-              {totpError && <div className='account-form-error'>{totpError}</div>}
+              <div className='account-form-totp-group'>
+                <div className='account-form-totp-label'>生成参数</div>
+                <div className='account-form-totp-config-row'>
+                  <Select
+                    aria-label='TOTP 算法'
+                    value={totpDraftConfig.algorithm}
+                    options={TOTP_ALGORITHM_OPTIONS}
+                    onChange={(algorithm) => this.setState({ totpDraftConfig: { ...totpDraftConfig, algorithm } })}
+                  />
+                  <Select
+                    aria-label='TOTP 位数'
+                    value={totpDraftConfig.digits}
+                    options={[{ value: 6, label: '6 位' }, { value: 8, label: '8 位' }]}
+                    onChange={(digits) => this.setState({ totpDraftConfig: { ...totpDraftConfig, digits } })}
+                  />
+                  <InputNumber
+                    aria-label='TOTP 周期秒数'
+                    min={10}
+                    max={300}
+                    value={totpDraftConfig.period}
+                    onChange={(period) => this.setState({ totpDraftConfig: { ...totpDraftConfig, period: Number(period || 30) } })}
+                    addonAfter='秒'
+                  />
+                </div>
+              </div>
+              {this.state.totpImageResult && (
+                <div className='account-form-totp-status' role='status'>
+                  <CheckCircleOutlined />
+                  <span>已识别：{this.state.totpImageResult}</span>
+                </div>
+              )}
+              {totpError && (
+                <div className='account-form-totp-error' role='alert'>
+                  <ExclamationCircleOutlined />
+                  <span>{totpError}</span>
+                </div>
+              )}
             </div>
           </Modal>
         )}

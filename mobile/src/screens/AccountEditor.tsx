@@ -517,6 +517,34 @@ export function AccountEditor({
             onChange={v => update('totp', v)}
             secret
           />
+          {typeof native?.scanTotp === 'function' ? (
+            <Button
+              secondary
+              title="扫码添加动态验证码"
+              onPress={async () => {
+                try {
+                  const scanned = await native.scanTotp!();
+                  await native.touch?.().catch(() => {});
+                  const parsed = parseTotpInput(scanned, draft.totpConfig);
+                  await computeTotp(parsed.secret, parsed.totpConfig);
+                  setDraft(current => ({
+                    ...current,
+                    totp: parsed.secret,
+                    totpConfig: parsed.totpConfig,
+                  }));
+                  setOtpError('');
+                  feedback.light();
+                  if (Platform.OS === 'android' && ToastAndroid?.show) {
+                    ToastAndroid.show('已识别动态验证码，请保存', ToastAndroid.SHORT);
+                  }
+                } catch (err) {
+                  const scanErr = err as { code?: string; message?: string };
+                  if (scanErr?.code === 'TOTP_SCAN_CANCELLED') return;
+                  setOtpError(scanErr?.message || '未能识别动态验证码二维码');
+                }
+              }}
+            />
+          ) : null}
           {otp.code ? (
             <View style={s.otpBox}>
               <View style={s.otpHeaderRow}>

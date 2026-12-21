@@ -47,6 +47,7 @@ export const native = NativeModules.VaultNative as {
   encryptFields(doc: string): Promise<string>;
   randomId(): Promise<string>;
   scanPairing(): Promise<string>;
+  scanTotp?(): Promise<string>;
   takePendingPairingScan(): Promise<string | null>;
   exportBackupFile(content: string): Promise<boolean | null>;
   importBackupFile(): Promise<string | null>;
@@ -211,20 +212,24 @@ export function parseTotpInput(value: string, overrideConfig?: Partial<TotpConfi
       totpConfig: normalizeTotpConfig(overrideConfig),
     };
   }
-  const uri = new URL(raw);
-  if (uri.hostname.toLowerCase() !== 'totp') {
+  const match = raw.match(/^otpauth:\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?(?:#.*)?$/i);
+  if (!match) {
+    throw new Error('otpauth 地址格式不正确');
+  }
+  if ((match[1] || '').toLowerCase() !== 'totp') {
     throw new Error('仅支持 TOTP 密钥或 otpauth://totp/ 地址');
   }
-  const secret = (uri.searchParams.get('secret') || '').trim();
+  const params = new URLSearchParams(match[3] || '');
+  const secret = (params.get('secret') || '').trim();
   if (!secret) {
     throw new Error('otpauth 地址缺少 secret 参数');
   }
-  const rawAlg = (uri.searchParams.get('algorithm') || overrideConfig?.algorithm || 'SHA1').toUpperCase();
-  const rawDigits = Number(uri.searchParams.get('digits') || overrideConfig?.digits || 6);
+  const rawAlg = (params.get('algorithm') || overrideConfig?.algorithm || 'SHA1').toUpperCase();
+  const rawDigits = Number(params.get('digits') || overrideConfig?.digits || 6);
   const totpConfig = normalizeTotpConfig({
     algorithm: (rawAlg === 'SHA256' || rawAlg === 'SHA512' ? rawAlg : 'SHA1') as TotpAlgorithm,
     digits: (rawDigits === 8 ? 8 : 6) as 6 | 8,
-    period: Number(uri.searchParams.get('period') || overrideConfig?.period || 30),
+    period: Number(params.get('period') || overrideConfig?.period || 30),
   });
   return {secret, totpConfig};
 }

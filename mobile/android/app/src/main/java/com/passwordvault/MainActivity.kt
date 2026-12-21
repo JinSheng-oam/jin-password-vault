@@ -79,7 +79,7 @@ class MainActivity : ReactActivity() {
   @Deprecated("ZXing Activity result")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     if (requestCode == IntentIntegrator.REQUEST_CODE && resultCode == Activity.RESULT_OK) {
-      data?.getStringExtra("SCAN_RESULT")?.let { PendingPairingScan.capture(it) }
+      data?.getStringExtra("SCAN_RESULT")?.takeIf { it.startsWith("utpm-pair:") }?.let { PendingPairingScan.capture(it) }
     }
     super.onActivityResult(requestCode, resultCode, data)
   }

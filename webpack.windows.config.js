@@ -33,6 +33,7 @@ module.exports = [
     module: {
       rules: [
         { test: /\.jsx?$/, exclude: /node_modules/, use: babel },
+        { test: /\.css$/, use: ['style-loader', 'css-loader'] },
         { test: /\.less$/, use: ['style-loader', 'css-loader', 'less-loader'] }
       ]
     },

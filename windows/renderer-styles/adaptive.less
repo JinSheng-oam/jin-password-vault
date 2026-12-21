@@ -23,8 +23,7 @@
   padding-block: 6px;
 }
 .footer-status { gap: 4px 12px; }
-.account-list, .account-table-head { scrollbar-gutter: stable; }
-.account-table-head { overflow: hidden; scrollbar-width: thin; }
+.account-list { scrollbar-gutter: stable; }
 .account-inspector { min-width: 0; }
 
 @container desktop-register (width < 1000px) {
@@ -108,7 +107,7 @@
 
 @media (max-width: 700px) {
   .theme-cards-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
-  .desktop-ai-grid { grid-template-columns: minmax(0, 1fr); }
+  .desktop-ai-grid, .gate-two, .health-metrics-grid { grid-template-columns: minmax(0, 1fr); }
   .desktop-ai-model-row, .settings-actions, .shortcut-row { flex-wrap: wrap; }
   .shortcut-row > .ant-input { flex: 1 1 10rem; margin-left: 0; }
 }

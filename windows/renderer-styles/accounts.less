@@ -12,7 +12,8 @@
 }
 
 .account-table-head {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 2;
   min-height: 40px;
   flex: 0 0 40px;
@@ -22,6 +23,7 @@
   font-size: 0.8125rem;
   line-height: 20px;
   font-weight: 600;
+  user-select: none;
 
   > * + * {
     box-shadow: inset 1px 0 0 rgba(190, 179, 157, 0.35);
@@ -380,5 +382,18 @@
     font-size: 0.875rem;
     border-radius: 6px;
   }
+}
+
+.account-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid @border-rule;
+  color: @muted;
+  font-size: 0.78125rem;
+  font-variant-numeric: tabular-nums;
+  > div { display: flex; gap: 6px; }
 }
 

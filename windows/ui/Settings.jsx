@@ -18,7 +18,7 @@ import { PairingPanel } from './PairingPanel'
 import { ApplicationUpdate } from './ApplicationUpdate'
 import { PasswordMaintenance } from './PasswordMaintenance'
 import { ChangeWebdavDialog } from '../../src/ChangeWebdavDialog'
-import { SelfhostDialog, downloadSyncBackup } from '../../src/SelfhostDialog'
+import { SelfhostDialog } from '../../src/SelfhostDialog'
 import { httpOrigin } from '../../public/webdav-presets'
 import { WebdavPresetBar } from '../../src/WebdavPresetBar'
 import { ConflictVersionDetails } from '../../src/ConflictVersionDetails'
@@ -46,6 +46,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   })
   const [autoLockMode, setAutoLockMode] = useState('time')
   const [autoLockMinutes, setAutoLockMinutes] = useState(5)
+  const [customLockMode, setCustomLockMode] = useState(false)
   const [autoLockAction, setAutoLockAction] = useState('lock')
   const [aiSettings, setAiSettings] = useState({
     baseUrl: 'https://api.openai.com/v1',
@@ -76,6 +77,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
   const [feedback, setFeedback] = useState({})
   const [shortcut, setShortcut] = useState('Ctrl+Shift+Space')
   const [quickStatus, setQuickStatus] = useState(null)
+  const [quickStatusError, setQuickStatusError] = useState('')
   const [quickMode, setQuickMode] = useState('pin')
   const [quickPin, setQuickPin] = useState('')
   const [quickPinConfirm, setQuickPinConfirm] = useState('')
@@ -99,9 +101,12 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         setPreferences(value)
         setShortcut(value.shortcut)
         if (value.autoLockMode) setAutoLockMode(value.autoLockMode)
-        if (value.autoLockMinutes) setAutoLockMinutes(Number(value.autoLockMinutes) || 5)
+        if (value.autoLockMinutes) {
+          const mins = Number(value.autoLockMinutes) || 5
+          setAutoLockMinutes(mins)
+          setCustomLockMode(!AUTO_LOCK_MINUTES.includes(mins))
+        }
         if (value.autoLockAction) setAutoLockAction('lock')
-        setUrl(snapshot.syncUrl || '')
       })
       .catch(() => {})
     desk
@@ -120,12 +125,15 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
     desk
       .quickUnlockStatus()
       .then((status) => {
+        setQuickStatusError('')
         setQuickStatus(status)
         if (status?.mode) setQuickMode(status.mode)
         else if (status?.helloAvailable) setQuickMode('hello')
       })
-      .catch(() => {})
-  }, [snapshot.syncUrl])
+      .catch((failure) => {
+        setQuickStatusError(failure?.message || '读取快速解锁状态失败')
+      })
+  }, [])
 
   const setSectionFeedback = (section, type, text) => {
     setFeedback((current) => ({ ...current, [section]: text ? { type, text } : null }))
@@ -379,10 +387,14 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         </p>
 
         {/* 交互式主题选择卡片 */}
-        <div className="theme-cards-grid">
+        <div className="theme-cards-grid" role="radiogroup" aria-label="界面主题风格">
           <div
+            role="radio"
+            aria-checked={currentTheme === 'windows'}
+            tabIndex={0}
             className={'theme-choice-card' + (currentTheme === 'windows' ? ' active' : '')}
             onClick={() => updateThemeStyle('windows')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); updateThemeStyle('windows') } }}
           >
             <div className="theme-card-header">
               <div className="theme-swatch-pills">
@@ -392,12 +404,16 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
               {currentTheme === 'windows' && <CheckCircleFilled className="active-badge" />}
             </div>
             <strong className="theme-card-name">纸本文册</strong>
-            <span className="theme-card-sub">暖纸朱砂 · 宋体优先</span>
+            <span className="theme-card-sub">暖纸朱砂 · 浅色</span>
           </div>
 
           <div
+            role="radio"
+            aria-checked={currentTheme === 'extension'}
+            tabIndex={0}
             className={'theme-choice-card' + (currentTheme === 'extension' ? ' active' : '')}
             onClick={() => updateThemeStyle('extension')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); updateThemeStyle('extension') } }}
           >
             <div className="theme-card-header">
               <div className="theme-swatch-pills">
@@ -407,12 +423,16 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
               {currentTheme === 'extension' && <CheckCircleFilled className="active-badge" />}
             </div>
             <strong className="theme-card-name">题名检阅</strong>
-            <span className="theme-card-sub">冰蓝微光 · 科技蓝清爽</span>
+            <span className="theme-card-sub">冰蓝微光 · 跟随系统深浅色</span>
           </div>
 
           <div
+            role="radio"
+            aria-checked={currentTheme === 'classic'}
+            tabIndex={0}
             className={'theme-choice-card' + (currentTheme === 'classic' ? ' active' : '')}
             onClick={() => updateThemeStyle('classic')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); updateThemeStyle('classic') } }}
           >
             <div className="theme-card-header">
               <div className="theme-swatch-pills">
@@ -516,7 +536,11 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
             ? `已启用：${quickStatus.mode === 'hello' ? 'Windows Hello' : '6 位本机 PIN'}（连续输错 5 次或长期未用自动回退主密码；导出备份和修改主密码仍校验主密码）`
             : '在本机受 DPAPI 保护的前提下，启用生物识别或 6 位 PIN 快速解锁（更换设备后需重新配置）。'}
         </p>
-        {!quickStatus?.supported ? (
+        {quickStatusError ? (
+          <Alert type="error" showIcon message={quickStatusError} />
+        ) : !quickStatus ? (
+          <Spin size="small" />
+        ) : !quickStatus.supported ? (
           <Alert type="info" showIcon message="当前环境不支持 Windows DPAPI 安全存储，无法启用快速解锁。" />
         ) : (
           <>
@@ -599,16 +623,16 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           <>
             <label style={{ marginTop: 12 }}>无操作等待时长</label>
             <Select
-              value={AUTO_LOCK_MINUTES.includes(autoLockMinutes) ? autoLockMinutes : 'custom'}
-              onChange={(value) =>
-                setAutoLockMinutes(
-                  value === 'custom'
-                    ? AUTO_LOCK_MINUTES.includes(autoLockMinutes)
-                      ? 30
-                      : autoLockMinutes
-                    : value
-                )
-              }
+              value={customLockMode || !AUTO_LOCK_MINUTES.includes(autoLockMinutes) ? 'custom' : autoLockMinutes}
+              onChange={(value) => {
+                if (value === 'custom') {
+                  setCustomLockMode(true)
+                  setAutoLockMinutes((prev) => (prev > 0 ? prev : 30))
+                } else {
+                  setCustomLockMode(false)
+                  setAutoLockMinutes(value)
+                }
+              }}
               options={[
                 ...AUTO_LOCK_MINUTES.map((minutes) => ({
                   value: minutes,
@@ -617,7 +641,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
                 { value: 'custom', label: '自定义时长' }
               ]}
             />
-            {!AUTO_LOCK_MINUTES.includes(autoLockMinutes) && (
+            {(customLockMode || !AUTO_LOCK_MINUTES.includes(autoLockMinutes)) && (
               <div className="settings-lock-custom">
                 <InputNumber
                   aria-label="自定义小时"
@@ -803,9 +827,10 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
         <Button disabled={busy || syncStatus?.busy} onClick={() => setSelfhostOpen(true)}>{syncStatus?.provider === 'selfhost' ? '重新登录自建服务器' : '使用自建服务器'}</Button>
         {selfhostOpen && <SelfhostDialog connection={syncStatus} onClose={() => setSelfhostOpen(false)} onSubmit={async params => {
           setSyncStatus(await desk.call('sync.configure', params)); setSectionFeedback('webdav', 'success', '已连接自建服务器'); await refresh()
-        }} onBackup={async () => {
+        }} onBackup={async (masterPassword) => {
           if (syncStatus?.enabled) await desk.call('sync.run')
-          downloadSyncBackup(await desk.call('backup.exportEncrypted'))
+          await desk.exportEncrypted(masterPassword)
+          message.success('已导出加密备份')
         }} />}
         {changeServerOpen && (
           <ChangeWebdavDialog
@@ -954,7 +979,7 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           </h3>
           {aiSettings.configured && (
             <span className="settings-status-pill status-ready">
-              <CheckCircleFilled /> {isLocalCli ? '本地 CLI 已就绪' : '已配置并验证'}
+              <CheckCircleFilled /> {isLocalCli ? '本地 CLI 已就绪' : '已配置'}
             </span>
           )}
         </div>
@@ -1254,9 +1279,13 @@ export function Settings({ snapshot, onClose, refresh, onThemeChange, initialTab
           <Button
             key="copy"
             disabled={!diagnosticsModal.report}
-            onClick={() => {
-              desk.copyText(diagnosticsModal.report)
-              message.success('已复制脱敏诊断报告')
+            onClick={async () => {
+              try {
+                await desk.copyText(diagnosticsModal.report)
+                message.success('已复制脱敏诊断报告')
+              } catch (failure) {
+                message.error(failure?.message || '复制失败')
+              }
             }}
           >
             复制脱敏诊断

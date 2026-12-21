@@ -61,11 +61,17 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private var biometricPrompt: BiometricPrompt? = null
   private var biometricActive = false
   @Volatile private var scanPromise: Promise? = null
-  private fun takeScanPromise(): Promise? = synchronized(this) {
+  @Volatile private var scanMode: String = "pairing"
+  @Volatile private var internalScanActive: Boolean = false
+  private fun takeScanRequest(): Pair<Promise, String>? = synchronized(this) {
     val pending = scanPromise
+    val mode = scanMode
     scanPromise = null
-    pending
+    scanMode = "pairing"
+    internalScanActive = false
+    pending?.let { it to mode }
   }
+  private fun takeScanPromise(): Promise? = takeScanRequest()?.first
   private var filePromise: Promise? = null
   private var fileContent: String? = null
   private val scanListener = object : BaseActivityEventListener() {
@@ -135,15 +141,24 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         return
       }
       val result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data) ?: return
-      val promise = takeScanPromise()
-      if (promise == null) {
-        if (ctx.hasActiveReactInstance()) ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("VaultPairingScanReady", null)
+      val request = takeScanRequest()
+      if (request == null) {
+        if (result.contents?.startsWith("utpm-pair:") == true && ctx.hasActiveReactInstance()) {
+          ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("VaultPairingScanReady", null)
+        }
         return
       }
+      val (promise, mode) = request
       val content = result.contents
-      if (content == null) promise.reject("PAIR_SCAN_CANCELLED", "已取消扫描，可手动填写连接")
-      else if (!content.startsWith("utpm-pair:") || content.length > 8000) promise.reject("PAIR_INVALID", "这不是电脑插件生成的配对码")
-      else promise.resolve(content)
+      if (mode == "totp") {
+        if (content == null) promise.reject("TOTP_SCAN_CANCELLED", "已取消扫描")
+        else if (content.length > 4096) promise.reject("TOTP_INVALID", "二维码内容过长，请扫描网站两步验证二维码")
+        else promise.resolve(content)
+      } else {
+        if (content == null) promise.reject("PAIR_SCAN_CANCELLED", "已取消扫描，可手动填写连接")
+        else if (!content.startsWith("utpm-pair:") || content.length > 8000) promise.reject("PAIR_INVALID", "这不是电脑插件生成的配对码")
+        else promise.resolve(content)
+      }
     }
   }
   private val prefs = ctx.getSharedPreferences("vault-security", Context.MODE_PRIVATE)
@@ -513,10 +528,25 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     if (activity == null || scanPromise != null) { promise.reject("PAIR_SCAN_BUSY", "相机暂不可用，请稍后重试"); return }
     activity.runOnUiThread {
       PendingPairingScan.take()
+      scanMode = "pairing"
+      internalScanActive = false
       scanPromise = promise
       try {
         IntentIntegrator(activity).setCaptureActivity(VaultQrCaptureActivity::class.java).setOrientationLocked(false).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("请将电脑上的二维码完整放入方框内").setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan()
-      } catch (_: Exception) { scanPromise = null; promise.reject("PAIR_SCAN_FAILED", "无法打开相机，请检查相机权限") }
+      } catch (_: Exception) { scanPromise = null; scanMode = "pairing"; promise.reject("PAIR_SCAN_FAILED", "无法打开相机，请检查相机权限") }
+    }
+  }
+  @ReactMethod fun scanTotp(promise: Promise) {
+    val activity = ctx.currentActivity
+    if (activity == null || scanPromise != null) { promise.reject("TOTP_SCAN_BUSY", "相机暂不可用，请稍后重试"); return }
+    activity.runOnUiThread {
+      PendingPairingScan.take()
+      scanMode = "totp"
+      internalScanActive = true
+      scanPromise = promise
+      try {
+        IntentIntegrator(activity).setCaptureActivity(VaultQrCaptureActivity::class.java).setOrientationLocked(false).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("请将动态验证码二维码完整放入方框内").setBeepEnabled(false).setBarcodeImageEnabled(false).initiateScan()
+      } catch (_: Exception) { scanPromise = null; scanMode = "pairing"; internalScanActive = false; promise.reject("TOTP_SCAN_FAILED", "无法打开相机，请检查相机权限") }
     }
   }
   @ReactMethod fun takePendingPairingScan(promise: Promise) {
@@ -863,6 +893,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @ReactMethod fun addListener(eventName: String) {}
   @ReactMethod fun removeListeners(count: Int) {}
   override fun onHostResume() {
+    internalScanActive = false
     handler.removeCallbacks(bgLockTask)
     val paused = pausedAt
     pausedAt = 0L
@@ -873,6 +904,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   }
   override fun onHostPause() {
     biometricPrompt?.cancelAuthentication()
+    if (internalScanActive) return
     val delay = bgLockDelay()
     handler.removeCallbacks(bgLockTask)
     if (delay == 0L) {

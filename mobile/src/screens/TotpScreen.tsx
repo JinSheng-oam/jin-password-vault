@@ -21,6 +21,7 @@ export interface TotpScreenProps {
   accounts: VaultDoc[];
   bottomPadding: number;
   groupLabel: (groupId?: string) => string;
+  computeCode?: (account: VaultDoc) => Promise<{ code: string; remaining: number }>;
   onOpenAccount: (account: VaultDoc) => void;
   onAddAccount: () => void;
   onError?: (message: string) => void;
@@ -82,6 +83,7 @@ export function TotpScreen({
   accounts,
   bottomPadding,
   groupLabel,
+  computeCode,
   onOpenAccount,
   onAddAccount,
   onError,
@@ -196,7 +198,9 @@ export function TotpScreen({
       await Promise.all(
         pending.map(async item => {
           try {
-            const res = await computeTotp(item.account.totp || '', item.account.totpConfig);
+            const res = computeCode
+              ? await computeCode(item.account)
+              : await computeTotp(item.account.totp || '', item.account.totpConfig);
             const entry = {
               sig: item.sig,
               slot: item.slot,
@@ -220,12 +224,14 @@ export function TotpScreen({
     return () => {
       cancelled = true;
     };
-  }, [active, nowSec, totpAccounts]);
+  }, [active, computeCode, nowSec, totpAccounts]);
 
   const handleCopy = useCallback(
     async (account: VaultDoc) => {
       try {
-        const res = await computeTotp(account.totp || '', account.totpConfig);
+        const res = computeCode
+          ? await computeCode(account)
+          : await computeTotp(account.totp || '', account.totpConfig);
         if (!res.code) return;
         await native.copy(res.code);
         feedback.light();
@@ -239,7 +245,7 @@ export function TotpScreen({
         onError?.(err instanceof Error ? err.message : '验证码复制失败');
       }
     },
-    [onError],
+    [computeCode, onError],
   );
 
   const surfaceBg = isGlass

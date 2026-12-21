@@ -104,12 +104,8 @@ export default function SyncManagement ({ manage, status = {}, onChanged = () =>
           const nextData = await manage({ ...params, revision: data.revision, confirmed: true })
           setPreview(null)
           setSelected([])
-          if (nextData?.devices) {
-            setData(nextData)
-            await onChanged()
-          } else {
-            await refresh()
-          }
+          await onChanged()
+          await refresh()
         })
     })
 

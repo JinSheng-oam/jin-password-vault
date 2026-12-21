@@ -1526,6 +1526,8 @@ export default class AIVaultDialog extends React.Component {
         width='calc(100vw - 24px)'
         className='ai-vault-modal'
         onCancel={s.busy ? undefined : this.props.onClose}
+        closable={!s.busy}
+        keyboard={!s.busy}
         footer={footer}
       >
         {content}
@@ -1535,7 +1537,7 @@ export default class AIVaultDialog extends React.Component {
     return renderFrame({
       footer: null,
       content: (
-        <div className='ai-vault-shell' onKeyDown={e => e.stopPropagation()}>
+        <div className='ai-vault-shell' onKeyDown={e => { if (e.key !== 'Escape') e.stopPropagation() }}>
           <div className='ai-vault-controls'>
             <div className='ai-vault-scope-group'>
               <Select

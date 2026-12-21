@@ -431,8 +431,8 @@
   justify-content: center;
   gap: 12px;
   color: var(--gate-muted);
-  background: @paper;
-  .ant-spin-dot-item { background: @vermilion; }
+  background: var(--gate-background, @paper);
+  .ant-spin-dot-item { background: var(--gate-primary, @vermilion); }
 }
 
 .edit-grid {
@@ -1273,11 +1273,11 @@
 
   &:hover,
   &.active {
-    background: rgba(158, 58, 52, 0.08);
+    background: var(--wt-accent-soft, rgba(158, 58, 52, 0.08));
   }
 
   &.active {
-    box-shadow: inset 3px 0 0 var(--primary, #9e3a34);
+    box-shadow: inset 3px 0 0 var(--wt-accent, var(--gate-primary, @vermilion));
   }
 
   > div {
@@ -1320,9 +1320,10 @@
 }
 
 body.quick-floating-mode {
+  --titlebar-h: 0px;
   margin: 0;
   overflow: hidden;
-  background: var(--paper-bg, #faf7ef);
+  background: var(--wt-bg, var(--gate-background, @paper));
 }
 
 .quick-floating-shell {
@@ -1332,7 +1333,7 @@ body.quick-floating-mode {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--gate-border, @border-rule);
-  background: var(--paper-bg, #faf7ef);
+  background: var(--wt-bg, var(--gate-background, @paper));
 
   .quick-picker-body {
     flex: 1;
@@ -1499,7 +1500,7 @@ body.quick-floating-mode {
     gap: 12px;
     padding: 10px 12px;
     border-radius: 8px;
-    background: var(--gate-surface-soft, #f8fafc);
+    background: var(--gate-surface-soft, var(--wt-surface-soft, #f8fafc));
     border: 1px solid var(--gate-border, #f1f5f9);
 
     .conflict-version-content {

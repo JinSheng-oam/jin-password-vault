@@ -184,8 +184,12 @@ export function CustomFieldsEditor ({ fields = [], onChange, rowClassName = 'edi
       )}
       {rows.map((field, index) => (
         <div key={index} className={rowClassName}>
-          <Input size={size} value={field.name || ''} placeholder={size ? '名称' : '字段名'} onChange={(e) => updateRow(index, { name: e.target.value })} />
-          <Input size={size} value={field.value || ''} placeholder={size ? '值' : '字段值'} onChange={(e) => updateRow(index, { value: e.target.value })} />
+          <Input size={size} value={field.name || ''} placeholder={size ? '名称' : '字段名'} aria-label='自定义字段名' onChange={(e) => updateRow(index, { name: e.target.value })} />
+          {field.hidden ? (
+            <Input.Password size={size} value={field.value || ''} placeholder={size ? '值' : '字段值'} aria-label='自定义字段值' onChange={(e) => updateRow(index, { value: e.target.value })} />
+          ) : (
+            <Input size={size} value={field.value || ''} placeholder={size ? '值' : '字段值'} aria-label='自定义字段值' onChange={(e) => updateRow(index, { value: e.target.value })} />
+          )}
           <Checkbox checked={Boolean(field.hidden)} onChange={(e) => updateRow(index, { hidden: e.target.checked })}>
             隐藏
           </Checkbox>

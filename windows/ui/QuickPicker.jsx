@@ -116,6 +116,7 @@ function QuickSearchBody({ accounts, onClose, searchInputRef, standalone = false
       return
     }
     if (event.key === 'Enter' && rows[activeIndex]) {
+      if (event.target?.closest?.('button, [role="button"]')) return
       event.preventDefault()
       const target = rows[activeIndex]
       if (event.altKey) {
@@ -321,7 +322,27 @@ export function QuickFloatingWindow({ themeStyle }) {
 
   return (
     <div className="quick-floating-shell" onKeyDown={!snapshot.unlocked ? onLockedKeyDown : undefined}>
-      {!snapshot.initialized ? (
+      {snapshot.connection === 'storage-error' ? (
+        <div className="quick-locked-box">
+          <div className="quick-locked-head">
+            <LockOutlined />
+            <strong>本机密码库读取异常</strong>
+          </div>
+          <p>{snapshot.storageError || '无法解密本机密码库，请打开主窗口检查或从备份恢复。'}</p>
+          <div className="quick-locked-actions">
+            <Button onClick={closeWindow}>关闭 (Esc)</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                desk.show()
+                closeWindow()
+              }}
+            >
+              打开墨匣主窗口
+            </Button>
+          </div>
+        </div>
+      ) : !snapshot.initialized ? (
         <div className="quick-locked-box">
           <div className="quick-locked-head">
             <LockOutlined />

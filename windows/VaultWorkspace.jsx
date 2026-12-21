@@ -74,7 +74,11 @@ export function App() {
   })
   const [syncStatus, setSyncStatus] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [themeStyle, setThemeStyle] = useState('windows')
+  const [themeStyle, setThemeStyle] = useState(() => {
+    if (typeof window === 'undefined') return 'windows'
+    const param = new URLSearchParams(window.location.search).get('theme')
+    return ['windows', 'classic', 'extension'].includes(param) ? param : 'windows'
+  })
 
   useEffect(() => {
     desk
@@ -109,7 +113,7 @@ export function App() {
     parentId: '',
     initialIcon: ''
   })
-  const [groupDeleteModal, setGroupDeleteModal] = useState({ open: false, targetGroup: null, moveAccountsTo: '' })
+  const [groupDeleteModal, setGroupDeleteModal] = useState({ open: false, targetGroup: null })
   const [trashList, setTrashList] = useState([]) // 本地回收站
   const [editor, setEditor] = useState(null)
   const [settings, setSettings] = useState(false)
@@ -281,8 +285,23 @@ export function App() {
     }
   }, [refresh, pollHeartbeat])
 
+  const anyModalOpen = Boolean(
+    editor ||
+    settings ||
+    tools ||
+    csvImportOpen ||
+    exportVerifyOpen ||
+    tagModal ||
+    batchTagModal ||
+    groupModal.open ||
+    groupDeleteModal.open ||
+    migration ||
+    aiDialogOpen
+  )
+
   useEffect(() => {
     const onKeyDown = (event) => {
+      if (anyModalOpen) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         searchRef.current?.focus()
@@ -294,11 +313,16 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [detailOpen])
+  }, [detailOpen, anyModalOpen])
 
   useEffect(() => {
     setPage(1)
   }, [groupId, favoritesOnly, viewTrash, tagFilters, query, sort])
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+    if (viewTrash) setRevealedPassword('')
+  }, [groupId, favoritesOnly, viewTrash])
 
   // 当选择不同账号时重置密码显示状态
   useEffect(() => {
@@ -500,28 +524,30 @@ export function App() {
   }
 
   const handleGroupModalSubmit = async (name, parentId, icon = '') => {
-    if (!name.trim()) return
+    const trimmed = name.trim()
+    if (!trimmed) throw new Error('请输入分组名称')
     try {
       if (groupModal.mode === 'create') {
-        await desk.call('groups.create', { name: name.trim(), parentId: parentId || '', icon: icon || '' })
-        message.success(`分组「${name}」创建成功`)
+        await desk.call('groups.create', { name: trimmed, parentId: parentId || '', icon: icon || '' })
+        message.success(`分组「${trimmed}」创建成功`)
       } else {
         const target = snapshot.groups.find((g) => g.id === groupModal.groupId)
         if (target) {
           await desk.call('groups.update', {
             id: target.id,
-            name: name.trim(),
+            name: trimmed,
             parentId: parentId || '',
             icon: icon || '',
             expectedRev: target.rev
           })
-          message.success(`分组「${name}」已更新`)
+          message.success(`分组「${trimmed}」已更新`)
         }
       }
       setGroupModal({ open: false, mode: 'create', groupId: '', initialName: '', parentId: '', initialIcon: '' })
       await refresh()
     } catch (err) {
       message.error(err.message || '操作失败')
+      throw err
     }
   }
 
@@ -553,13 +579,9 @@ export function App() {
     }
 
     // 含有账号或子分组，打开智能转移弹窗
-    const eligibleTargets = flatGroupOptions.filter(
-      (g) => g.id !== group.id && !isDescendant(g.id, group.id, groupsById)
-    )
     setGroupDeleteModal({
       open: true,
-      targetGroup: group,
-      moveAccountsTo: eligibleTargets[0]?.id || ''
+      targetGroup: group
     })
   }
 
@@ -572,8 +594,9 @@ export function App() {
     try {
       if (directAccounts.length > 0) {
         if (!targetGroupIdForMove) {
-          message.warning('请选择账号转移的目标分组')
-          return
+          const msg = '请选择账号转移的目标分组'
+          message.warning(msg)
+          throw new Error(msg)
         }
         for (const acc of directAccounts) {
           const latestAcc = (snapshot.accounts || []).find((a) => a.id === acc.id) || acc
@@ -597,10 +620,13 @@ export function App() {
       await desk.call('groups.delete', { id: targetGroup.id, expectedRev: latestTarget.rev || targetGroup.rev })
       if (groupId === targetGroup.id) setGroupId('')
       message.success(`已删除分组「${targetGroup.name}」并完成内容迁移`)
-      setGroupDeleteModal({ open: false, targetGroup: null, moveAccountsTo: '' })
+      setGroupDeleteModal({ open: false, targetGroup: null })
       await refresh()
     } catch (err) {
-      message.error(err.message || '删除或迁移失败')
+      if (err.message !== '请选择账号转移的目标分组') {
+        message.error(err.message || '删除或迁移失败')
+      }
+      throw err
     }
   }
 
@@ -650,8 +676,14 @@ export function App() {
     let changed = 0
     try {
       for (const id of ids) {
-        const full = await desk.call('accounts.get', { id, includePassword: false })
-        await desk.call('accounts.update', { ...full, groupId: bulkGroup, expectedRev: full.rev })
+        const latest = accountsById.get(id)
+        const expectedRev = latest?.rev
+        if (!expectedRev) {
+          const full = await desk.call('accounts.get', { id, includePassword: false })
+          await desk.call('accounts.update', { id, groupId: bulkGroup, expectedRev: full.rev })
+        } else {
+          await desk.call('accounts.update', { id, groupId: bulkGroup, expectedRev })
+        }
         changed += 1
       }
       setSelectedIds(new Set())
@@ -960,11 +992,8 @@ export function App() {
       className={
         'desktop-shell' +
         (sidebarCollapsed ? ' ledger-mode' : '') +
-        (detailOpen ? ' detail-open' : '') +
-        ' theme-' +
-        themeStyle
+        (detailOpen ? ' detail-open' : '')
       }
-      data-theme-style={themeStyle}
     >
       {/* 顶部标题栏 */}
       <header className={'app-titlebar' + (sidebarCollapsed ? ' rail-titlebar' : '')}>
@@ -1323,7 +1352,18 @@ export function App() {
           groups={flatGroupOptions}
           allVaultTags={allTags}
           onClose={() => setEditor(null)}
-          onSaved={refresh}
+          onSaved={async (saved, isCreate) => {
+            await refresh()
+            if (isCreate && saved?.id) {
+              setQuery('')
+              setFavoritesOnly(false)
+              setTagFilters([])
+              setViewTrash(false)
+              if (groupId && saved.groupId && saved.groupId !== groupId) setGroupId(saved.groupId)
+              setSelectedId(saved.id)
+              setDetailOpen(true)
+            }
+          }}
         />
       )}
       {csvImportOpen && (
@@ -1425,7 +1465,6 @@ export function App() {
         initialName={groupModal.initialName}
         parentId={groupModal.parentId}
         initialIcon={groupModal.initialIcon}
-        groupId={groupModal.groupId}
         eligibleParents={flatGroupOptions.filter(
           (g) => g.id !== groupModal.groupId && !isDescendant(g.id, groupModal.groupId, groupsById)
         )}
@@ -1437,12 +1476,17 @@ export function App() {
       <GroupDeleteModal
         open={groupDeleteModal.open}
         targetGroup={groupDeleteModal.targetGroup}
+        directAccountCount={
+          groupDeleteModal.targetGroup
+            ? (snapshot.accounts || []).filter((a) => a.groupId === groupDeleteModal.targetGroup.id).length
+            : 0
+        }
         eligibleTargets={flatGroupOptions.filter(
           (g) =>
             g.id !== groupDeleteModal.targetGroup?.id &&
             !isDescendant(g.id, groupDeleteModal.targetGroup?.id, groupsById)
         )}
-        onClose={() => setGroupDeleteModal({ open: false, targetGroup: null, moveAccountsTo: '' })}
+        onClose={() => setGroupDeleteModal({ open: false, targetGroup: null })}
         onConfirm={executeSmartGroupDelete}
       />
       <Modal

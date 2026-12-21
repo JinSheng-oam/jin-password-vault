@@ -98,11 +98,12 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
     setError('')
     try {
       const params = { ...draft, remark: pureRemark, tags }
-      if (draft.id) await desk.call('accounts.update', { ...params, expectedRev: draft.rev })
-      else await desk.call('accounts.create', params)
+      const saved = draft.id
+        ? await desk.call('accounts.update', { ...params, expectedRev: draft.rev })
+        : await desk.call('accounts.create', params)
       const sync = await desk.call('sync.status').catch(() => null)
       message.success(savedLocally(sync))
-      await onSaved()
+      await onSaved(saved, !draft.id)
       onClose()
     } catch (failure) {
       setError(failure.message || '保存失败')
@@ -139,7 +140,13 @@ export function AccountEditor({ value, groups, allVaultTags = [], onClose, onSav
             <label>条目类型</label>
             <Select
               value={currentType}
-              onChange={(templateType) => set('templateType', templateType)}
+              onChange={(templateType) =>
+                setDraft((current) => ({
+                  ...current,
+                  templateType,
+                  ...(templateType !== 'login' ? { username: '', password: '', totp: '', link: '' } : {})
+                }))
+              }
               options={ENTRY_TYPE_OPTIONS}
             />
           </>

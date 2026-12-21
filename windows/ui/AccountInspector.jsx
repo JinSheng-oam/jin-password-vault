@@ -1,6 +1,7 @@
 import { OneTimeCode } from '../../src/OneTimeCode'
 import { entryType, isLoginEntry, typeLabel } from '../../public/entry-policy'
-import React from 'react'
+import { MATCH_MODE_LABELS } from '../../web-shared/entry-fields'
+import React, { useEffect, useState } from 'react'
 import { AccountMark } from './AccountMark'
 import { Button, Dropdown, Empty, Select, Tag, Tooltip, message } from 'antd'
 import {
@@ -35,6 +36,74 @@ export function AccountInspector({ model, actions }) {
     toggleTagFilter,
     formatDate
   } = actions
+  const [detailDoc, setDetailDoc] = useState(null)
+  const [revealedFields, setRevealedFields] = useState({})
+  const selectedId = selectedAccount?.id
+  const selectedRev = selectedAccount?.rev
+
+  useEffect(() => {
+    setRevealedFields({})
+    if (!selectedId) {
+      setDetailDoc(null)
+      return undefined
+    }
+    let active = true
+    desk
+      .call('accounts.get', { id: selectedId, includePassword: false })
+      .then((doc) => {
+        if (active) setDetailDoc(doc)
+      })
+      .catch(() => {
+        if (active) setDetailDoc(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedId, selectedRev])
+
+  const viewAccount = selectedAccount && detailDoc?.id === selectedAccount.id
+    ? { ...selectedAccount, ...detailDoc }
+    : selectedAccount
+
+  const revealAndRead = async (getter, key) => {
+    try {
+      const full = await desk.call('accounts.get', { id: selectedAccount.id, includePassword: true })
+      const val = getter(full) || ''
+      if (key) setRevealedFields((prev) => ({ ...prev, [key]: val }))
+      return val
+    } catch (failure) {
+      message.error(failure?.message || '读取字段失败')
+      return null
+    }
+  }
+
+  const copySecretField = async (label, getter) => {
+    const val = await revealAndRead(getter)
+    if (val === null) return
+    if (!val) {
+      message.info(`未填写${label}`)
+      return
+    }
+    try {
+      await desk.copyText(val)
+      message.success(`${label}已复制，30 秒后自动清理`)
+    } catch (failure) {
+      message.error(failure?.message || '复制失败')
+    }
+  }
+
+  const toggleSecretField = async (key, getter) => {
+    if (revealedFields[key] !== undefined) {
+      setRevealedFields((prev) => {
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      return
+    }
+    await revealAndRead(getter, key)
+  }
+
   return (
     <aside className="account-inspector" aria-label="账号详情">
       {selectedAccount ? (
@@ -166,68 +235,199 @@ export function AccountInspector({ model, actions }) {
                 <div className="inspector-field">
                   <label>附加网址</label>
                   <div className="inspector-value">
-                    <span className="inspector-text">{selectedAccount.uris.map((item) => `${item.uri} (${item.match})`).join(' · ')}</span>
+                    <span className="inspector-text">
+                      {selectedAccount.uris.map((item) => `${item.uri} (${MATCH_MODE_LABELS[item.match] || item.match})`).join(' · ')}
+                    </span>
                   </div>
                 </div>
               )}
             </>
           )}
 
-          {entryType(selectedAccount) === 'card' && (
+          {entryType(viewAccount) === 'card' && (
             <>
               <div className="inspector-field">
                 <label>持卡人</label>
-                <div className="inspector-value"><span className="inspector-text">{selectedAccount.cardholder || '未填写'}</span></div>
+                <div className="inspector-value"><span className="inspector-text">{viewAccount.cardholder || '未填写'}</span></div>
               </div>
               <div className="inspector-field">
                 <label>卡号</label>
                 <div className="inspector-value">
-                  <span className="inspector-text">{selectedAccount.cardLast4 ? `•••• ${selectedAccount.cardLast4}` : '未填写'}</span>
-                  <Tooltip title="复制卡号">
-                    <Button
-                      type="text"
-                      icon={<CopyOutlined />}
-                      disabled={!selectedAccount.cardLast4}
-                      onClick={async () => {
-                        const full = await desk.call('accounts.get', { id: selectedAccount.id })
-                        await desk.copyText(full.number || '')
-                        message.success('卡号已复制')
-                      }}
-                    />
-                  </Tooltip>
+                  <span className="inspector-text">
+                    {revealedFields.number !== undefined
+                      ? (revealedFields.number || '未填写')
+                      : (viewAccount.cardLast4 ? `•••• ${viewAccount.cardLast4}` : '未填写')}
+                  </span>
+                  <div className="inspector-value-tools">
+                    <Tooltip title={revealedFields.number !== undefined ? '隐藏卡号' : '查看卡号'}>
+                      <Button
+                        type="text"
+                        aria-label={revealedFields.number !== undefined ? '隐藏卡号' : '查看卡号'}
+                        disabled={!viewAccount.cardLast4}
+                        icon={revealedFields.number !== undefined ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                        onClick={() => toggleSecretField('number', (full) => full.number)}
+                      />
+                    </Tooltip>
+                    <Tooltip title="复制卡号">
+                      <Button
+                        type="text"
+                        aria-label="复制卡号"
+                        icon={<CopyOutlined />}
+                        disabled={!viewAccount.cardLast4}
+                        onClick={() => copySecretField('卡号', (full) => full.number)}
+                      />
+                    </Tooltip>
+                  </div>
                 </div>
               </div>
               <div className="inspector-field">
                 <label>有效期</label>
                 <div className="inspector-value">
-                  <span className="inspector-text">{[selectedAccount.expMonth, selectedAccount.expYear].filter(Boolean).join(' / ') || '未填写'}</span>
+                  <span className="inspector-text">{[viewAccount.expMonth, viewAccount.expYear].filter(Boolean).join(' / ') || '未填写'}</span>
+                </div>
+              </div>
+              <div className="inspector-field">
+                <label>安全码 (CVV)</label>
+                <div className="inspector-value">
+                  <span className={'inspector-text ' + (revealedFields.cvv ? 'plain-password' : 'masked-password')}>
+                    {revealedFields.cvv !== undefined ? (revealedFields.cvv || '未填写') : '•••'}
+                  </span>
+                  <div className="inspector-value-tools">
+                    <Button
+                      type="text"
+                      aria-label={revealedFields.cvv !== undefined ? '隐藏 CVV' : '查看 CVV'}
+                      icon={revealedFields.cvv !== undefined ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                      onClick={() => toggleSecretField('cvv', (full) => full.cvv)}
+                    />
+                    <Button
+                      type="text"
+                      aria-label="复制 CVV"
+                      icon={<CopyOutlined />}
+                      onClick={() => copySecretField('CVV', (full) => full.cvv)}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="inspector-field">
+                <label>PIN</label>
+                <div className="inspector-value">
+                  <span className={'inspector-text ' + (revealedFields.pin ? 'plain-password' : 'masked-password')}>
+                    {revealedFields.pin !== undefined ? (revealedFields.pin || '未填写') : '••••'}
+                  </span>
+                  <div className="inspector-value-tools">
+                    <Button
+                      type="text"
+                      aria-label={revealedFields.pin !== undefined ? '隐藏 PIN' : '查看 PIN'}
+                      icon={revealedFields.pin !== undefined ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                      onClick={() => toggleSecretField('pin', (full) => full.pin)}
+                    />
+                    <Button
+                      type="text"
+                      aria-label="复制 PIN"
+                      icon={<CopyOutlined />}
+                      onClick={() => copySecretField('PIN', (full) => full.pin)}
+                    />
+                  </div>
                 </div>
               </div>
             </>
           )}
 
-          {entryType(selectedAccount) === 'note' && (
+          {entryType(viewAccount) === 'note' && (
             <div className="inspector-field note-field">
-              <label>笔记正文</label>
-              <p className="inspector-note">{selectedAccount.content || selectedAccount.remark || '暂无内容'}</p>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <label>笔记正文</label>
+                {viewAccount.content && (
+                  <Button
+                    type="text"
+                    size="small"
+                    aria-label="复制笔记正文"
+                    icon={<CopyOutlined />}
+                    onClick={() => copySecretField('笔记正文', (full) => full.content)}
+                  />
+                )}
+              </div>
+              <p className="inspector-note" style={{ whiteSpace: 'pre-wrap' }}>
+                {viewAccount.content || viewAccount.remark || '暂无内容'}
+              </p>
             </div>
           )}
 
-          {entryType(selectedAccount) === 'identity' && (
+          {entryType(viewAccount) === 'identity' && (
             <>
               <div className="inspector-field">
                 <label>姓名</label>
-                <div className="inspector-value"><span className="inspector-text">{selectedAccount.fullName || '未填写'}</span></div>
+                <div className="inspector-value"><span className="inspector-text">{viewAccount.fullName || '未填写'}</span></div>
+              </div>
+              <div className="inspector-field">
+                <label>证件号</label>
+                <div className="inspector-value">
+                  <span className={'inspector-text ' + (revealedFields.idNumber ? 'plain-password' : 'masked-password')}>
+                    {revealedFields.idNumber !== undefined ? (revealedFields.idNumber || '未填写') : '••••••••'}
+                  </span>
+                  <div className="inspector-value-tools">
+                    <Button
+                      type="text"
+                      aria-label={revealedFields.idNumber !== undefined ? '隐藏证件号' : '查看证件号'}
+                      icon={revealedFields.idNumber !== undefined ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                      onClick={() => toggleSecretField('idNumber', (full) => full.idNumber)}
+                    />
+                    <Button
+                      type="text"
+                      aria-label="复制证件号"
+                      icon={<CopyOutlined />}
+                      onClick={() => copySecretField('证件号', (full) => full.idNumber)}
+                    />
+                  </div>
+                </div>
               </div>
               <div className="inspector-field">
                 <label>电话 / 邮箱</label>
-                <div className="inspector-value"><span className="inspector-text">{[selectedAccount.phone, selectedAccount.email].filter(Boolean).join(' · ') || '未填写'}</span></div>
+                <div className="inspector-value"><span className="inspector-text">{[viewAccount.phone, viewAccount.email].filter(Boolean).join(' · ') || '未填写'}</span></div>
               </div>
               <div className="inspector-field">
                 <label>地址</label>
-                <div className="inspector-value"><span className="inspector-text">{selectedAccount.address || '未填写'}</span></div>
+                <div className="inspector-value"><span className="inspector-text">{viewAccount.address || '未填写'}</span></div>
               </div>
             </>
+          )}
+
+          {Array.isArray(viewAccount?.customFields) && viewAccount.customFields.length > 0 && (
+            <div className="inspector-field">
+              <label>自定义字段</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {viewAccount.customFields.map((field, index) => {
+                  const key = `cf:${index}`
+                  const isHidden = Boolean(field.hidden)
+                  const shown = !isHidden || revealedFields[key] !== undefined
+                  const displayVal = isHidden ? (shown ? revealedFields[key] : '••••••••') : (field.value || '未填写')
+                  return (
+                    <div className="inspector-value" key={`${field.name || 'field'}-${index}`}>
+                      <span className="inspector-text" title={field.name || '字段'}>
+                        <b style={{ marginRight: 6 }}>{field.name || '字段'}:</b>
+                        <span className={isHidden && shown ? 'plain-password' : undefined}>{displayVal || '未填写'}</span>
+                      </span>
+                      <div className="inspector-value-tools">
+                        {isHidden && (
+                          <Button
+                            type="text"
+                            aria-label={shown ? `隐藏 ${field.name || '字段'}` : `查看 ${field.name || '字段'}`}
+                            icon={shown ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                            onClick={() => toggleSecretField(key, (full) => full.customFields?.[index]?.value)}
+                          />
+                        )}
+                        <Button
+                          type="text"
+                          aria-label={`复制 ${field.name || '字段'}`}
+                          icon={<CopyOutlined />}
+                          onClick={() => copySecretField(field.name || '字段', (full) => full.customFields?.[index]?.value)}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
           )}
 
           {/* 字段区：分组下拉框 */}
@@ -274,8 +474,10 @@ export function AccountInspector({ model, actions }) {
             <p className="inspector-note">{getPureRemark(selectedAccount) || '暂无备注'}</p>
           </div>
 
-          <Tag>{typeLabel(selectedAccount)}</Tag>
-          <OneTimeCode account={selectedAccount} call={desk.call} copy={desk.copyText} />
+          <Tag style={{ alignSelf: 'flex-start', marginBlock: 4 }}>{typeLabel(selectedAccount)}</Tag>
+          {isLoginEntry(selectedAccount) && selectedAccount.hasTotp && (
+            <OneTimeCode account={selectedAccount} call={desk.call} copy={desk.copyText} />
+          )}
           {isLoginEntry(selectedAccount) && Array.isArray(selectedAccount.passkeys) && selectedAccount.passkeys.length > 0 && (
             <div className="inspector-field">
               <label>通行密钥 ({selectedAccount.passkeys.length})</label>
@@ -289,7 +491,11 @@ export function AccountInspector({ model, actions }) {
               </div>
             </div>
           )}
-          {isLoginEntry(selectedAccount) && <Button onClick={() => actions.openHistory(selectedAccount)}>密码历史</Button>}
+          {isLoginEntry(selectedAccount) && (
+            <Button style={{ alignSelf: 'flex-start', marginBlock: 6 }} onClick={() => actions.openHistory(selectedAccount)}>
+              密码历史
+            </Button>
+          )}
           {/* 元数据 */}
           <div className="inspector-meta">
             <span>创建时间</span>

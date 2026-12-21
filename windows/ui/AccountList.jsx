@@ -24,6 +24,7 @@ export function AccountList({ model, actions, columns, widths, onResize, sortBut
   const tableRef = React.useRef(null)
   const visible = React.useMemo(() => new Set(columns.map(column => column.id)), [columns])
   const previewWidth = (id, width) => {
+    if (!tableRef.current) return
     const style = accountGrid(columns, { ...widths, [id]: width ?? widths[id] }, detailOpen)
     for (const [property, value] of Object.entries(style)) tableRef.current.style.setProperty(property, value)
   }
@@ -58,7 +59,7 @@ export function AccountList({ model, actions, columns, widths, onResize, sortBut
             key={account.id}
             account={account}
             isSelected={selectedId === account.id}
-            isChecked={selectedIds.has(account.id) || (selectedId === account.id && detailOpen)}
+            isChecked={selectedIds.has(account.id)}
             detailOpen={detailOpen}
             viewTrash={viewTrash}
             visible={visible}

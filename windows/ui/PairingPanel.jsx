@@ -8,7 +8,7 @@ export function PairingPanel({ status }) {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (!pairing) return
+    if (!pairing || !Number.isFinite(pairing.expiresAt)) return
     const timer = setTimeout(() => setPairing(null), Math.max(0, pairing.expiresAt - Date.now()))
     return () => clearTimeout(timer)
   }, [pairing])
@@ -71,7 +71,16 @@ export function PairingPanel({ status }) {
         ]}
       >
         <div className="pairing-modal-content">
-          <QRCode value={pairing?.code || ''} size={220} errorLevel="L" />
+          <div style={{ padding: 12, borderRadius: 10, background: '#ffffff', display: 'inline-flex' }}>
+            <QRCode
+              value={pairing?.code || ''}
+              size={220}
+              errorLevel="L"
+              color="#111827"
+              bgColor="#ffffff"
+              bordered={false}
+            />
+          </div>
           <p>
             配对码 3 分钟内有效。手机 App 扫码后仍需输入主密码以完成双端验证。
           </p>

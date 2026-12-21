@@ -9,7 +9,6 @@ export function GroupModal({
   initialName,
   parentId,
   initialIcon = '',
-  groupId,
   eligibleParents = [],
   onClose,
   onSubmit
@@ -26,11 +25,13 @@ export function GroupModal({
   }, [open, initialName, parentId, initialIcon])
 
   const handleOk = async () => {
-    if (!name.trim()) return
+    if (!name.trim() || busy) return
     setBusy(true)
     try {
       await onSubmit(name.trim(), selectedParent || '', selectedIcon || '')
       onClose()
+    } catch {
+      // 错误提示由调用方负责，保留弹窗与用户输入以便修正
     } finally {
       setBusy(false)
     }
@@ -53,16 +54,24 @@ export function GroupModal({
       open={open}
       title={mode === 'edit' ? '重命名 / 编辑分组' : '新建分组'}
       okText={mode === 'edit' ? '保存' : '创建分组'}
+      okButtonProps={{ disabled: !name.trim() }}
       cancelText="取消"
+      cancelButtonProps={{ disabled: busy }}
+      closable={!busy}
+      maskClosable={!busy}
+      keyboard={!busy}
       confirmLoading={busy}
-      onCancel={onClose}
+      onCancel={() => {
+        if (!busy) onClose()
+      }}
       onOk={handleOk}
       width={480}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 6 }}>
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>分组名称</label>
+          <label htmlFor="group-modal-name" style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>分组名称</label>
           <Input
+            id="group-modal-name"
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -74,10 +83,10 @@ export function GroupModal({
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>分组图标（可选）</label>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>分组图标（可选）</span>
             <span className="group-active-icon-indicator">当前：{activeIconLabel}</span>
           </div>
-          <div className="group-icon-selector">
+          <div className="group-icon-selector" role="group" aria-label="选择分组图标">
             {GROUP_ICON_OPTIONS.map((opt) => {
               const IconComp = opt.Component
               const isSelected = (selectedIcon || '') === opt.key
@@ -85,6 +94,8 @@ export function GroupModal({
                 <Tooltip key={opt.key || 'auto'} title={opt.label}>
                   <button
                     type="button"
+                    aria-label={opt.label}
+                    aria-pressed={isSelected}
                     className={'group-icon-option' + (isSelected ? ' active' : '')}
                     onClick={() => setSelectedIcon(opt.key)}
                   >
@@ -98,8 +109,9 @@ export function GroupModal({
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>上级分组（可选）</label>
+          <label htmlFor="group-modal-parent" style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>上级分组（可选）</label>
           <Select
+            id="group-modal-parent"
             value={selectedParent}
             onChange={setSelectedParent}
             options={parentOptions}

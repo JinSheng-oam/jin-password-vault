@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
@@ -38,13 +38,16 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
   const [password, setPassword] = useState('')
   const [copied, setCopied] = useState(false)
 
-  // --- 健康检查状态 ---
+  // --- 健康检查 / 历史记录状态 ---
   const [report, setReport] = useState(null)
   const [healthFilter, setHealthFilter] = useState('all')
   const [healthLoading, setHealthLoading] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const copyTimerRef = useRef(null)
 
-  // --- 通用异常 ---
-  const [error, setError] = useState('')
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+  }, [])
 
   // 重新生成密码
   const handleRegenerate = (customOptions) => {
@@ -54,27 +57,31 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
       setPassword(next)
       setError('')
     } catch (failure) {
+      setPassword('')
       setError(failure.message || '生成密码失败')
     }
   }
 
   // 复制生成的密码
   const handleCopy = async () => {
-    if (!password) return
+    if (!password) return false
     try {
       await desk.copyText(password)
       setCopied(true)
       message.success('密码已复制到剪贴板，30 秒后自动清理')
-      setTimeout(() => setCopied(false), 2000)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
+      return true
     } catch (failure) {
       message.error(failure.message || '复制失败')
+      return false
     }
   }
 
   // 复制并关闭
   const handleCopyAndClose = async () => {
-    await handleCopy()
-    onClose()
+    const ok = await handleCopy()
+    if (ok) onClose()
   }
 
   // 重新执行健康检查
@@ -91,14 +98,24 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
     }
   }
 
+  // --- 通用异常 ---
+  const [error, setError] = useState('')
+
   useEffect(() => {
     let active = true
+    setError('')
+    setReport(null)
+    setCopied(false)
+    setHealthFilter('all')
     if (mode === 'generate') {
       try {
         const next = generatePassword(options)
         if (active) setPassword(next)
       } catch (failure) {
-        if (active) setError(failure.message)
+        if (active) {
+          setPassword('')
+          setError(failure.message)
+        }
       }
     } else if (mode === 'health') {
       setHealthLoading(true)
@@ -114,6 +131,7 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
           if (active) setHealthLoading(false)
         })
     } else if (mode === 'history') {
+      setHistoryLoading(true)
       desk
         .call('accounts.history', { id: account?.id })
         .then((value) => {
@@ -121,6 +139,9 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
         })
         .catch((failure) => {
           if (active) setError(failure.message)
+        })
+        .finally(() => {
+          if (active) setHistoryLoading(false)
         })
     }
     return () => {
@@ -166,7 +187,7 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
     mode === 'generate' ? (
       <div className="modal-footer-actions">
         <Button onClick={onClose}>关闭</Button>
-        <Button type="primary" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={handleCopyAndClose}>
+        <Button type="primary" disabled={!password} icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={handleCopyAndClose}>
           {copied ? '已复制' : '复制并关闭'}
         </Button>
       </div>
@@ -214,6 +235,7 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
               />
               <Button
                 type="primary"
+                disabled={!password}
                 icon={copied ? <CheckOutlined /> : <CopyOutlined />}
                 onClick={handleCopy}
               >
@@ -456,13 +478,13 @@ export function VaultTools({ mode, account, onClose, onLocateAccount }) {
       {/* --- 密码历史记录视图 --- */}
       {mode === 'history' && (
         <div className="history-shell">
-          {!report ? (
+          {historyLoading ? (
             <div style={{ textAlign: 'center', padding: '30px 0' }}>
               <Spin />
               <p style={{ marginTop: 10, color: 'var(--gate-muted)' }}>正在读取密码历史…</p>
             </div>
-          ) : !report.items?.length ? (
-            <Empty description="该账号暂无历史密码记录" style={{ padding: '24px 0' }} />
+          ) : !report?.items?.length ? (
+            <Empty description={error ? '读取密码历史失败' : '该账号暂无历史密码记录'} style={{ padding: '24px 0' }} />
           ) : (
             <div className="history-list">
               {report.items.map((item) => (

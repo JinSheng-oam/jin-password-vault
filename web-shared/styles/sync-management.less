@@ -6,11 +6,11 @@
 .sync-mgmt-modal {
   top: 0 !important;
   padding-bottom: 0 !important;
-  max-height: calc(100vh - 24px) !important;
+  max-height: calc(100vh - var(--titlebar-h, 0px) - 24px) !important;
   margin: 0 auto !important;
 
   .ant-modal-content {
-    max-height: calc(100vh - 24px) !important;
+    max-height: calc(100vh - var(--titlebar-h, 0px) - 24px) !important;
     display: flex !important;
     flex-direction: column !important;
     padding: 16px 20px 14px !important;
@@ -41,7 +41,7 @@
 
   .sync-mgmt-content-scroll {
     flex: 1 1 auto !important; min-height: 0 !important;
-    max-height: calc(100vh - 84px) !important;
+    max-height: calc(100vh - var(--titlebar-h, 0px) - 84px) !important;
     overflow-y: auto !important; overflow-x: hidden !important;
     padding: 4px 4px 8px 2px !important;
     display: flex; flex-direction: column; gap: 12px;

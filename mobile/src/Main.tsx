@@ -1317,8 +1317,10 @@ export function Main() {
           }
           onCopyTotp={account =>
             report(async () => {
-              if (account.totp) {
-                const res = await computeTotp(account.totp, account.totpConfig);
+              const original = view.docs.find(d => d._id === account._id) || account;
+              const plain = await vault.decrypt(original);
+              if (plain.totp) {
+                const res = await computeTotp(plain.totp, plain.totpConfig);
                 if (res.code) {
                   await native.copy(res.code);
                 }
@@ -1334,6 +1336,14 @@ export function Main() {
           groupLabel={groupId =>
             groupId ? groupMeta.get(groupId)?.path || '' : ''
           }
+          computeCode={async account => {
+            const original = view.docs.find(d => d._id === account._id) || account;
+            const plain = await vault.decrypt(original);
+            if (!plain.totp) {
+              throw new Error('缺少动态验证码密钥');
+            }
+            return computeTotp(plain.totp, plain.totpConfig);
+          }}
           onOpenAccount={account => report(() => openAccount(account))}
           onAddAccount={addAccount}
           onError={message => setError(message)}

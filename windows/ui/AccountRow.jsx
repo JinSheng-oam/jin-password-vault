@@ -12,6 +12,7 @@ import {
   StarOutlined
 } from '@ant-design/icons'
 import { extractTags } from '../vault/tags'
+import { entryType, isLoginEntry, typeLabel } from '../../public/entry-policy'
 import { AccountMark } from './AccountMark'
 import { groupTone } from './groupIcons'
 
@@ -27,6 +28,8 @@ export const AccountRow = React.memo(function AccountRow({
   modelRef
 }) {
   const accountTags = extractTags(account)
+  const isLogin = isLoginEntry(account)
+  const currentType = entryType(account)
   return (
     <article
       className={'account-row' + (isSelected ? ' selected' : '')}
@@ -87,7 +90,18 @@ export const AccountRow = React.memo(function AccountRow({
       >
         <AccountMark account={account} />
         <div className="account-title-wrap">
-          <span className="account-title-text">{account.title || '未命名账号'}</span>
+          <span className="account-title-text">
+            {account.title || '未命名账号'}
+            {currentType !== 'login' && (
+              <span className="row-tag-badge" style={{ marginLeft: 6, cursor: 'default' }}>{typeLabel(account)}</span>
+            )}
+            {isLogin && account.hasTotp && (
+              <span className="row-tag-badge" style={{ marginLeft: 6, cursor: 'default' }}>2FA</span>
+            )}
+            {isLogin && Array.isArray(account.passkeys) && account.passkeys.length > 0 && (
+              <span className="row-tag-badge" style={{ marginLeft: 6, cursor: 'default' }}>通行密钥</span>
+            )}
+          </span>
           {accountTags.length > 0 && (
             <div className="account-row-tags">
               {accountTags.slice(0, 3).map((tag) => (
@@ -134,6 +148,7 @@ export const AccountRow = React.memo(function AccountRow({
           <>
             <Button
               type="text"
+              aria-label="从回收站恢复"
               icon={<ReloadOutlined />}
               title="从回收站恢复"
               onClick={() => actionsRef.current.restoreFromTrash(account)}
@@ -141,11 +156,13 @@ export const AccountRow = React.memo(function AccountRow({
             <Button
               type="text"
               danger
+              aria-label="彻底删除"
               icon={<DeleteOutlined />}
               title="彻底删除"
               onClick={() => Modal.confirm({
                 title: '永久删除这条回收记录？',
                 okText: '永久删除',
+                cancelText: '取消',
                 okButtonProps: { danger: true },
                 onOk: () => actionsRef.current.saveTrash(
                   modelRef.current.trashList.filter(row => row.trashId !== account.trashId)
@@ -155,17 +172,21 @@ export const AccountRow = React.memo(function AccountRow({
           </>
         ) : (
           <>
-            <Tooltip title="一键复制密码">
-              <Button
-                type="text"
-                className="action-icon-btn"
-                icon={<CopyOutlined />}
-                onClick={(e) => actionsRef.current.handleCopyPassword(account, e)}
-              />
-            </Tooltip>
+            {isLogin && (
+              <Tooltip title="一键复制密码">
+                <Button
+                  type="text"
+                  aria-label="一键复制密码"
+                  className="action-icon-btn"
+                  icon={<CopyOutlined />}
+                  onClick={(e) => actionsRef.current.handleCopyPassword(account, e)}
+                />
+              </Tooltip>
+            )}
             <Tooltip title="查看详情">
               <Button
                 type="text"
+                aria-label="查看详情"
                 className="action-icon-btn"
                 icon={<EyeOutlined />}
                 onClick={() => {
@@ -177,6 +198,7 @@ export const AccountRow = React.memo(function AccountRow({
             <Tooltip title={account.link ? '在浏览器中打开' : '未设置网址'}>
               <Button
                 type="text"
+                aria-label="在浏览器中打开"
                 className="action-icon-btn"
                 icon={<ExportOutlined />}
                 disabled={!account.link}

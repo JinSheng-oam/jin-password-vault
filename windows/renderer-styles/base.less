@@ -22,7 +22,7 @@ body {
   color-scheme: light;
   overflow: hidden;
   color: @ink;
-  background: @paper;
+  background: var(--gate-background, @paper);
   font-family: var(--desktop-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Serif CJK SC", sans-serif);
   font-size: 0.875rem;
   line-height: 1.5;
@@ -37,11 +37,24 @@ button { color: inherit; }
 :focus { outline: none; }
 button:focus-visible,
 [role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="option"]:focus-visible,
 a:focus-visible,
 .account-row:focus-visible,
-.ant-btn:focus-visible {
+.ant-btn:focus-visible,
+.ant-checkbox-input:focus-visible + .ant-checkbox-inner,
+.ant-radio-input:focus-visible + .ant-radio-inner,
+.ant-switch:focus-visible,
+.ant-slider-handle:focus-visible,
+.ant-tabs-tab:focus-visible,
+.ant-segmented-item:focus-visible {
   outline: 2px solid var(--gate-primary, @vermilion) !important;
   outline-offset: 2px;
+}
+.win-btn:focus-visible,
+.nav-group:focus-visible,
+.group-tabs > button:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -73,23 +73,20 @@ const parseTotpInput = (input) => {
       digits: TOTP_DEFAULT_DIGITS
     }
   }
-  let url = null
-  try {
-    url = new URL(text)
-  } catch (error) {
-    throw new Error('otpauth 链接格式不正确')
-  }
-  if (String(url.host || '').toLowerCase() !== 'totp') throw new Error('目前只支持 totp 类型的动态验证码')
-  const params = url.searchParams
+  const match = text.match(/^otpauth:\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?(?:#.*)?$/i)
+  if (!match) throw new Error('otpauth 链接格式不正确')
+  const otpType = String(match[1] || '').toLowerCase()
+  if (otpType !== 'totp') throw new Error('目前只支持 totp 类型的动态验证码')
+  const params = new URLSearchParams(match[3] || '')
   const algorithm = normalizeTotpAlgorithm(params.get('algorithm'))
   const secret = normalizeTotpSecret(params.get('secret') || '')
   if (!secret) throw new Error('otpauth 链接里没有 secret 参数')
   decodeBase32Secret(secret)
   let account = ''
   try {
-    account = decodeURIComponent((url.pathname || '').replace(/^\//, ''))
+    account = decodeURIComponent(match[2] || '')
   } catch (error) {
-    account = (url.pathname || '').replace(/^\//, '')
+    account = match[2] || ''
   }
   return {
     secret,

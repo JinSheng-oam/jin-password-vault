@@ -1,7 +1,9 @@
-// 页面主骨架
-.desktop-shell {
+// 默认（纸本文册）主题变量置于 :root，保证挂在 body 下的 AntD Portal 弹窗一致继承
+:root {
+  --titlebar-h: 48px;
   --gate-background: @paper;
   --gate-surface: @paper-card;
+  --gate-surface-soft: #ede6d7;
   --gate-text: @ink;
   --gate-muted: @muted;
   --gate-secondary: #514b40;
@@ -14,12 +16,25 @@
   --gate-disabled-background: #e3dccc;
   --gate-disabled-text: #8b8170;
   --gate-shadow: 0 16px 36px rgba(44, 37, 24, 0.08), 0 2px 8px rgba(44, 37, 24, 0.04);
+  --vault-border: @border-rule;
+  --vault-surface-soft: #ede6d7;
+  --vault-muted: @muted;
+  --wt-bg: @paper;
+  --wt-surface: @paper-card;
+  --wt-surface-soft: #ede6d7;
+  --wt-accent: @vermilion;
+  --wt-accent-text: @vermilion;
+  --wt-accent-soft: @vermilion-light;
+}
+
+// 页面主骨架
+.desktop-shell {
   display: flex;
   width: 100%;
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  background: @paper;
+  background: var(--wt-bg, @paper);
 }
 
 // 顶部标题栏
@@ -88,14 +103,18 @@
 
 // 弹窗与遮罩层：下移避开 Windows 顶部标题栏与系统原生控制区 (WCO)
 .ant-modal-mask {
-  top: 48px !important;
-  height: calc(100vh - 48px) !important;
+  top: var(--titlebar-h, 48px) !important;
+  height: calc(100vh - var(--titlebar-h, 48px)) !important;
 }
 
 .ant-modal-wrap {
-  top: 48px !important;
-  height: calc(100vh - 48px) !important;
+  top: var(--titlebar-h, 48px) !important;
+  height: calc(100vh - var(--titlebar-h, 48px)) !important;
   overflow: auto !important;
+}
+
+.ant-modal-header {
+  padding-right: 44px !important;
 }
 
 .ant-modal-close {
@@ -129,7 +148,6 @@
   overflow: hidden;
   align-items: center;
   gap: 8px;
-  -webkit-app-region: no-drag;
 }
 
 .brand-seal {

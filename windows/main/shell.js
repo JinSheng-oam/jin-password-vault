@@ -1,6 +1,17 @@
 const fs = require('fs')
 const path = require('path')
-const { app, BrowserWindow, Tray, Menu, nativeImage, globalShortcut, shell, screen } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, nativeTheme, globalShortcut, shell, screen } = require('electron')
+
+function resolveThemeBackground(themeStyle) {
+  if (themeStyle === 'extension') return nativeTheme.shouldUseDarkColors ? '#0f172a' : '#edf3f9'
+  if (themeStyle === 'classic') return '#f4f4f6'
+  return '#f3ede1'
+}
+
+function syncNativeTheme(themeStyle) {
+  nativeTheme.themeSource = themeStyle === 'extension' ? 'system' : 'light'
+  return resolveThemeBackground(themeStyle)
+}
 
 function createDesktopShell({
   getVault,
@@ -17,6 +28,12 @@ function createDesktopShell({
   let quickBlurSuppressed = false
 
   const emit = (event, payload) => {
+    if (event === 'theme-changed') {
+      const bg = syncNativeTheme(payload)
+      for (const win of [mainWindow, quickWindow]) {
+        if (win && !win.isDestroyed()) win.setBackgroundColor(bg)
+      }
+    }
     for (const win of [mainWindow, quickWindow]) {
       if (win && !win.isDestroyed()) win.webContents.send('desktop:event', { event, payload })
     }
@@ -58,7 +75,7 @@ function createDesktopShell({
       skipTaskbar: true,
       alwaysOnTop: true,
       show: false,
-      backgroundColor: '#f3ede1',
+      backgroundColor: syncNativeTheme(getPreferences()?.themeStyle),
       autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(assetDirectory, 'preload.cjs'),
@@ -68,7 +85,9 @@ function createDesktopShell({
         webSecurity: true
       }
     })
-    quickWindow.loadFile(path.join(assetDirectory, 'index.html'), { query: { mode: 'quick' } })
+    quickWindow.loadFile(path.join(assetDirectory, 'index.html'), {
+      query: { mode: 'quick', theme: getPreferences()?.themeStyle || 'windows' }
+    })
     quickWindow.webContents.on('will-navigate', (event) => event.preventDefault())
     quickWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     quickWindow.on('blur', () => {
@@ -162,7 +181,8 @@ function createDesktopShell({
       minWidth: Math.min(640, workAreaSize.width),
       minHeight: Math.min(420, workAreaSize.height),
       show: false,
-      backgroundColor: '#f3ede1',
+      icon: path.join(assetDirectory, 'icon.ico'),
+      backgroundColor: syncNativeTheme(getPreferences()?.themeStyle),
       titleBarStyle: 'hidden',
       titleBarOverlay: false,
       autoHideMenuBar: true,
@@ -174,7 +194,9 @@ function createDesktopShell({
         webSecurity: true
       }
     })
-    mainWindow.loadFile(path.join(assetDirectory, 'index.html'))
+    mainWindow.loadFile(path.join(assetDirectory, 'index.html'), {
+      query: { theme: getPreferences()?.themeStyle || 'windows' }
+    })
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
       try {
         const parsed = new URL(url)

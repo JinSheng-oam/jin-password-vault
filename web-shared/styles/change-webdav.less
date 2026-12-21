@@ -1,9 +1,9 @@
 // 更换同步服务器弹窗（uTools / Windows / Edge 三端共享）
 .change-webdav-modal {
   max-width: calc(100vw - 24px);
-  .ant-modal-content { display: flex; flex-direction: column; max-height: calc(100vh - 24px); overflow: hidden; }
+  .ant-modal-content { display: flex; flex-direction: column; max-height: calc(100vh - var(--titlebar-h, 0px) - 24px); overflow: hidden; }
   .ant-modal-header { flex-shrink: 0; }
-  .ant-modal-body { min-height: 0; max-height: calc(100vh - 140px); overflow-y: auto; }
+  .ant-modal-body { min-height: 0; max-height: calc(100vh - var(--titlebar-h, 0px) - 140px); overflow-y: auto; }
 }
 
 .change-webdav-dialog {

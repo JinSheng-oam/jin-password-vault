@@ -1,15 +1,9 @@
 import React from 'react'
 import { WindowControls } from './WindowControls'
 
-export function GateShell({ children, themeStyle }) {
-  const savedTheme = typeof document !== 'undefined' ? document.body?.dataset.themeStyle : ''
-  const activeTheme = ['windows', 'extension', 'classic'].includes(themeStyle)
-    ? themeStyle
-    : ['windows', 'extension', 'classic'].includes(savedTheme)
-    ? savedTheme
-    : 'windows'
+export function GateShell({ children }) {
   return (
-    <div className={'desktop-shell gate-shell theme-' + activeTheme} data-theme-style={activeTheme}>
+    <div className="desktop-shell gate-shell">
       <header className="app-titlebar gate-titlebar">
         <div className="titlebar-brand">
           <div className="brand-seal">
