@@ -47,15 +47,17 @@ export function QmLiquidGlassView({
 }: QmLiquidGlassViewProps) {
   const { preferences, isDark } = useTheme();
   const gp = preferences.glassParams ?? DEFAULT_LIQUID_GLASS_PARAMS;
+  const disableNativeGlass =
+    preferences.reduceTransparency || preferences.glassQuality === 'eco';
   const effectiveProps: QmLiquidGlassViewProps =
     glassRole === 'lens'
       ? {
           ...rest,
-          refractionHeight: gp.refractionHeight,
-          refractionOffset: gp.refractionOffset,
-          dispersion: gp.dispersion,
-          blurRadius: gp.blurRadius,
-          tintAlpha: gp.tintAlpha,
+          refractionHeight: rest.refractionHeight ?? gp.refractionHeight,
+          refractionOffset: rest.refractionOffset ?? gp.refractionOffset,
+          dispersion: rest.dispersion ?? gp.dispersion,
+          blurRadius: rest.blurRadius ?? gp.blurRadius,
+          tintAlpha: rest.tintAlpha ?? gp.tintAlpha,
         }
       : rest;
 
@@ -91,7 +93,7 @@ export function QmLiquidGlassView({
       />
     ) : null;
 
-  if (!NativeQmLiquidGlassView) {
+  if (!NativeQmLiquidGlassView || disableNativeGlass) {
     return (
       <View
         style={[

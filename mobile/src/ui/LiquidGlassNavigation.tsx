@@ -9,8 +9,11 @@ interface LiquidGlassNavigationProps {
   quality: GlassQuality;
   dark: boolean;
   reduceTransparency: boolean;
+  reduceMotion?: boolean;
   bottomInset: number;
   lensX: Animated.Value | Animated.AnimatedInterpolation<number>;
+  lensStretch?: Animated.Value;
+  rimLagX?: Animated.Value;
   lensWidth: number;
   railWidth: number;
   interacting?: boolean;
@@ -20,16 +23,20 @@ interface LiquidGlassNavigationProps {
 /**
  * Floating iOS 26-style Liquid Glass navigation bar + interactive refracting
  * lens indicator powered by QmDeve/AndroidLiquidGlassView.
- * The outer capsule stays frosted (non-pure-transparent); the active tab lens
- * defaults to a shrunk flat pill and expands into pure transparent Liquid Glass
- * while pressed or dragged.
+ * - Outer capsule stays completely stationary and frosted.
+ * - Refraction lens stays unskewed/unstretched for crisp pixel-accurate sampling.
+ * - Separate translucent bubble rim floats above and applies fluid squash/stretch
+ *   and gentle surface-tension lag while dragging.
  */
 export function LiquidGlassNavigation({
   quality,
   dark,
   reduceTransparency,
+  reduceMotion = false,
   bottomInset,
   lensX,
+  lensStretch,
+  rimLagX,
   lensWidth,
   railWidth,
   interacting = false,
@@ -42,21 +49,45 @@ export function LiquidGlassNavigation({
   const width = lensWidth + extra * 2;
   const x = React.useMemo(() => Animated.subtract(lensX, extra), [lensX, extra]);
   const expanded = showLens;
-  const lensScale = useRef(new Animated.Value(expanded ? 1 : 0.92)).current;
+  const lensScale = useRef(new Animated.Value(expanded ? 1.04 : 0.92)).current;
+  const fallbackStretch = useRef(new Animated.Value(0)).current;
+  const fallbackLagX = useRef(new Animated.Value(0)).current;
+  const activeStretch = lensStretch ?? fallbackStretch;
+  const activeLagX = rimLagX ?? fallbackLagX;
+  const rimTranslateX = React.useMemo(
+    () => Animated.add(x, activeLagX),
+    [activeLagX, x],
+  );
+  const rimScaleX = React.useMemo(
+    () => Animated.add(1, activeStretch),
+    [activeStretch],
+  );
+  const rimScaleY = React.useMemo(
+    () => Animated.subtract(1, Animated.multiply(activeStretch, 0.5)),
+    [activeStretch],
+  );
 
   useEffect(() => {
+    if (reduceMotion) {
+      Animated.timing(lensScale, {
+        toValue: expanded ? 1 : 0.94,
+        duration: 120,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
     Animated.spring(lensScale, {
-      toValue: expanded ? 1 : 0.92,
+      toValue: expanded ? 1.04 : 0.92,
       useNativeDriver: true,
-      damping: 18,
-      stiffness: 300,
-      mass: 0.7,
+      damping: 14,
+      stiffness: 280,
+      mass: 0.68,
     }).start();
-  }, [expanded, lensScale]);
+  }, [expanded, lensScale, reduceMotion]);
 
   return (
     <>
-      {/* Keep the rail edges and the space on both sides in the lens source. */}
+      {/* Outer capsule stays stationary so only the glass bubble moves and bounces. */}
       <View
         collapsable={false}
         pointerEvents="box-none"
@@ -110,43 +141,67 @@ export function LiquidGlassNavigation({
       </View>
 
       {lensWidth > 0 ? (
-        <Animated.View
-          collapsable={false}
-          pointerEvents="none"
-          style={[
-            styles.lensHolder,
-            showLens && railLensStyle(dark),
-            {
-              bottom: bottomInset - 4,
-              width,
-              transform: [{ translateX: x }, { scale: lensScale }],
-            },
-          ]}
-        >
+        <>
+          <Animated.View
+            collapsable={false}
+            pointerEvents="none"
+            style={[
+              styles.lensHolder,
+              showLens && railLensStyle(dark),
+              {
+                bottom: bottomInset - 4,
+                width,
+                transform: [{ translateX: x }, { scale: lensScale }],
+              },
+            ]}
+          >
+            {showLens ? (
+              <RailLens
+                x={x}
+                width={width}
+                height={72}
+                railWidth={railWidth}
+                dark={dark}
+                showEdge={false}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.lensIdle,
+                  {
+                    backgroundColor: dark
+                      ? 'rgba(147, 197, 253, 0.16)'
+                      : 'rgba(37, 99, 235, 0.11)',
+                    borderColor: dark
+                      ? 'rgba(147, 197, 253, 0.22)'
+                      : 'rgba(37, 99, 235, 0.16)',
+                  },
+                ]}
+              />
+            )}
+          </Animated.View>
+
           {showLens ? (
-            <RailLens
-              x={x}
-              width={width}
-              height={72}
-              railWidth={railWidth}
-              dark={dark}
-            />
-          ) : (
-            <View
+            <Animated.View
+              collapsable={false}
+              pointerEvents="none"
               style={[
-                styles.lensIdle,
+                styles.bubbleRim,
+                dark ? styles.bubbleRimDark : styles.bubbleRimLight,
                 {
-                  backgroundColor: dark
-                    ? 'rgba(147, 197, 253, 0.16)'
-                    : 'rgba(37, 99, 235, 0.11)',
-                  borderColor: dark
-                    ? 'rgba(147, 197, 253, 0.22)'
-                    : 'rgba(37, 99, 235, 0.16)',
+                  bottom: bottomInset - 4,
+                  width,
+                  transform: [
+                    { translateX: rimTranslateX },
+                    { scale: lensScale },
+                    { scaleX: rimScaleX },
+                    { scaleY: rimScaleY },
+                  ],
                 },
               ]}
             />
-          )}
-        </Animated.View>
+          ) : null}
+        </>
       ) : null}
     </>
   );
@@ -199,5 +254,26 @@ const styles = StyleSheet.create({
     marginVertical: 7,
     borderRadius: 30,
     borderWidth: 1,
+  },
+  bubbleRim: {
+    position: 'absolute',
+    left: 20,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 1.5,
+    backgroundColor: 'transparent',
+    zIndex: 26,
+  },
+  bubbleRimLight: {
+    borderColor: 'rgba(255,255,255,0.62)',
+    borderTopColor: 'rgba(255,255,255,0.96)',
+    borderBottomColor: 'rgba(255,255,255,0.82)',
+    boxShadow: '0 4px 12px rgba(37,99,235,0.14)',
+  },
+  bubbleRimDark: {
+    borderColor: 'rgba(191,219,254,0.44)',
+    borderTopColor: 'rgba(255,255,255,0.82)',
+    borderBottomColor: 'rgba(147,197,253,0.52)',
+    boxShadow: '0 4px 14px rgba(0,0,0,0.34)',
   },
 });

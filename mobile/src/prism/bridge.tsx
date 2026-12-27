@@ -30,7 +30,7 @@ export function PrismAppTheme({ children }: { children: React.ReactNode }) {
     [preferences.visualTheme, preferences.dynamicColor],
   );
   const seedColor = currentTheme.colors.primary;
-  const reduceMotion = Boolean(preferences.reduceMotion);
+  const reduceMotion = !currentTheme.motion.springEnabled;
 
   return (
     <PrismThemeProvider

@@ -12,11 +12,12 @@ type Props = {
   height: number;
   railWidth: number;
   dark: boolean;
+  showEdge?: boolean;
 };
 
 // The moving holder clips the stationary rail. Move the sampler back into
 // lens coordinates so it always reads the content directly below the finger.
-export function RailLens({ x, width, height, railWidth, dark }: Props) {
+export function RailLens({ x, width, height, railWidth, dark, showEdge = true }: Props) {
   const offset = useMemo(() => Animated.multiply(x, -1), [x]);
   const inset = Math.round(height / 9);
   const innerHeight = height - inset * 2;
@@ -63,7 +64,7 @@ export function RailLens({ x, width, height, railWidth, dark }: Props) {
           />
         </Animated.View>
       </Animated.View>
-      <View style={[styles.edge, { borderRadius: radius }]} />
+      {showEdge ? <View style={[styles.edge, { borderRadius: radius }]} /> : null}
     </>
   );
 }

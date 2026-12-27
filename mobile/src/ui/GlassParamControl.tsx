@@ -106,6 +106,17 @@ function SliderRow({
           accessibilityRole="adjustable"
           accessibilityLabel={label}
           accessibilityValue={{ min, max, now: value, text: value.toFixed(decimals) }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={event => {
+            if (event.nativeEvent.actionName === 'increment') {
+              feedback.light();
+              onChange(clampAndRound(value + step, min, max, step, decimals));
+            } else if (event.nativeEvent.actionName === 'decrement') {
+              feedback.light();
+              onChange(clampAndRound(value - step, min, max, step, decimals));
+            }
+          }}
+          hitSlop={{ top: 9, bottom: 9 }}
           onLayout={e => {
             const w = e.nativeEvent.layout.width;
             if (w > 0) {

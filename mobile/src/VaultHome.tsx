@@ -138,9 +138,9 @@ export function VaultTabs({
   const currentIndex = Math.max(0, rawIndex);
 
   const switchTab = useCallback(
-    (nextTab: VaultTab) => {
+    (nextTab: VaultTab, options?: { silent?: boolean }) => {
       if (nextTab !== tab) {
-        feedback.light();
+        if (!options?.silent) feedback.light();
         React.startTransition(() => onChange(nextTab));
       }
     },
@@ -162,7 +162,16 @@ export function VaultTabs({
     [lensWidth, slotWidth],
   );
   const lensX = useRef(new Animated.Value(lensXForIndex(currentIndex))).current;
+  const lensStretch = useRef(new Animated.Value(0)).current;
+  const rimLagX = useRef(new Animated.Value(0)).current;
   const snappedIndex = useRef<number | null>(null);
+  const dragHoverIndexRef = useRef<number>(currentIndex);
+  const pressStartIndexRef = useRef<number | null>(null);
+  const dragOriginIndexRef = useRef<number>(currentIndex);
+  const lastDragXRef = useRef<number>(lensXForIndex(currentIndex));
+  const smoothVxRef = useRef<number>(0);
+  const idleSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reduceMotion = !currentTheme.motion.springEnabled;
   const [navInteracting, setNavInteracting] = useState(false);
   const pressingRef = useRef(false);
   const draggingRef = useRef(false);
@@ -170,17 +179,71 @@ export function VaultTabs({
     setNavInteracting(pressingRef.current || draggingRef.current);
   }, []);
 
-  const snapTo = useCallback((index: number) => {
-    Animated.timing(lensX, {
-      toValue: lensXForIndex(index),
+  const clearSettleTimer = useCallback(() => {
+    if (idleSettleTimerRef.current) {
+      clearTimeout(idleSettleTimerRef.current);
+      idleSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const settleRim = useCallback(() => {
+    clearSettleTimer();
+    smoothVxRef.current = 0;
+    if (reduceMotion) {
+      lensStretch.setValue(0);
+      rimLagX.setValue(0);
+      return;
+    }
+    Animated.spring(lensStretch, {
+      toValue: 0,
+      damping: 7.5,
+      stiffness: 250,
+      mass: 0.52,
       useNativeDriver: true,
-      duration: 135,
-      easing: Easing.out(Easing.cubic),
     }).start();
-  }, [lensX, lensXForIndex]);
+    Animated.spring(rimLagX, {
+      toValue: 0,
+      damping: 8,
+      stiffness: 240,
+      mass: 0.52,
+      useNativeDriver: true,
+    }).start();
+  }, [clearSettleTimer, lensStretch, reduceMotion, rimLagX]);
+
+  useEffect(() => clearSettleTimer, [clearSettleTimer]);
+
+  const snapTo = useCallback(
+    (index: number, velocity = 0) => {
+      clearSettleTimer();
+      if (reduceMotion) {
+        lensStretch.setValue(0);
+        rimLagX.setValue(0);
+        Animated.timing(lensX, {
+          toValue: lensXForIndex(index),
+          useNativeDriver: true,
+          duration: 120,
+          easing: Easing.out(Easing.cubic),
+        }).start();
+        return;
+      }
+      Animated.spring(lensX, {
+        toValue: lensXForIndex(index),
+        velocity: Math.max(-2.6, Math.min(2.6, velocity)),
+        useNativeDriver: true,
+        damping: 16,
+        stiffness: 260,
+        mass: 0.72,
+      }).start();
+      settleRim();
+    },
+    [clearSettleTimer, lensStretch, lensX, lensXForIndex, reduceMotion, rimLagX, settleRim],
+  );
 
   useEffect(() => {
-    if (snappedIndex.current !== currentIndex) snapTo(currentIndex);
+    if (snappedIndex.current !== currentIndex) {
+      snapTo(currentIndex, 0);
+    }
+    dragHoverIndexRef.current = currentIndex;
     snappedIndex.current = null;
   }, [currentIndex, snapTo]);
 
@@ -189,27 +252,76 @@ export function VaultTabs({
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_, gestureState) =>
-          Math.abs(gestureState.dx) > 6 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.1,
+          Math.abs(gestureState.dx) > 4 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 0.85,
+        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+          Math.abs(gestureState.dx) > 4 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 0.85,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: () => {
+          const originIdx =
+            pressStartIndexRef.current !== null
+              ? pressStartIndexRef.current
+              : currentIndex;
+          dragOriginIndexRef.current = originIdx;
           snappedIndex.current = null;
+          dragHoverIndexRef.current = originIdx;
+          lastDragXRef.current = lensXForIndex(originIdx);
+          smoothVxRef.current = 0;
+          clearSettleTimer();
           lensX.stopAnimation();
+          lensStretch.stopAnimation();
+          rimLagX.stopAnimation();
+          if (originIdx !== currentIndex) {
+            lensX.setValue(lensXForIndex(originIdx));
+          }
           draggingRef.current = true;
           syncInteracting();
-          feedback.light();
         },
         onPanResponderMove: (_, gestureState) => {
           const minX = lensXForIndex(0);
           const maxX = lensXForIndex(tabList.length - 1);
-          const nextX = Math.max(
-            minX,
-            Math.min(maxX, lensXForIndex(currentIndex) + gestureState.dx),
-          );
+          const rawX = lensXForIndex(dragOriginIndexRef.current) + gestureState.dx;
+          const clampedX = Math.max(minX, Math.min(maxX, rawX));
+          const edgePull = rawX - clampedX;
+          const nextX = reduceMotion
+            ? clampedX
+            : clampedX + edgePull * 0.18;
           lensX.setValue(nextX);
+          if (!reduceMotion) {
+            const stepDx = nextX - lastDragXRef.current;
+            lastDragXRef.current = nextX;
+            const instantSpeed = gestureState.vx * 0.6 + (stepDx / 16) * 0.4;
+            smoothVxRef.current = smoothVxRef.current * 0.55 + instantSpeed * 0.45;
+            const speed = Math.abs(smoothVxRef.current);
+            const edgeElastic = Math.min(0.08, Math.abs(edgePull) * 0.0022);
+            const stretch = Math.min(0.16, Math.max(0.02, speed * 0.15 + edgeElastic));
+            const lag = Math.max(-7, Math.min(7, -smoothVxRef.current * 6.5 - edgePull * 0.1));
+            lensStretch.setValue(stretch);
+            rimLagX.setValue(lag);
+            clearSettleTimer();
+            idleSettleTimerRef.current = setTimeout(settleRim, 55);
+          }
+          // Hysteresis around slot midpoints prevents rapid chatter when hovering near a border.
+          const pos = (clampedX - minX) / Math.max(1, slotWidth);
+          const prevIdx = dragHoverIndexRef.current;
+          const delta = pos - prevIdx;
+          let hoverIdx = prevIdx;
+          if (delta > 0.62) {
+            hoverIdx = Math.min(tabList.length - 1, Math.round(pos));
+          } else if (delta < -0.62) {
+            hoverIdx = Math.max(0, Math.round(pos));
+          }
+          if (hoverIdx !== prevIdx) {
+            dragHoverIndexRef.current = hoverIdx;
+            feedback.tick();
+          }
         },
         onPanResponderRelease: (_, gestureState) => {
           pressingRef.current = false;
           draggingRef.current = false;
+          pressStartIndexRef.current = null;
+          smoothVxRef.current = 0;
           syncInteracting();
           const minX = lensXForIndex(0);
           const maxX = lensXForIndex(tabList.length - 1);
@@ -217,7 +329,7 @@ export function VaultTabs({
             minX,
             Math.min(
               maxX,
-              lensXForIndex(currentIndex) +
+              lensXForIndex(dragOriginIndexRef.current) +
                 gestureState.dx +
                 gestureState.vx * 60,
             ),
@@ -230,20 +342,37 @@ export function VaultTabs({
             ),
           );
           const targetTab = tabList[targetIdx];
-          snapTo(targetIdx);
+          snapTo(targetIdx, gestureState.vx);
           if (targetTab && targetTab !== tab) {
             snappedIndex.current = targetIdx;
-            switchTab(targetTab);
+            switchTab(targetTab, { silent: true });
           }
         },
         onPanResponderTerminate: () => {
           pressingRef.current = false;
           draggingRef.current = false;
+          pressStartIndexRef.current = null;
+          smoothVxRef.current = 0;
           syncInteracting();
-          snapTo(currentIndex);
+          snapTo(currentIndex, 0);
         },
       }),
-    [currentIndex, lensX, lensXForIndex, slotWidth, snapTo, switchTab, syncInteracting, tab, tabList],
+    [
+      clearSettleTimer,
+      currentIndex,
+      lensStretch,
+      lensX,
+      lensXForIndex,
+      reduceMotion,
+      rimLagX,
+      settleRim,
+      slotWidth,
+      snapTo,
+      switchTab,
+      syncInteracting,
+      tab,
+      tabList,
+    ],
   );
 
   {
@@ -265,7 +394,7 @@ export function VaultTabs({
           style={styles.glassTabsTouchArea}
         >
           <View style={styles.tabsRow} accessibilityRole="tablist">
-            {tabs.map(item => {
+            {tabs.map((item, idx) => {
               const selected = item.id === tab;
               const color = glass
                 ? (selected ? activeColor : inactiveColor)
@@ -277,10 +406,14 @@ export function VaultTabs({
                   accessibilityLabel={item.title}
                   accessibilityState={{ selected }}
                   onPressIn={() => {
+                    pressStartIndexRef.current = idx;
                     pressingRef.current = true;
                     syncInteracting();
                   }}
                   onPressOut={() => {
+                    if (!draggingRef.current) {
+                      pressStartIndexRef.current = null;
+                    }
                     pressingRef.current = false;
                     syncInteracting();
                   }}
@@ -335,8 +468,11 @@ export function VaultTabs({
         quality={preferences.glassQuality}
         dark={isDark}
         reduceTransparency={preferences.reduceTransparency}
+        reduceMotion={reduceMotion}
         bottomInset={glassLayout.navBottom}
         lensX={lensX}
+        lensStretch={lensStretch}
+        rimLagX={rimLagX}
         lensWidth={hasActiveTab ? lensWidth : 0}
         railWidth={capsuleLayout.width}
         interacting={navInteracting}
@@ -544,7 +680,7 @@ export function VaultHome(props: VaultHomeProps) {
     >
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: c.ink }]}>密码库</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>密码库</Text>
           <View
             style={[
               styles.countBadge,
@@ -668,6 +804,9 @@ export function VaultHome(props: VaultHomeProps) {
         style={[
           styles.search,
           {
+            width: Math.max(0, Math.min(width - spacing.lg * 2, 640 - spacing.lg * 2)),
+            alignSelf: 'center',
+            marginHorizontal: 0,
             backgroundColor: isGlass
               ? glassOpaque
                 ? glassSurfaceBg
@@ -1152,7 +1291,7 @@ export function VaultHome(props: VaultHomeProps) {
         <Modal
           visible={Boolean(menuAccount)}
           transparent
-          animationType="fade"
+          animationType={currentTheme.motion.springEnabled ? 'fade' : 'none'}
           onRequestClose={() => setMenuAccount(null)}
         >
           <Pressable
@@ -1160,6 +1299,7 @@ export function VaultHome(props: VaultHomeProps) {
             onPress={() => setMenuAccount(null)}
           >
             <Pressable
+              accessibilityViewIsModal
               style={[
                 styles.menuSheet,
                 {
@@ -1357,6 +1497,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   titleRow: {
     flexDirection: 'row',
@@ -1394,10 +1537,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 34,
+    minHeight: 36,
     paddingVertical: 4,
     paddingHorizontal: 10,
-    borderRadius: 17,
+    borderRadius: 18,
     backgroundColor: palette.soft,
     borderWidth: 1,
     borderColor: palette.line,
@@ -1421,9 +1564,9 @@ const styles = StyleSheet.create({
   syncSuccessText: { color: palette.accent },
   warning: { color: palette.danger },
   iconButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: palette.soft,
     borderWidth: 1,
     borderColor: palette.line,
@@ -1431,7 +1574,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   search: {
-    marginHorizontal: spacing.lg,
     minHeight: sizing.search,
     paddingVertical: 4,
     borderRadius: radius.md,
@@ -1792,6 +1934,9 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: spacing.xl,
     gap: spacing.md,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   sheetHandle: {
     width: 40,
@@ -1847,7 +1992,7 @@ const styles = StyleSheet.create({
     color: palette.ink,
   },
   menuCloseBtn: {
-    minHeight: 44,
+    minHeight: 48,
     backgroundColor: palette.soft,
     borderRadius: radius.md,
     alignItems: 'center',

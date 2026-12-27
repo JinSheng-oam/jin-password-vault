@@ -293,7 +293,7 @@ export function TotpScreen({
                   {title}
                 </Text>
                 {item.favorite ? (
-                  <AppIcon name="starFilled" size={12} color="#F59E0B" />
+                  <AppIcon name="starFilled" size={12} color={isDark ? '#FBBF24' : '#B45309'} />
                 ) : null}
               </View>
               {subtitle ? (
@@ -331,7 +331,7 @@ export function TotpScreen({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`编辑 ${title}`}
-                hitSlop={8}
+                hitSlop={10}
                 onPress={e => {
                   e.stopPropagation();
                   onOpenAccount(item);
@@ -536,7 +536,7 @@ export function TotpScreen({
                     <AppIcon
                       name={filterMode === 'favorite' ? 'starFilled' : 'star'}
                       size={12}
-                      color={filterMode === 'favorite' ? c.onPrimary : '#F59E0B'}
+                      color={filterMode === 'favorite' ? c.onPrimary : isDark ? '#FBBF24' : '#B45309'}
                     />
                     <Text
                       style={[
@@ -716,6 +716,7 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
   },
@@ -723,7 +724,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 34,
+    minHeight: 40,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 999,
@@ -897,6 +898,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 17,
+    lineHeight: 24,
     fontWeight: '700',
   },
   emptyDesc: {

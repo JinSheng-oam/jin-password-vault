@@ -31,13 +31,20 @@ export function PageHeader({
     ? 'rgba(10, 15, 29, 0.72)'
     : 'rgba(246, 249, 253, 0.78)';
 
+  const glassBtnBg = currentTheme.dark
+    ? 'rgba(51, 65, 85, 0.68)'
+    : 'rgba(23, 52, 91, 0.08)';
+  const glassBtnBorder = currentTheme.dark
+    ? 'rgba(191, 219, 254, 0.34)'
+    : 'rgba(23, 52, 91, 0.22)';
+
   return (
     <View
       style={[
         styles.header,
         {
           backgroundColor: isGlass ? glassHeaderBg : c.surface,
-          borderColor: isGlass ? c.glassStroke : c.line,
+          borderColor: isGlass ? glassBtnBorder : c.line,
           borderBottomWidth: StyleSheet.hairlineWidth,
         },
         onBack && styles.detailHeader,
@@ -51,7 +58,10 @@ export function PageHeader({
           onPress={onBack}
           style={({ pressed }) => [
             styles.iconButton,
-            { backgroundColor: c.soft, borderColor: c.line },
+            {
+              backgroundColor: currentTheme.dark ? 'rgba(51, 65, 85, 0.62)' : '#EAF0F8',
+              borderColor: currentTheme.dark ? 'rgba(166, 200, 255, 0.32)' : 'rgba(25, 52, 80, 0.22)',
+            },
             pressed && styles.pressed,
           ]}
         >
@@ -71,8 +81,8 @@ export function PageHeader({
               style={[
                 styles.subtitleBadge,
                 {
-                  backgroundColor: isGlass ? c.glassTint : c.favorite,
-                  borderColor: isGlass ? c.glassStroke : c.favoriteBorder,
+                  backgroundColor: isGlass ? glassBtnBg : c.favorite,
+                  borderColor: isGlass ? glassBtnBorder : c.favoriteBorder,
                 },
               ]}
             >
@@ -90,8 +100,16 @@ export function PageHeader({
           style={({ pressed }) => [
             styles.iconButton,
             {
-              backgroundColor: isGlass ? c.glassTint : c.soft,
-              borderColor: isGlass ? c.glassStroke : c.line,
+              backgroundColor: isGlass
+                ? glassBtnBg
+                : currentTheme.dark
+                ? 'rgba(51, 65, 85, 0.62)'
+                : '#EAF0F8',
+              borderColor: isGlass
+                ? glassBtnBorder
+                : currentTheme.dark
+                ? 'rgba(166, 200, 255, 0.32)'
+                : 'rgba(25, 52, 80, 0.22)',
               borderRadius: isGlass ? 18 : 12,
               width: isGlass ? 36 : 40,
               height: isGlass ? 36 : 40,
@@ -120,7 +138,11 @@ export function ModalScreen({
   const { currentTheme } = useTheme();
   const bg = currentTheme.colors.background;
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
+    <Modal
+      visible
+      animationType={currentTheme.motion.springEnabled ? 'slide' : 'none'}
+      onRequestClose={close}
+    >
       <SafeAreaProvider>
         <KeyboardAvoidingView
           style={[styles.full, { backgroundColor: bg }]}

@@ -1,9 +1,11 @@
 import { peerPullStatus, SYNC_CONFIRM_COPY } from '../../../public/save-status';
 import React, {useMemo, useState} from 'react';
-import {Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View} from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import {vault} from '../vault';
 import {Button, Field, SectionHeading} from '../ui/controls';
+import {AppIcon} from '../ui/icons';
+import {PageHeader} from '../ui/ScreenLayout';
 import { useAppStyles } from '../ui/appStyles';
 import {useTheme, type SemanticColors} from '../ui/theme';
 import type {Connection, VaultView} from '../vault';
@@ -102,14 +104,29 @@ export function SyncManagement({
     });
 
   const close = () => {
-    if (!busy) {
-      setOpen(false);
-      setData(null);
-      setPreview(null);
-      setSelected([]);
-      setNames({});
-      setError('');
+    if (busy) {
+      if (Platform.OS === 'android') {
+        ToastAndroid.show('正在处理中，请稍候…', ToastAndroid.SHORT);
+      }
+      return;
     }
+    setOpen(false);
+    setData(null);
+    setPreview(null);
+    setSelected([]);
+    setNames({});
+    setError('');
+  };
+
+  const closePreview = () => {
+    if (busy) {
+      if (Platform.OS === 'android') {
+        ToastAndroid.show('正在处理中，请稍候…', ToastAndroid.SHORT);
+      }
+      return;
+    }
+    setPreview(null);
+    setSelected([]);
   };
 
   const change = (params: Parameters<typeof vault.manage>[0], title: string, message: string, confirmText = '确认') => {
@@ -151,25 +168,23 @@ export function SyncManagement({
         }}
       />
 
-      <Modal visible={open} onRequestClose={close} animationType="slide">
+      <Modal
+        visible={open}
+        onRequestClose={close}
+        animationType={currentTheme.motion.springEnabled ? 'slide' : 'none'}
+      >
         <SafeAreaProvider>
           <KeyboardAvoidingView
             style={{flex: 1, backgroundColor: c.background}}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
             <SafeAreaView style={{flex: 1, backgroundColor: c.background}} onTouchStart={onInteract}>
+              <PageHeader title="多端同步中心" onBack={close} />
         <ScrollView
           contentContainerStyle={[s.content, styles.container]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
-          {/* 顶部操作条 */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerTitleWrap}>
-              <SectionHeading title="多端同步中心" icon="cloud" />
-            </View>
-            <Button secondary title="关闭" disabled={busy} onPress={close} />
-          </View>
 
           <View style={[s.card, styles.centerCard]}>
             <SectionHeading title="当前同步状态" icon="cloud" />
@@ -220,7 +235,11 @@ export function SyncManagement({
                   : ''}
               </Text>
             ) : null}
-            {status.error ? <Text style={s.error}>{status.error}</Text> : null}
+            {status.error ? (
+              <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.error}>
+                {status.error}
+              </Text>
+            ) : null}
             {status.reconnectRequired ? (
               <View style={styles.warningBox}>
                 <Text style={styles.warningText}>
@@ -239,13 +258,21 @@ export function SyncManagement({
               onPress={onSync}
             />
             <Text style={s.muted}>本机模式：{status.syncMode === 'paused' ? '已暂停' : status.syncMode === 'pull-only' ? '只拉取' : '双向同步'}</Text>
-            <Button secondary={status.syncMode !== 'bidirectional'} selected={status.syncMode === 'bidirectional'} disabled={status.syncing || busy} title="双向同步" onPress={() => run(async () => { await vault.setSyncMode('bidirectional'); })} />
-            <Button secondary={status.syncMode !== 'pull-only'} selected={status.syncMode === 'pull-only'} disabled={status.syncing || busy} title="只拉取" onPress={() => run(async () => { await vault.setSyncMode('pull-only'); })} />
-            <Button secondary={status.syncMode !== 'paused'} selected={status.syncMode === 'paused'} disabled={status.syncing || busy} title={status.syncMode === 'paused' ? '恢复双向同步' : '暂停同步'} onPress={() => run(async () => { await vault.setSyncMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'); })} />
+            <View style={styles.modeRow}>
+              <View style={styles.modeCell}>
+                <Button secondary={status.syncMode !== 'bidirectional'} selected={status.syncMode === 'bidirectional'} disabled={status.syncing || busy} title="双向" onPress={() => run(async () => { await vault.setSyncMode('bidirectional'); })} />
+              </View>
+              <View style={styles.modeCell}>
+                <Button secondary={status.syncMode !== 'pull-only'} selected={status.syncMode === 'pull-only'} disabled={status.syncing || busy} title="只拉取" onPress={() => run(async () => { await vault.setSyncMode('pull-only'); })} />
+              </View>
+              <View style={styles.modeCell}>
+                <Button secondary={status.syncMode !== 'paused'} selected={status.syncMode === 'paused'} disabled={status.syncing || busy} title={status.syncMode === 'paused' ? '恢复' : '暂停'} onPress={() => run(async () => { await vault.setSyncMode(status.syncMode === 'paused' ? 'bidirectional' : 'paused'); })} />
+              </View>
+            </View>
             {status.conflicts.length > 0 ? (
               <Button
-                secondary
                 danger
+                icon="warning"
                 title={`处理冲突 (${status.conflicts.length})`}
                 disabled={busy}
                 onPress={() => {
@@ -304,7 +331,7 @@ export function SyncManagement({
           <View style={styles.sectionWrap}>
             <SectionHeading title="协议与数据维护" icon="cloud" />
             {error ? (
-              <View style={styles.errorBox}>
+              <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorBox}>
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             ) : null}
@@ -371,83 +398,95 @@ export function SyncManagement({
                 )}
 
                 {preview ? (
-                  <View style={[s.card, styles.previewPanel]}>
-                    <View style={styles.previewHeader}>
-                      <Text style={styles.previewPagerText}>
-                        {(preview.offset || 0) + 1}–{(preview.offset || 0) + preview.items.length} / {preview.total}
-                      </Text>
-                      <View style={styles.previewNavRow}>
-                        <Button
-                          secondary
-                          title="上一页"
-                          disabled={busy || preview.offset === 0}
-                          onPress={() => previewPage(preview.id, preview.offset - 1000)}
+                  <Modal
+                    visible
+                    onRequestClose={closePreview}
+                    animationType={currentTheme.motion.springEnabled ? 'slide' : 'none'}
+                  >
+                    <SafeAreaProvider>
+                      <SafeAreaView style={{flex: 1, backgroundColor: c.background}} onTouchStart={onInteract}>
+                        <PageHeader
+                          title="预览恢复快照"
+                          subtitle={`${(preview.offset || 0) + 1}–${(preview.offset || 0) + preview.items.length} / ${preview.total}`}
+                          onBack={closePreview}
                         />
-                        <Button
-                          secondary
-                          title="下一页"
-                          disabled={busy || preview.offset + preview.items.length >= preview.total}
-                          onPress={() => previewPage(preview.id, preview.offset + 1000)}
-                        />
-                        <Button
-                          secondary
-                          title={
-                            preview.items.length > 0 && preview.items.every(item => selected.includes(item.id))
-                              ? '取消全选'
-                              : '全选本页'
-                          }
-                          disabled={busy || !preview.items.length}
-                          onPress={toggleSelectAllCurrentPage}
-                        />
-                      </View>
-                    </View>
-
-                    <ScrollView
-                      nestedScrollEnabled
-                      style={styles.checkboxList}
-                      contentContainerStyle={styles.checkboxListContent}
-                    >
-                      {preview.items.map(row => {
-                        const isChecked = selected.includes(row.id);
-                        return (
-                          <Pressable
-                            key={row.id}
-                            accessibilityRole="checkbox"
-                            accessibilityLabel={`${row.title || '未命名'} ${row.type}`}
-                            accessibilityState={{checked: isChecked}}
-                            style={({pressed}) => [
-                              styles.checkboxRow,
-                              isChecked ? styles.checkboxRowChecked : null,
-                              pressed && styles.pressed,
-                            ]}
-                            onPress={() =>
-                              setSelected(isChecked ? selected.filter(id => id !== row.id) : [...selected, row.id])
-                            }
-                          >
-                            <View style={[styles.checkboxBox, isChecked ? styles.checkboxBoxChecked : null]}>
-                              {isChecked ? <Text style={styles.checkboxCheckmark}>✓</Text> : null}
-                            </View>
-                            <View style={styles.checkboxLabelWrap}>
-                              <Text style={styles.checkboxTitle} numberOfLines={1}>{row.title || '未命名'}</Text>
-                              <Text style={styles.checkboxType}>{row.type}</Text>
-                            </View>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-
-                    <Button
-                      title={`恢复所选 ${selected.length} 条`}
-                      disabled={busy || !selected.length}
-                      onPress={() =>
-                        change(
-                          {action: 'restore', snapshotId: preview.id, ids: selected},
-                          `恢复所选 ${selected.length} 条记录？`,
-                          '选中记录会在本机写入快照版本；开启双向同步后，其他设备可收到更新。其他条目保留，冲突需先处理。'
-                        )
-                      }
-                    />
-                  </View>
+                        <View style={styles.previewModalBody}>
+                          <View style={styles.previewNavRow}>
+                            <Button
+                              secondary
+                              title="上一页"
+                              disabled={busy || preview.offset === 0}
+                              onPress={() => previewPage(preview.id, preview.offset - 1000)}
+                            />
+                            <Button
+                              secondary
+                              title="下一页"
+                              disabled={busy || preview.offset + preview.items.length >= preview.total}
+                              onPress={() => previewPage(preview.id, preview.offset + 1000)}
+                            />
+                            <Button
+                              secondary
+                              title={
+                                preview.items.length > 0 && preview.items.every(item => selected.includes(item.id))
+                                  ? '取消全选'
+                                  : '全选本页'
+                              }
+                              disabled={busy || !preview.items.length}
+                              onPress={toggleSelectAllCurrentPage}
+                            />
+                          </View>
+                          <FlatList
+                            data={preview.items}
+                            keyExtractor={row => row.id}
+                            style={styles.checkboxList}
+                            contentContainerStyle={styles.checkboxListContent}
+                            initialNumToRender={20}
+                            windowSize={9}
+                            renderItem={({item: row}) => {
+                              const isChecked = selected.includes(row.id);
+                              return (
+                                <Pressable
+                                  accessibilityRole="checkbox"
+                                  accessibilityLabel={`${row.title || '未命名'} ${row.type}`}
+                                  accessibilityState={{checked: isChecked}}
+                                  style={({pressed}) => [
+                                    styles.checkboxRow,
+                                    isChecked ? styles.checkboxRowChecked : null,
+                                    pressed && styles.pressed,
+                                  ]}
+                                  onPress={() =>
+                                    setSelected(isChecked ? selected.filter(id => id !== row.id) : [...selected, row.id])
+                                  }
+                                >
+                                  <View style={[styles.checkboxBox, isChecked ? styles.checkboxBoxChecked : null]}>
+                                    {isChecked ? <AppIcon name="check" size={13} color={c.onPrimary} /> : null}
+                                  </View>
+                                  <View style={styles.checkboxLabelWrap}>
+                                    <Text style={styles.checkboxTitle} numberOfLines={1}>{row.title || '未命名'}</Text>
+                                    <Text style={styles.checkboxType}>{row.type}</Text>
+                                  </View>
+                                </Pressable>
+                              );
+                            }}
+                          />
+                          <View style={styles.previewFooter}>
+                            <Button
+                              title={`恢复所选 ${selected.length} 条`}
+                              loading={busy}
+                              disabled={busy || !selected.length}
+                              onPress={() =>
+                                change(
+                                  {action: 'restore', snapshotId: preview.id, ids: selected},
+                                  `恢复所选 ${selected.length} 条记录？`,
+                                  '选中记录会在本机写入快照版本；开启双向同步后，其他设备可收到更新。其他条目保留，冲突需先处理。'
+                                )
+                              }
+                            />
+                          </View>
+                        </View>
+                      </SafeAreaView>
+                    </SafeAreaProvider>
+                  </Modal>
                 ) : null}
               </View>
 
@@ -694,8 +733,10 @@ function createStyles(C: SemanticColors) {
   },
   snapshotCard: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
     padding: 14,
   },
   snapshotInfo: {
@@ -726,17 +767,30 @@ function createStyles(C: SemanticColors) {
     fontSize: 12,
     color: C.muted,
   },
+  previewModalBody: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
+    gap: 12,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  previewFooter: {
+    paddingTop: 4,
+  },
   previewNavRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
   checkboxList: {
-    maxHeight: 240,
-    borderRadius: 8,
+    flex: 1,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: C.line,
-    overflow: 'hidden',
+    backgroundColor: C.surface,
   },
   checkboxListContent: {
     padding: 6,
@@ -745,9 +799,10 @@ function createStyles(C: SemanticColors) {
   checkboxRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 8,
-    minHeight: 40,
-    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    minHeight: 48,
+    borderRadius: 8,
     gap: 10,
   },
   checkboxRowChecked: {
@@ -805,6 +860,7 @@ function createStyles(C: SemanticColors) {
   },
   recoveryActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
   deviceCard: {
@@ -842,11 +898,11 @@ function createStyles(C: SemanticColors) {
     fontWeight: '600',
   },
   deviceBadgeCurrent: {
-    color: C.primary,
+    color: C.accent,
     backgroundColor: C.accentSurface,
   },
   deviceBadgeRecent: {
-    color: C.primary,
+    color: C.accent,
     backgroundColor: C.accentSurface,
   },
   deviceBadgeInactive: {
@@ -873,6 +929,13 @@ function createStyles(C: SemanticColors) {
     flexDirection: 'row',
     gap: 10,
     flexWrap: 'wrap',
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  modeCell: {
+    flex: 1,
   },
   pressed: {
     opacity: 0.68,

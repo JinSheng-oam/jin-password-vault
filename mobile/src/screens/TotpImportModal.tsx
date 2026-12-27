@@ -3,10 +3,11 @@ import {
   Alert,
   AppState,
   DeviceEventEmitter,
+  FlatList,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   ToastAndroid,
@@ -540,6 +541,8 @@ export function TotpImportModal({
     >
       {error ? (
         <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={[
             styles.banner,
             {
@@ -1128,31 +1131,39 @@ export function TotpImportModal({
       {bindPickerKey ? (
         <Modal
           visible
-          animationType="slide"
+          animationType={currentTheme.motion.springEnabled ? 'slide' : 'none'}
           onRequestClose={() => setBindPickerKey(null)}
         >
           <SafeAreaProvider>
-            <SafeAreaView style={[styles.pickerFull, { backgroundColor: c.background }]}>
-              <PageHeader
-                title="选择要绑定的账号"
-                onBack={() => setBindPickerKey(null)}
-              />
-              <View style={styles.pickerBody}>
-                <Field
-                  label="搜索已有账号"
-                  value={bindQuery}
-                  onChange={setBindQuery}
-                  placeholder="输入账号名称或用户名"
+            <KeyboardAvoidingView
+              style={[styles.pickerFull, { backgroundColor: c.background }]}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            >
+              <SafeAreaView style={[styles.pickerFull, { backgroundColor: c.background }]}>
+                <PageHeader
+                  title="选择要绑定的账号"
+                  onBack={() => setBindPickerKey(null)}
                 />
-                <ScrollView contentContainerStyle={styles.pickerList}>
-                  {filteredBindCandidates.length === 0 ? (
-                    <Text style={[styles.desc, { color: c.muted }]}>
-                      没有匹配的登录凭证账号
-                    </Text>
-                  ) : (
-                    filteredBindCandidates.map(doc => (
+                <View style={styles.pickerBody}>
+                  <Field
+                    label="搜索已有账号"
+                    value={bindQuery}
+                    onChange={setBindQuery}
+                    placeholder="输入账号名称或用户名"
+                  />
+                  <FlatList
+                    data={filteredBindCandidates}
+                    keyExtractor={doc => doc._id}
+                    contentContainerStyle={styles.pickerList}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag"
+                    ListEmptyComponent={
+                      <Text style={[styles.desc, { color: c.muted }]}>
+                        没有匹配的登录凭证账号
+                      </Text>
+                    }
+                    renderItem={({ item: doc }) => (
                       <Pressable
-                        key={doc._id}
                         accessibilityRole="button"
                         onPress={() => {
                           updateRow(bindPickerKey, {
@@ -1175,11 +1186,11 @@ export function TotpImportModal({
                             .join(' · ') || '登录凭证'}
                         </Text>
                       </Pressable>
-                    ))
-                  )}
-                </ScrollView>
-              </View>
-            </SafeAreaView>
+                    )}
+                  />
+                </View>
+              </SafeAreaView>
+            </KeyboardAvoidingView>
           </SafeAreaProvider>
         </Modal>
       ) : null}

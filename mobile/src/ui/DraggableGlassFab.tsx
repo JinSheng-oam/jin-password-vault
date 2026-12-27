@@ -11,6 +11,7 @@ import {
 import { AppIcon } from './icons';
 import { QmLiquidGlassView } from './QmLiquidGlassView';
 import { feedback } from './feedback';
+import { useTheme } from './theme';
 
 interface DraggableGlassFabProps {
   label: string;
@@ -33,6 +34,9 @@ export function DraggableGlassFab({
   onPrimaryColor,
   sourceViewTag,
 }: DraggableGlassFabProps) {
+  const { currentTheme, preferences } = useTheme();
+  const reduceMotion = !currentTheme.motion.springEnabled;
+  const opaque = preferences.reduceTransparency || preferences.glassQuality === 'eco';
   const pan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   const scale = useRef(new Animated.Value(0.88)).current;
   const offset = useRef({ x: 0, y: 0 });
@@ -48,6 +52,10 @@ export function DraggableGlassFab({
   }, []);
 
   useEffect(() => {
+    if (reduceMotion) {
+      scale.setValue(interacting ? 1 : 0.94);
+      return;
+    }
     Animated.spring(scale, {
       toValue: interacting ? 1 : 0.88,
       useNativeDriver: true,
@@ -55,7 +63,7 @@ export function DraggableGlassFab({
       stiffness: 300,
       mass: 0.7,
     }).start();
-  }, [interacting, scale]);
+  }, [interacting, reduceMotion, scale]);
 
   const screen = useWindowDimensions();
   const minX = -(screen.width - 176);
@@ -65,6 +73,15 @@ export function DraggableGlassFab({
 
   const clamp = (val: number, min: number, max: number) =>
     Math.min(max, Math.max(min, val));
+
+  useEffect(() => {
+    const nextX = clamp(offset.current.x, minX, maxX);
+    const nextY = clamp(offset.current.y, minY, maxY);
+    if (nextX !== offset.current.x || nextY !== offset.current.y) {
+      offset.current = { x: nextX, y: nextY };
+      pan.setValue(offset.current);
+    }
+  }, [maxX, maxY, minX, minY, pan]);
 
   const panResponder = useMemo(
     () =>
@@ -118,17 +135,13 @@ export function DraggableGlassFab({
     onPressRef.current();
   };
 
-  const buttonBg = isGlass
-    ? isDark
-      ? '#3B82F6'
-      : '#2563EB'
-    : primaryColor;
+  const buttonBg = isGlass ? '#2563EB' : primaryColor;
 
-  const glassActive = isGlass && interacting;
+  const glassActive = isGlass && !opaque && interacting;
   const contentColor = glassActive
     ? isDark
       ? '#EFF6FF'
-      : '#1D4ED8'
+      : '#0F294A'
     : isGlass
       ? '#FFFFFF'
       : onPrimaryColor;
@@ -185,7 +198,7 @@ export function DraggableGlassFab({
               tintColorGreen={1}
               tintColorBlue={1}
               fallbackColor={
-                isDark ? 'rgba(59, 130, 246, 0.24)' : 'rgba(255, 255, 255, 0.28)'
+                isDark ? 'rgba(30, 58, 138, 0.56)' : 'rgba(255, 255, 255, 0.68)'
               }
             />
           ) : (
@@ -199,9 +212,24 @@ export function DraggableGlassFab({
             />
           )}
         </View>}
+        {glassActive ? (
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(15, 23, 42, 0.36)'
+                  : 'rgba(255, 255, 255, 0.52)',
+                borderRadius: 24,
+              },
+            ]}
+          />
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
+          accessibilityHint="点击执行操作，按住可拖动调整位置"
           android_ripple={isGlass ? undefined : { color: 'rgba(127,127,127,0.25)' }}
           onPressIn={() => {
             pressingRef.current = true;

@@ -296,21 +296,29 @@ export function Main() {
     };
   }, [view.revision, view.unlocked]);
   const canGoBackInApp = !view.unlocked
-    ? Boolean(pairingCode || (setup && hasLocal))
+    ? Boolean(pairingCode || selfhostOpen || (setup && hasLocal))
     : Boolean(
         editor ||
           groupEditor ||
           generatorOpen ||
           healthOpen ||
+          totpImportOpen ||
+          changeServerMode ||
+          prismShowcaseOpen ||
           restoreOpen ||
           tab !== 'vault' ||
           query ||
           favorites ||
+          selectedTag ||
           selectedGroup,
       );
 
   const handleInAppBack = useCallback(() => {
     if (!view.unlocked) {
+      if (selfhostOpen) {
+        setSelfhostOpen(false);
+        return true;
+      }
       if (pairingCode) {
         setPairingCode('');
         setPassword('');
@@ -344,6 +352,14 @@ export function Main() {
       setTotpImportOpen(false);
       return true;
     }
+    if (changeServerMode) {
+      setChangeServerMode(null);
+      return true;
+    }
+    if (prismShowcaseOpen) {
+      setPrismShowcaseOpen(false);
+      return true;
+    }
     if (restoreOpen) {
       setRestoreOpen(false);
       return true;
@@ -360,6 +376,10 @@ export function Main() {
       setFavorites(false);
       return true;
     }
+    if (selectedTag) {
+      setSelectedTag('');
+      return true;
+    }
     if (selectedGroup) {
       setSelectedGroup('');
       return true;
@@ -367,6 +387,7 @@ export function Main() {
     return false;
   }, [
     view.unlocked,
+    selfhostOpen,
     pairingCode,
     setup,
     hasLocal,
@@ -375,10 +396,13 @@ export function Main() {
     generatorOpen,
     healthOpen,
     totpImportOpen,
+    changeServerMode,
+    prismShowcaseOpen,
     restoreOpen,
     tab,
     query,
     favorites,
+    selectedTag,
     selectedGroup,
   ]);
 
@@ -1373,7 +1397,15 @@ export function Main() {
           <FlatList
             data={hierarchicalGroups}
             keyExtractor={item => item.doc._id}
-            contentContainerStyle={[s.list, { paddingBottom: glassLayout.listPaddingBottom }]}
+            contentContainerStyle={[
+              s.list,
+              {
+                paddingBottom: glassLayout.listPaddingBottom,
+                maxWidth: 640,
+                width: '100%',
+                alignSelf: 'center',
+              },
+            ]}
             ListEmptyComponent={
               <View style={s.card}>
                 <Text style={s.muted}>先创建分组来整理账号。</Text>
@@ -1405,7 +1437,7 @@ export function Main() {
                         isCollapsed ? '展开子分组' : '折叠子分组'
                       }
                       accessibilityState={{ expanded: !isCollapsed }}
-                      hitSlop={10}
+                      hitSlop={11}
                       onPress={() =>
                         setExpandedGroups(prev => ({
                           ...prev,
@@ -1519,9 +1551,36 @@ export function Main() {
           data={view.conflicts}
           keyExtractor={conflict => conflict.id}
           contentContainerStyle={[s.content, { paddingBottom: glassLayout.navOnlyPaddingBottom }]}
+          ListHeaderComponent={
+            view.conflicts.length > 0 ? (
+              <View
+                style={[
+                  s.card,
+                  {
+                    paddingVertical: 12,
+                    paddingHorizontal: 14,
+                    backgroundColor: C.warningSurface,
+                    borderColor: C.warningBorder,
+                    gap: 4,
+                  },
+                ]}
+              >
+                <Text style={[s.label, { color: C.warning }]}>
+                  共 {view.conflicts.length} 条同步冲突待处理
+                </Text>
+                <Text style={[s.muted, { color: C.ink }]}>
+                  多台设备同时修改了同一条目。对比下方差异后，选择保留其中一个版本，或同时保留两版。
+                </Text>
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
-            <View style={s.card}>
-              <Text style={s.body}>没有待处理冲突。</Text>
+            <View style={[s.card, { alignItems: 'center', paddingVertical: 28, gap: 10 }]}>
+              <AppIcon name="check" size={28} color={C.accent} />
+              <Text style={s.h2}>没有待处理冲突</Text>
+              <Text style={[s.muted, { textAlign: 'center' }]}>
+                所有设备的修改都已正常合并。
+              </Text>
             </View>
           }
           renderItem={({ item: conflict }) => (
@@ -1530,6 +1589,7 @@ export function Main() {
           ListFooterComponent={
             <Button
               secondary
+              icon="left"
               title="返回密码库"
               onPress={() => setTab('vault')}
             />

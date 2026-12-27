@@ -35,7 +35,9 @@ const actionIcons: Record<string, IconName> = {
   扫描电脑配对码: 'search',
   解锁密码库: 'lock',
   '立即同步 / 重试': 'refresh',
+  '打开多端同步中心': 'cloud',
   处理冲突: 'warning',
+  返回密码库: 'left',
   '重新连接 WebDAV': 'cloud',
   导出离线加密备份: 'copy',
   从离线加密备份恢复: 'folder',
@@ -64,6 +66,7 @@ export function Button({
   danger = false,
   disabled = false,
   selected = false,
+  loading: explicitLoading,
   icon,
 }: {
   title: string;
@@ -72,6 +75,7 @@ export function Button({
   danger?: boolean;
   disabled?: boolean;
   selected?: boolean;
+  loading?: boolean;
   icon?: IconName;
 }) {
   const { currentTheme, preferences } = useTheme();
@@ -79,73 +83,92 @@ export function Button({
   const isGlass = currentTheme.id === 'liquid-glass';
   const isDark = currentTheme.dark;
   const opaque = preferences.reduceTransparency || preferences.glassQuality === 'eco';
+  const reduceMotion = !currentTheme.motion.springEnabled;
   const [pressing, setPressing] = useState(false);
-  const scale = useRef(new Animated.Value(isGlass ? 0.95 : 1)).current;
+  const scale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    if (reduceMotion) {
+      scale.setValue(pressing && !disabled ? 0.98 : 1);
+      return;
+    }
     Animated.spring(scale, {
-      toValue: isGlass ? (pressing ? 1 : 0.95) : 1,
+      toValue: pressing && !disabled ? 0.97 : 1,
       useNativeDriver: true,
-      damping: 18,
-      stiffness: 300,
-      mass: 0.7,
+      damping: 20,
+      stiffness: 340,
+      mass: 0.65,
     }).start();
-  }, [isGlass, pressing, scale]);
+  }, [disabled, pressing, reduceMotion, scale]);
 
-  const loading = disabled && title.startsWith('正在');
+  const loading = Boolean(explicitLoading ?? (disabled && title.startsWith('正在')));
   const symbol = icon || actionIcons[title];
   const glassActive = isGlass && !opaque && pressing && !disabled;
   const color = glassActive
     ? danger
       ? isDark
         ? '#FCA5A5'
-        : '#DC2626'
+        : '#B91C1C'
       : secondary
         ? isDark
-          ? '#E2E8F0'
-          : '#1E3A8A'
-        : isDark
-          ? '#93C5FD'
-          : '#1D4ED8'
+          ? '#F1F5F9'
+          : '#0F294A'
+        : '#FFFFFF'
     : danger
-      ? c.danger
-      : secondary
-        ? c.primary
-        : isGlass
-          ? '#FFFFFF'
-          : c.onPrimary;
+      ? secondary
+        ? c.danger
+        : isDark
+          ? '#FF9AA5'
+          : '#B42332'
+      : selected
+        ? isDark
+          ? '#DCEBFF'
+          : '#0F294A'
+        : secondary
+          ? isDark
+            ? '#DCEBFF'
+            : '#142A45'
+          : isGlass
+            ? '#FFFFFF'
+            : c.onPrimary;
 
   if (isGlass) {
     const idleBg = danger
       ? isDark
-        ? 'rgba(127, 29, 29, 0.36)'
-        : 'rgba(254, 226, 226, 0.85)'
+        ? 'rgba(153, 27, 27, 0.42)'
+        : 'rgba(254, 226, 226, 0.95)'
       : selected
         ? isDark
-          ? 'rgba(59, 130, 246, 0.28)'
-          : 'rgba(219, 234, 254, 0.88)'
+          ? 'rgba(59, 130, 246, 0.34)'
+          : 'rgba(219, 234, 254, 0.95)'
         : secondary
           ? isDark
-            ? 'rgba(30, 41, 59, 0.66)'
-            : 'rgba(255, 255, 255, 0.82)'
-          : isDark
-            ? '#3B82F6'
-            : '#2563EB';
+            ? 'rgba(51, 65, 85, 0.72)'
+            : 'rgba(23, 52, 91, 0.08)'
+          : '#2563EB';
     const borderColor = glassActive
       ? danger
-        ? 'rgba(239, 68, 68, 0.36)'
+        ? isDark
+          ? 'rgba(248, 113, 113, 0.55)'
+          : 'rgba(185, 28, 28, 0.42)'
         : isDark
-          ? 'rgba(147, 197, 253, 0.35)'
-          : 'rgba(255, 255, 255, 0.75)'
+          ? 'rgba(147, 197, 253, 0.50)'
+          : 'rgba(23, 52, 91, 0.32)'
       : danger
-        ? c.dangerBorder
-        : secondary
+        ? isDark
+          ? 'rgba(255, 132, 145, 0.48)'
+          : 'rgba(180, 35, 50, 0.36)'
+        : selected
           ? isDark
-            ? 'rgba(191, 219, 254, 0.24)'
-            : 'rgba(255, 255, 255, 0.90)'
-          : isDark
-            ? 'rgba(191, 219, 254, 0.38)'
-            : 'rgba(30, 64, 175, 0.30)';
+            ? 'rgba(147, 197, 253, 0.60)'
+            : 'rgba(37, 99, 235, 0.48)'
+          : secondary
+            ? isDark
+              ? 'rgba(191, 219, 254, 0.36)'
+              : 'rgba(23, 52, 91, 0.24)'
+            : isDark
+              ? 'rgba(191, 219, 254, 0.42)'
+              : 'rgba(30, 64, 175, 0.38)';
 
     return (
       <Animated.View
@@ -156,7 +179,7 @@ export function Button({
           disabled && styles.dim,
         ]}
       >
-        {!glassActive ? (
+        {!glassActive || (!secondary && !danger) ? (
           <View
             collapsable={false}
             pointerEvents="none"
@@ -164,25 +187,25 @@ export function Button({
               StyleSheet.absoluteFill,
               {
                 backgroundColor: idleBg,
-                borderRadius: 20,
+                borderRadius: 16,
               },
             ]}
           />
         ) : null}
         <View collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill}>
-          {glassActive ? (
+          {glassActive && (secondary || danger) ? (
             <QmLiquidGlassView
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
               targetDepth={3}
-              cornerRadius={20}
+              cornerRadius={16}
               refractionHeight={14}
               refractionOffset={-45}
               blurRadius={0.01}
               dispersion={0.75}
-              tintAlpha={isDark ? 0.04 : 0.01}
-              tintColorRed={danger ? 0.95 : 1}
-              tintColorGreen={danger ? 0.25 : 1}
+              tintAlpha={isDark ? 0.06 : 0.04}
+              tintColorRed={danger ? 0.95 : 0.92}
+              tintColorGreen={danger ? 0.25 : 0.95}
               tintColorBlue={danger ? 0.25 : 1}
               fallbackColor={idleBg}
             />
@@ -205,8 +228,7 @@ export function Button({
           ) : null}
           <Text
             numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.82}
+            ellipsizeMode="tail"
             style={[styles.glassButtonText, { color }]}
           >
             {title}
@@ -227,19 +249,30 @@ export function Button({
         styles.button,
         {
           backgroundColor: danger
-            ? c.dangerSurface
+            ? isDark
+              ? 'rgba(127, 29, 29, 0.34)'
+              : '#FEECEC'
             : selected
               ? c.primaryContainer
               : secondary
-                ? c.surfaceVariant
+                ? isDark
+                  ? 'rgba(51, 65, 85, 0.62)'
+                  : '#EAF0F8'
                 : c.primary,
           borderColor: danger
-            ? c.dangerBorder
-            : selected || !secondary
+            ? isDark
+              ? 'rgba(255, 132, 145, 0.50)'
+              : 'rgba(180, 35, 50, 0.38)'
+            : selected
               ? c.primary
-              : c.line,
+              : secondary
+                ? isDark
+                  ? 'rgba(166, 200, 255, 0.34)'
+                  : 'rgba(25, 52, 80, 0.26)'
+                : c.primary,
         },
-        (pressed || disabled) && styles.dim,
+        pressed && !disabled && styles.pressed,
+        disabled && styles.dim,
       ]}
     >
       {loading ? (
@@ -329,7 +362,6 @@ export function Field({
         autoCorrect={false}
         autoComplete="off"
         importantForAutofill="no"
-        textContentType="none"
       />
     </View>
   );
@@ -356,7 +388,7 @@ export function SectionHeading({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 16,
     backgroundColor: colors.primary,
     borderWidth: 1,
@@ -369,30 +401,30 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   glassShell: {
-    borderRadius: 20,
-    borderWidth: 1,
+    borderRadius: 16,
+    borderWidth: 1.2,
     overflow: 'hidden',
   },
   glassButtonInner: {
-    minHeight: 46,
+    minHeight: 48,
     flexDirection: 'row',
     gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     paddingVertical: 10,
   },
   glassButtonText: {
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 20,
-    fontWeight: '600',
+    fontWeight: '700',
     textAlign: 'center',
     flexShrink: 1,
   },
   buttonText: {
     fontSize: 15,
     lineHeight: 22,
-    fontWeight: '600',
+    fontWeight: '700',
     textAlign: 'center',
     flexShrink: 1,
   },
@@ -408,7 +440,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.favorite,
     borderColor: colors.primary,
   },
-  dim: { opacity: 0.6 },
+  pressed: { opacity: 0.78 },
+  dim: { opacity: 0.45 },
   field: { gap: 7 },
   label: {
     fontSize: 13,

@@ -2,7 +2,7 @@ import { NativeModules, Platform } from 'react-native';
 
 let isHapticsEnabled = true;
 
-function perform(kind: 'light' | 'medium' | 'warning') {
+function perform(kind: 'tick' | 'light' | 'medium' | 'warning') {
   if (!isHapticsEnabled || Platform.OS !== 'android') return;
   try {
     NativeModules.VaultNative?.performHaptic?.(kind);
@@ -18,6 +18,7 @@ export const feedback = {
   setEnabled: (enabled: boolean) => {
     isHapticsEnabled = enabled;
   },
+  tick: () => perform('tick'),
   light: () => perform('light'),
   medium: () => perform('medium'),
   warning: () => perform('warning'),

@@ -41,7 +41,8 @@ export function GlassSwitch({
   const { currentTheme, preferences } = useTheme();
   const dark = currentTheme.dark;
   const glass = currentTheme.id === 'liquid-glass';
-  const opaque = !glass || preferences.reduceTransparency;
+  const opaque = !glass || preferences.reduceTransparency || preferences.glassQuality === 'eco';
+  const reduceMotion = !currentTheme.motion.springEnabled;
   const c = currentTheme.colors;
 
   const [pressing, setPressing] = useState(false);
@@ -70,6 +71,10 @@ export function GlassSwitch({
 
   useEffect(() => {
     if (dragging) return;
+    if (reduceMotion) {
+      progress.setValue(value ? 1 : 0);
+      return;
+    }
     Animated.spring(progress, {
       toValue: value ? 1 : 0,
       useNativeDriver: false,
@@ -77,9 +82,13 @@ export function GlassSwitch({
       stiffness: 240,
       mass: 0.75,
     }).start();
-  }, [dragging, progress, value]);
+  }, [dragging, progress, reduceMotion, value]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      thumbScale.setValue(interacting && !opaque ? 1 : THUMB / LENS);
+      return;
+    }
     Animated.spring(thumbScale, {
       toValue: interacting && !opaque ? 1 : THUMB / LENS,
       useNativeDriver: false,
@@ -87,7 +96,7 @@ export function GlassSwitch({
       stiffness: 320,
       mass: 0.7,
     }).start();
-  }, [interacting, opaque, thumbScale]);
+  }, [interacting, opaque, reduceMotion, thumbScale]);
 
   const emit = (next: boolean) => {
     pulseGlass();

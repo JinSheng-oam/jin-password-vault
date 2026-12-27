@@ -843,6 +843,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     activity.runOnUiThread {
       try {
         val feedback = when (kind) {
+          "tick" -> if (android.os.Build.VERSION.SDK_INT >= 34) android.view.HapticFeedbackConstants.SEGMENT_TICK else android.view.HapticFeedbackConstants.CLOCK_TICK
           "light" -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
           "medium" -> android.view.HapticFeedbackConstants.CONTEXT_CLICK
           "warning" -> if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS

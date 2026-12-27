@@ -134,7 +134,11 @@ export function HealthCheckModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType={currentTheme.motion.springEnabled ? 'slide' : 'none'}
+      onRequestClose={onClose}
+    >
       <SafeAreaProvider>
         <SafeAreaView style={styles.container}>
           <PageHeader title="密码安全与健康检查" onBack={onClose} />
@@ -362,7 +366,7 @@ function createStyles(C: SemanticColors) {
   },
   retryBtn: {
     marginTop: 16,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 10,
@@ -394,6 +398,7 @@ function createStyles(C: SemanticColors) {
   },
   scoreNumber: {
     fontSize: 34,
+    lineHeight: 40,
     fontWeight: '800',
   },
   scoreMax: {

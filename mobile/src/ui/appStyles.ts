@@ -194,7 +194,7 @@ export function createAppStyles(tc: SemanticColors) {
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  otp: { fontSize: 30, color: C.accent, fontWeight: '800', letterSpacing: 4 },
+  otp: { fontSize: 30, lineHeight: 38, color: C.accent, fontWeight: '800', letterSpacing: 4 },
   otpBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -260,11 +260,13 @@ export function createAppStyles(tc: SemanticColors) {
   },
   presetRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   presetChip: {
     flex: 1,
-    minHeight: 40,
+    minWidth: 88,
+    minHeight: 44,
     paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
@@ -375,6 +377,7 @@ export function createAppStyles(tc: SemanticColors) {
   },
   settingSectionHeader: {
     fontSize: 13,
+    lineHeight: 20,
     fontWeight: '700',
     color: C.muted,
     marginTop: 6,

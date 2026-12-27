@@ -71,6 +71,8 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
     [lensWidth, slotWidth],
   );
 
+  const { currentTheme } = useTheme();
+  const reduceMotion = !currentTheme.motion.springEnabled;
   const lensX = useRef(new Animated.Value(0)).current;
   const lensScale = useRef(new Animated.Value(0.86)).current;
   const pressingRef = useRef(false);
@@ -83,6 +85,10 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
 
   useEffect(() => {
     if (trackWidth <= 0) return;
+    if (reduceMotion) {
+      lensX.setValue(lensXForIndex(currentIndex));
+      return;
+    }
     Animated.spring(lensX, {
       toValue: lensXForIndex(currentIndex),
       useNativeDriver: true,
@@ -90,9 +96,13 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
       stiffness: 240,
       mass: 0.75,
     }).start();
-  }, [currentIndex, lensX, lensXForIndex, trackWidth]);
+  }, [currentIndex, lensX, lensXForIndex, reduceMotion, trackWidth]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      lensScale.setValue(interacting ? 1 : 0.94);
+      return;
+    }
     Animated.spring(lensScale, {
       toValue: interacting ? 1 : 0.86,
       useNativeDriver: true,
@@ -100,7 +110,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
       stiffness: 300,
       mass: 0.7,
     }).start();
-  }, [interacting, lensScale]);
+  }, [interacting, lensScale, reduceMotion]);
 
   const panResponder = useMemo(
     () =>
@@ -195,7 +205,6 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
     ],
   );
 
-  const {currentTheme} = useTheme();
   const glassActive = isGlass && !opaque && interacting;
   const activeIdx = hoverIndex !== null ? hoverIndex : currentIndex;
 
@@ -208,6 +217,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
       {/* Child 0: Frosted bar containing crisp labels (sampled by floating lens above) */}
       <View
         collapsable={false}
+        accessibilityRole="tablist"
         {...panResponder.panHandlers}
         style={[
           styles.track,
@@ -234,7 +244,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
           return (
             <Pressable
               key={String(option.value)}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityLabel={option.accessibilityLabel || option.label}
               accessibilityState={{ selected: option.value === value }}
               onPressIn={() => {
@@ -257,8 +267,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
             >
               <Text
                 numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.82}
+                ellipsizeMode="tail"
                 style={[
                   styles.segmentText,
                   {
@@ -266,7 +275,7 @@ export function LiquidGlassSegmentedControl<T extends string | number>({
                       ? isGlass
                         ? dark
                           ? '#93C5FD'
-                          : '#2563EB'
+                          : '#1D4ED8'
                         : currentTheme.colors.onPrimary
                       : dark
                       ? '#CBD5E1'
@@ -337,22 +346,24 @@ const styles = StyleSheet.create({
   wrapper: {
     position: 'relative',
     justifyContent: 'center',
-    height: 52,
+    minHeight: 52,
   },
   track: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 52,
+    minHeight: 52,
     paddingHorizontal: 4,
+    paddingVertical: 4,
     borderRadius: 26,
     borderWidth: 1,
   },
   segment: {
     flex: 1,
-    height: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   segmentText: {
     fontSize: 12.5,
