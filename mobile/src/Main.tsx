@@ -32,6 +32,7 @@ import { RestoreBackupModal } from './screens/RestoreBackupModal'
 import mobilePkg from '../package.json'
 import { SyncManagement } from './screens/SyncManagement'
 import { TotpScreen } from './screens/TotpScreen'
+import { TotpImportModal } from './screens/TotpImportModal'
 import { AmbientBackdrop, BACKGROUND_PRESETS } from './ui/AmbientBackdrop'
 import { DraggableGlassFab } from './ui/DraggableGlassFab'
 import { GlassParamControl } from './ui/GlassParamControl'
@@ -82,6 +83,7 @@ export function Main() {
   const [groupEditor, setGroupEditor] = useState<VaultDoc | null>(null);
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [totpImportOpen, setTotpImportOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [prismShowcaseOpen, setPrismShowcaseOpen] = useState(false);
   const [changeServerMode, setChangeServerMode] = useState<'change' | 'relogin' | null>(null);
@@ -338,6 +340,10 @@ export function Main() {
       setHealthOpen(false);
       return true;
     }
+    if (totpImportOpen) {
+      setTotpImportOpen(false);
+      return true;
+    }
     if (restoreOpen) {
       setRestoreOpen(false);
       return true;
@@ -368,6 +374,7 @@ export function Main() {
     groupEditor,
     generatorOpen,
     healthOpen,
+    totpImportOpen,
     restoreOpen,
     tab,
     query,
@@ -1358,6 +1365,7 @@ export function Main() {
           computeCode={computeTotpCode}
           onOpenAccount={account => report(() => openAccount(account))}
           onAddAccount={addAccount}
+          onImport={() => setTotpImportOpen(true)}
           onError={message => setError(message)}
         />
       ) : tab === 'groups' ? (
@@ -2508,6 +2516,16 @@ export function Main() {
         <PasswordGenerator
           close={() => setGeneratorOpen(false)}
           report={report}
+        />
+      ) : null}
+      {totpImportOpen ? (
+        <TotpImportModal
+          visible={totpImportOpen}
+          docs={view.docs}
+          summaries={summaries}
+          groups={groups}
+          defaultGroupId={selectedGroup || groups[0]?._id}
+          close={() => setTotpImportOpen(false)}
         />
       ) : null}
       {healthOpen ? (

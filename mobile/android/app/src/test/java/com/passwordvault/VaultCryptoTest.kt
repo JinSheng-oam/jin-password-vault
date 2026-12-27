@@ -93,4 +93,9 @@ class VaultCryptoTest {
     assertEquals("353130", VaultCrypto.totp(secret, 20000000000).getString("code"))
     assertThrows(Exception::class.java) { VaultCrypto.totp("invalid!", 59) }
   }
+  @Test fun steamGuardVectors() {
+    val secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    assertEquals("PV9M4", VaultCrypto.totp(secret, 59, encoder = "steam").getString("code"))
+    assertEquals("VHHQY", VaultCrypto.totp(secret, 1234567890, encoder = "steam").getString("code"))
+  }
 }

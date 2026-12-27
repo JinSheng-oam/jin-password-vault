@@ -10,10 +10,8 @@ import {
   normalizeUrisInput,
 } from '../../public/entry-policy';
 import { entryTags, normalizeTags } from '../../public/entry-tags';
-import type {
-  TotpAlgorithm,
-  TotpConfig,
-} from '../../public/entry-policy';
+import type { TotpConfig } from '../../public/entry-policy';
+import { parseTotpInput as parseToken } from '../../public/totp-web';
 import * as core from '../../public/mobile-sync-core';
 import type {
   Conflict,
@@ -58,6 +56,13 @@ export const native = NativeModules.VaultNative as {
   generatePasswordWithOptions?(length: number, upper: boolean, lower: boolean, digits: boolean, symbols: boolean, avoidAmbiguous: boolean): Promise<string>;
   totp(secret: string): Promise<string>;
   totpWithConfig?(secret: string, algorithm: string, digits: number, period: number): Promise<string>;
+  totpSteam?(secret: string): Promise<string>;
+  pickTotpImportFile?(): Promise<string | null>;
+  probeTotpImportSources?(): Promise<string>;
+  readRootTotpAccounts?(source: 'google' | 'microsoft' | 'steam'): Promise<string>;
+  launchXposedTotpImport?(source: 'steam' | 'aliyun'): Promise<string>;
+  takePendingXposedTotpImport?(): Promise<string | null>;
+  cancelXposedTotpImport?(): Promise<boolean>;
   copy(value: string): Promise<boolean>;
   getSecurityPreferences?(): Promise<string>;
   setBackgroundLockDelay?(delayMs: number): Promise<boolean>;
@@ -199,6 +204,12 @@ export interface VaultView {
 
 export async function computeTotp(secret: string, config?: Partial<TotpConfig>): Promise<{code: string; remaining: number}> {
   const cfg = normalizeTotpConfig(config);
+  if (cfg.encoder === 'steam') {
+    if (typeof native.totpSteam !== 'function') {
+      throw new Error('当前客户端版本暂不支持生成 Steam 动态码，请更新 App');
+    }
+    return JSON.parse(await native.totpSteam(secret));
+  }
   if (typeof native.totpWithConfig === 'function') {
     return JSON.parse(await native.totpWithConfig(secret, cfg.algorithm, cfg.digits, cfg.period));
   }
@@ -206,33 +217,8 @@ export async function computeTotp(secret: string, config?: Partial<TotpConfig>):
 }
 
 export function parseTotpInput(value: string, overrideConfig?: Partial<TotpConfig>): {secret: string; totpConfig: TotpConfig} {
-  const raw = String(value || '').trim();
-  if (!raw.toLowerCase().startsWith('otpauth://')) {
-    return {
-      secret: raw,
-      totpConfig: normalizeTotpConfig(overrideConfig),
-    };
-  }
-  const match = raw.match(/^otpauth:\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?([^#]*))?(?:#.*)?$/i);
-  if (!match) {
-    throw new Error('otpauth 地址格式不正确');
-  }
-  if ((match[1] || '').toLowerCase() !== 'totp') {
-    throw new Error('仅支持 TOTP 密钥或 otpauth://totp/ 地址');
-  }
-  const params = new URLSearchParams(match[3] || '');
-  const secret = (params.get('secret') || '').trim();
-  if (!secret) {
-    throw new Error('otpauth 地址缺少 secret 参数');
-  }
-  const rawAlg = (params.get('algorithm') || overrideConfig?.algorithm || 'SHA1').toUpperCase();
-  const rawDigits = Number(params.get('digits') || overrideConfig?.digits || 6);
-  const totpConfig = normalizeTotpConfig({
-    algorithm: (rawAlg === 'SHA256' || rawAlg === 'SHA512' ? rawAlg : 'SHA1') as TotpAlgorithm,
-    digits: (rawDigits === 8 ? 8 : 6) as 6 | 8,
-    period: Number(params.get('period') || overrideConfig?.period || 30),
-  });
-  return {secret, totpConfig};
+  const {secret, config} = parseToken(value, overrideConfig);
+  return {secret, totpConfig: config};
 }
 
 class VaultController {

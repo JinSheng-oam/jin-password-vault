@@ -372,7 +372,7 @@ test('uTools migration verifies the old master password and decrypts current GCM
   const third = crypto.createHash('md5').update(second + password).digest('hex')
   const aesKey = crypto.scryptSync(password, Buffer.from(salt, 'hex'), 32, { N: 16384, r: 8, p: 1 })
   const encryptGcm = value => {
-    const iv = Buffer.alloc(12, 7)
+    const iv = crypto.randomBytes(12)
     const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv)
     const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
     return `v2:${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${ciphertext.toString('hex')}`
@@ -391,7 +391,17 @@ test('uTools migration verifies the old master password and decrypts current GCM
       { _id: 'account/fixture', groupId: 'group/fixture', title: encryptGcm('账号标题'), username: encryptCbc('旧版用户名'), password: encryptGcm('测试密码'), passwordHistory: [{ value: encryptCbc('历史密码'), updateAt: 1 }] }
     ]
   }
+  const { ENCRYPTED_SCALAR_FIELDS, PASSKEY_ENCRYPTED_FIELDS } = require('../public/entry-policy')
+  const login = backup.docs[3]
+  login.passkeys = [Object.fromEntries(PASSKEY_ENCRYPTED_FIELDS.map(field => [field, encryptGcm(field)]))]
+  login.uris = [{ uri: encryptGcm('https://example.invalid'), match: 'host' }]
+  login.customFields = [{ name: encryptGcm('名称'), value: encryptGcm('内容'), hidden: true }]
+  for (const field of ENCRYPTED_SCALAR_FIELDS) login[field] ||= encryptGcm('fixture-' + field)
   const docs = await decodeUtoolsBackup(backup, password)
+  for (const field of ENCRYPTED_SCALAR_FIELDS) assert.ok(!docs[1][field].startsWith('v2:'), field)
+  for (const field of PASSKEY_ENCRYPTED_FIELDS) assert.equal(docs[1].passkeys[0][field], field)
+  assert.equal(docs[1].uris[0].uri, 'https://example.invalid')
+  assert.deepEqual(docs[1].customFields, [{ name: '名称', value: '内容', hidden: true }])
   assert.equal(docs[1].title, '账号标题')
   assert.equal(docs[1].username, '旧版用户名')
   assert.equal(docs[1].password, '测试密码')
@@ -707,3 +717,31 @@ test('Windows CSV import wizard RPCs preview duplicates and commit standalone lo
   const all = await vault.call('accounts.search', {});
   assert.ok(all.some(item => item.title === 'New Git' && item.username === 'dev@example.invalid'));
 });
+
+test('first uTools migration commits a complete vault and allows retry on validation failure', async t => {
+  const storage = memoryStore()
+  const vault = createStandaloneVault(storage, memoryStore())
+  t.after(() => vault.lock())
+  const note = { _id: 'account/fixture', groupId: 'group/default', templateType: 'note', title: 'fixture', content: 'fictional body' }
+  const password = 'fixture-master-password'
+  await assert.rejects(vault.createFromUtools(password, [{ ...note, customFields: [{ name: 'x'.repeat(201) }] }]), /自定义字段/)
+  assert.equal(storage.inspect().standaloneVault, undefined)
+  assert.equal((await vault.call('session.status')).unlocked, false)
+  assert.equal((await vault.createFromUtools(password, [note])).imported, 1)
+  await vault.lock()
+  await vault.call('session.unlock', { password })
+  assert.equal((await vault.call('accounts.get', { id: note._id })).content, note.content)
+  await assert.rejects(vault.createFromUtools(password, [note]), /已经建立/)
+})
+
+test('TOTP links use their own defaults and reject invalid parameters across clients', () => {
+  const web = require('../public/totp-web')
+  const preload = require('../public/preload/totp')
+  const uri = 'otpauth://totp/fixture?secret=JBSWY3DPEHPK3PXP'
+  const previous = { algorithm: 'SHA512', digits: 8, period: 60 }
+  assert.deepEqual(web.parseTotpInput(uri, previous).config, { algorithm: 'SHA1', digits: 6, period: 30 })
+  assert.deepEqual(web.parseTotpInput('JBSWY3DPEHPK3PXP', previous).config, previous)
+  for (const param of ['algorithm=invalid', 'period=5', 'period=30.5', 'digits=7', 'digits=6&digits=8']) {
+    for (const parser of [web, preload]) assert.throws(() => parser.parseTotpInput(uri + '&' + param))
+  }
+})

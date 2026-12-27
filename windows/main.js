@@ -558,8 +558,7 @@ handle('desktop:init-from-utools', async (_, options = {}) => {
   const masterPassword = String(options.newMasterPassword || utoolsPassword)
   if (masterPassword.length < 8) throw new Error('新密码库主密码至少需要 8 个字符')
 
-  await vault.createLocal(masterPassword)
-  const result = await vault.call('migration.importUtools', { docs })
+  const result = await vault.createFromUtools(masterPassword, docs)
   await setAiVaultSession(masterPassword)
 
   emit('state-changed')

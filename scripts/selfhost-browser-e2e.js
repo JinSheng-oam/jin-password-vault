@@ -8,6 +8,7 @@ const https = require('node:https')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { chromium, _electron } = require('@playwright/test')
+const { resolveBrowserExecutable } = require('./fixtures/ui-test-helpers')
 const { createVaultServer } = require('../server/http.cjs')
 const { createDesktopSync } = require('../public/mobile-sync')
 
@@ -109,9 +110,10 @@ async function run () {
     const extension = resolve(__dirname, '../dist-edge')
     const profile = join(directory, 'chrome')
     mkdirSync(profile)
+    const executablePath = resolveBrowserExecutable()
     const browserOptions = {
       headless: true,
-      ...(process.env.UTPM_TEST_BROWSER_EXECUTABLE ? { executablePath: process.env.UTPM_TEST_BROWSER_EXECUTABLE } : { channel: 'chromium' }),
+      ...(executablePath ? { executablePath } : { channel: 'chromium' }),
       args: [`--ignore-certificate-errors-spki-list=${spki}`]
     }
     const adminContext = await chromium.launchPersistentContext(join(directory, 'admin-chrome'), browserOptions)

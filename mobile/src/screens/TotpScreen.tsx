@@ -24,13 +24,19 @@ export interface TotpScreenProps {
   computeCode?: (account: VaultDoc) => Promise<{ code: string; remaining: number }>;
   onOpenAccount: (account: VaultDoc) => void;
   onAddAccount: () => void;
+  onImport?: () => void;
   onError?: (message: string) => void;
 }
 
 interface TotpEntryState {
   code: string;
   error: boolean;
-  slot: number;
+  signature: string;
+}
+
+function tokenSignature(account: VaultDoc, nowSec: number) {
+  const cfg = normalizeTotpConfig(account.totpConfig);
+  return [account.totp, cfg.algorithm, cfg.digits, cfg.period, cfg.encoder || 'totp', Math.floor(nowSec / cfg.period)].join('|');
 }
 
 type FilterMode = 'all' | 'favorite';
@@ -61,6 +67,9 @@ function getInitial(title: string): string {
 
 function formatCode(code: string): string {
   const clean = code.replace(/\s+/g, '');
+  if (clean.length === 5) {
+    return clean;
+  }
   if (clean.length === 6) {
     return `${clean.slice(0, 3)} ${clean.slice(3)}`;
   }
@@ -86,6 +95,7 @@ export function TotpScreen({
   computeCode,
   onOpenAccount,
   onAddAccount,
+  onImport,
   onError,
 }: TotpScreenProps) {
   const { currentTheme } = useTheme();
@@ -103,9 +113,7 @@ export function TotpScreen({
   const [copiedId, setCopiedId] = useState('');
   const [codes, setCodes] = useState<Record<string, TotpEntryState>>({});
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cacheRef = useRef<
-    Record<string, { sig: string; slot: number; code: string; error: boolean }>
-  >({});
+  const requests = useRef(new Map<string, { signature: string }>());
 
   const totpAccounts = useMemo(
     () =>
@@ -172,76 +180,35 @@ export function TotpScreen({
   }, []);
 
   useEffect(() => {
-    if (!active || totpAccounts.length === 0) return undefined;
-    let cancelled = false;
-    const pending: Array<{
-      id: string;
-      sig: string;
-      slot: number;
-      account: VaultDoc;
-    }> = [];
+    const current = requests.current;
+    return () => current.clear();
+  }, [active, totpAccounts]);
 
+  useEffect(() => {
+    if (!active) return;
+    const current = requests.current;
     for (const account of totpAccounts) {
-      const cfg = normalizeTotpConfig(account.totpConfig);
-      const slot = Math.floor(nowSec / cfg.period);
-      const sig = `${account.totp}|${cfg.algorithm}|${cfg.digits}|${cfg.period}`;
-      const cached = cacheRef.current[account._id];
-      if (!cached || cached.sig !== sig || cached.slot !== slot) {
-        pending.push({ id: account._id, sig, slot, account });
-      }
+      const id = account._id;
+      const signature = tokenSignature(account, nowSec);
+      if (current.get(id)?.signature === signature) continue;
+      const request = { signature };
+      current.set(id, request);
+      const publish = (code: string) => {
+        if (current.get(id) !== request || signature !== tokenSignature(account, Math.floor(Date.now() / 1000))) return;
+        setCodes(prev => ({ ...prev, [id]: { signature, code, error: !code } }));
+      };
+      const result = computeCode
+        ? computeCode(account)
+        : computeTotp(account.totp || '', account.totpConfig);
+      result.then(value => publish(value.code), () => publish(''));
     }
-
-    if (pending.length === 0) return undefined;
-
-    (async () => {
-      const updates: Record<string, TotpEntryState> = {};
-      await Promise.all(
-        pending.map(async item => {
-          try {
-            const res = computeCode
-              ? await computeCode(item.account)
-              : await computeTotp(item.account.totp || '', item.account.totpConfig);
-            const entry = {
-              sig: item.sig,
-              slot: item.slot,
-              code: res.code || '',
-              error: !res.code,
-            };
-            cacheRef.current[item.id] = entry;
-            updates[item.id] = { code: entry.code, error: entry.error, slot: entry.slot };
-          } catch {
-            const entry = { sig: item.sig, slot: item.slot, code: '', error: true };
-            cacheRef.current[item.id] = entry;
-            updates[item.id] = { code: '', error: true, slot: entry.slot };
-          }
-        }),
-      );
-      if (!cancelled && Object.keys(updates).length > 0) {
-        setCodes(prev => ({ ...prev, ...updates }));
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [active, computeCode, nowSec, totpAccounts]);
 
   const handleCopy = useCallback(
-    async (account: VaultDoc) => {
+    async (account: VaultDoc, state: TotpEntryState) => {
+      if (!state.code || state.signature !== tokenSignature(account, Math.floor(Date.now() / 1000))) return;
       try {
-        const cfg = normalizeTotpConfig(account.totpConfig);
-        const slot = Math.floor(Math.floor(Date.now() / 1000) / cfg.period);
-        const sig = `${account.totp}|${cfg.algorithm}|${cfg.digits}|${cfg.period}`;
-        const cached = cacheRef.current[account._id];
-        let code = cached && cached.sig === sig && cached.slot === slot && !cached.error ? cached.code : '';
-        if (!code) {
-          const res = computeCode
-            ? await computeCode(account)
-            : await computeTotp(account.totp || '', account.totpConfig);
-          code = res.code || '';
-        }
-        if (!code) return;
-        await native.copy(code);
+        await native.copy(state.code);
         feedback.light();
         setCopiedId(account._id);
         showCopiedToast(account.title || '账号');
@@ -253,7 +220,7 @@ export function TotpScreen({
         onError?.(err instanceof Error ? err.message : '验证码复制失败');
       }
     },
-    [computeCode, onError],
+    [onError],
   );
 
   const surfaceBg = isGlass
@@ -269,7 +236,8 @@ export function TotpScreen({
       const remaining = cfg.period - (nowSec % cfg.period);
       const progress = Math.max(0, Math.min(1, remaining / cfg.period));
       const urgent = remaining <= 5;
-      const state = codes[item._id];
+      const cached = codes[item._id];
+      const state = cached?.signature === tokenSignature(item, nowSec) ? cached : undefined;
       const copied = copiedId === item._id;
       const accent = urgent ? c.danger : c.primary;
       const group = groupLabel(item.groupId);
@@ -282,12 +250,10 @@ export function TotpScreen({
           accessibilityRole="button"
           accessibilityLabel={`复制 ${title} 验证码`}
           accessibilityHint="点击复制，长按编辑账号"
+          disabled={!state}
           onPress={() => {
-            if (!state?.error) {
-              handleCopy(item);
-            } else {
-              onOpenAccount(item);
-            }
+            if (state?.error) onOpenAccount(item);
+            else if (state) handleCopy(item, state);
           }}
           onLongPress={() => {
             feedback.light();
@@ -397,7 +363,7 @@ export function TotpScreen({
               </Text>
             )}
 
-            {!state?.error ? (
+            {state?.code ? (
               <View
                 style={[
                   styles.copyChip,
@@ -520,65 +486,91 @@ export function TotpScreen({
             ) : null}
           </View>
 
-          {favoriteCount > 0 ? (
+          {favoriteCount > 0 || onImport ? (
             <View style={styles.filterRow}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`筛选全部，共 ${totpAccounts.length} 条`}
-                accessibilityState={{ selected: filterMode === 'all' }}
-                hitSlop={4}
-                onPress={() => setFilterMode('all')}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  {
-                    backgroundColor:
-                      filterMode === 'all' ? c.primary : surfaceBg,
-                    borderColor:
-                      filterMode === 'all' ? c.primary : surfaceBorder,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: filterMode === 'all' ? c.onPrimary : c.muted },
+              {favoriteCount > 0 ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`筛选全部，共 ${totpAccounts.length} 条`}
+                    accessibilityState={{ selected: filterMode === 'all' }}
+                    hitSlop={4}
+                    onPress={() => setFilterMode('all')}
+                    style={({ pressed }) => [
+                      styles.filterChip,
+                      {
+                        backgroundColor:
+                          filterMode === 'all' ? c.primary : surfaceBg,
+                        borderColor:
+                          filterMode === 'all' ? c.primary : surfaceBorder,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        { color: filterMode === 'all' ? c.onPrimary : c.muted },
+                      ]}
+                    >
+                      全部 {totpAccounts.length}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`筛选收藏，共 ${favoriteCount} 条`}
+                    accessibilityState={{ selected: filterMode === 'favorite' }}
+                    hitSlop={4}
+                    onPress={() => setFilterMode('favorite')}
+                    style={({ pressed }) => [
+                      styles.filterChip,
+                      {
+                        backgroundColor:
+                          filterMode === 'favorite' ? c.primary : surfaceBg,
+                        borderColor:
+                          filterMode === 'favorite' ? c.primary : surfaceBorder,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon
+                      name={filterMode === 'favorite' ? 'starFilled' : 'star'}
+                      size={12}
+                      color={filterMode === 'favorite' ? c.onPrimary : '#F59E0B'}
+                    />
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        { color: filterMode === 'favorite' ? c.onPrimary : c.muted },
+                      ]}
+                    >
+                      收藏 {favoriteCount}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+              {onImport ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="迁移导入验证码"
+                  hitSlop={4}
+                  onPress={onImport}
+                  style={({ pressed }) => [
+                    styles.filterChip,
+                    {
+                      backgroundColor: surfaceBg,
+                      borderColor: surfaceBorder,
+                      marginLeft: 'auto',
+                    },
+                    pressed && styles.pressed,
                   ]}
                 >
-                  全部 {totpAccounts.length}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`筛选收藏，共 ${favoriteCount} 条`}
-                accessibilityState={{ selected: filterMode === 'favorite' }}
-                hitSlop={4}
-                onPress={() => setFilterMode('favorite')}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  {
-                    backgroundColor:
-                      filterMode === 'favorite' ? c.primary : surfaceBg,
-                    borderColor:
-                      filterMode === 'favorite' ? c.primary : surfaceBorder,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon
-                  name={filterMode === 'favorite' ? 'starFilled' : 'star'}
-                  size={12}
-                  color={filterMode === 'favorite' ? c.onPrimary : '#F59E0B'}
-                />
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    { color: filterMode === 'favorite' ? c.onPrimary : c.muted },
-                  ]}
-                >
-                  收藏 {favoriteCount}
-                </Text>
-              </Pressable>
+                  <AppIcon name="plus" size={12} color={c.primary} />
+                  <Text style={[styles.filterChipText, { color: c.primary }]}>
+                    迁移导入
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -627,21 +619,42 @@ export function TotpScreen({
                 : '试试其他关键词或切换回“全部”。'}
             </Text>
             {totpAccounts.length === 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="新建账号"
-                onPress={onAddAccount}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  { backgroundColor: c.primary },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="plus" size={16} color={c.onPrimary} />
-                <Text style={[styles.primaryBtnText, { color: c.onPrimary }]}>
-                  新建账号
-                </Text>
-              </Pressable>
+              <View style={styles.emptyActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="新建账号"
+                  onPress={onAddAccount}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    { backgroundColor: c.primary },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="plus" size={16} color={c.onPrimary} />
+                  <Text style={[styles.primaryBtnText, { color: c.onPrimary }]}>
+                    新建账号
+                  </Text>
+                </Pressable>
+                {onImport ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="迁移导入验证码"
+                    onPress={onImport}
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      {
+                        backgroundColor: surfaceBg,
+                        borderColor: surfaceBorder,
+                      },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={[styles.secondaryBtnText, { color: c.primary }]}>
+                      迁移导入
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
           </View>
         }
@@ -891,6 +904,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
   },
+  emptyActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+  },
   primaryBtn: {
     marginTop: 8,
     flexDirection: 'row',
@@ -900,6 +919,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 22,
     borderRadius: 12,
+  },
+  secondaryBtn: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 42,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  secondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   primaryBtnText: {
     color: '#FFFFFF',

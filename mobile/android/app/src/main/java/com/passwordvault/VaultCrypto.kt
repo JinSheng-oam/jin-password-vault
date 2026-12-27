@@ -28,6 +28,7 @@ object VaultCrypto {
   private val TOTP_STRIP_REGEX = Regex("[\\s=-]")
   private val TOTP_BASE32_REGEX = Regex("[A-Z2-7]{2,1024}")
   private const val BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+  private const val STEAM_ALPHABET = "23456789BCDFGHJKMNPQRTVWXY"
 
   fun hex(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset): String {
     val chars = CharArray(length shl 1)
@@ -200,16 +201,17 @@ object VaultCrypto {
       append(hex(encrypted, 0, ctLen))
     }
   }
-  fun totp(secretText: String, now: Long, algorithm: String = "SHA1", digits: Int = 6, period: Int = 30): JSONObject {
+  fun totp(secretText: String, now: Long, algorithm: String = "SHA1", digits: Int = 6, period: Int = 30, encoder: String = "totp"): JSONObject {
     val normalized = secretText.uppercase().replace(TOTP_STRIP_REGEX, "")
     require(TOTP_BASE32_REGEX.matches(normalized))
-    val algKey = when (algorithm.uppercase()) {
+    val isSteam = encoder.equals("steam", ignoreCase = true)
+    val algKey = if (isSteam) "HmacSHA1" else when (algorithm.uppercase()) {
       "SHA256" -> "HmacSHA256"
       "SHA512" -> "HmacSHA512"
       else -> "HmacSHA1"
     }
-    val safeDigits = if (digits == 8) 8 else 6
-    val safePeriod = if (period in 10..300) period else 30
+    val safeDigits = if (isSteam) 5 else if (digits == 8) 8 else 6
+    val safePeriod = if (isSteam) 30 else if (period in 10..300) period else 30
     var bits = 0
     var buffer = 0
     val keyBytes = ByteArray((normalized.length * 5) ushr 3)
@@ -229,8 +231,18 @@ object VaultCrypto {
     val hash = mac.doFinal(message)
     val offset = hash.last().toInt() and 15
     val number = ((hash[offset].toInt() and 127) shl 24) or ((hash[offset + 1].toInt() and 255) shl 16) or ((hash[offset + 2].toInt() and 255) shl 8) or (hash[offset + 3].toInt() and 255)
-    val modulo = if (safeDigits == 8) 100000000 else 1000000
-    val code = "%0${safeDigits}d".format(java.util.Locale.US, number % modulo)
+    val code = if (isSteam) {
+      var value = number
+      buildString(5) {
+        repeat(5) {
+          append(STEAM_ALPHABET[value % STEAM_ALPHABET.length])
+          value /= STEAM_ALPHABET.length
+        }
+      }
+    } else {
+      val modulo = if (safeDigits == 8) 100000000 else 1000000
+      "%0${safeDigits}d".format(java.util.Locale.US, number % modulo)
+    }
     return JSONObject().put("code", code).put("remaining", safePeriod - now % safePeriod)
   }
 }

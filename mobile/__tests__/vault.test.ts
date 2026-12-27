@@ -118,7 +118,7 @@ jest.mock('react-native', () => {
   }}};
 });
 
-import {core, native, vault} from '../src/vault';
+import {core, native, parseTotpInput, vault} from '../src/vault';
 import {NativeModules} from 'react-native';
 const fixture = require('../android/app/src/test/resources/desktop-vault.json');
 const bridge = NativeModules.VaultNative;
@@ -613,4 +613,13 @@ test('Android detects remote epoch takeover and takeoverEpoch rebinds with new m
   const takenOver = await vault.takeoverEpoch('new-epoch-password');
   expect(takenOver.epochTakeoverRequired).toBe(false);
   expect(vault.view().epochTakeoverRequired).toBe(false);
+});
+
+test('TOTP links replace previous settings and reject invalid input', () => {
+  const uri = 'otpauth://totp/test?secret=JBSWY3DPEHPK3PXP';
+  expect(parseTotpInput(uri, {algorithm: 'SHA512', digits: 8, period: 60}).totpConfig)
+    .toEqual({algorithm: 'SHA1', digits: 6, period: 30});
+  for (const suffix of ['digits=7', 'algorithm=invalid', 'period=9', 'period=30.5']) {
+    expect(() => parseTotpInput(uri + '&' + suffix)).toThrow();
+  }
 });

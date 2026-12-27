@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <queries>
+        <package android:name="com.valvesoftware.android.steam.community" />
+        <package android:name="com.alibaba.aliyun" />
+    </queries>
+
     <application
       android:name=".MainApplication"
       android:label="@string/app_name"
@@ -50,5 +55,20 @@
         android:grantUriPermissions="true">
         <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
       </provider>
+      <receiver
+        android:name=".VaultTotpBridgeReceiver"
+        android:exported="false" />
+      <meta-data
+        android:name="xposedmodule"
+        android:value="true" />
+      <meta-data
+        android:name="xposeddescription"
+        android:value="可选：辅助从本机 Steam Guard / 阿里云 App 虚拟 MFA 导入动态验证码到墨匣" />
+      <meta-data
+        android:name="xposedminversion"
+        android:value="82" />
+      <meta-data
+        android:name="xposedscope"
+        android:resource="@array/xposed_scope" />
     </application>
 </manifest>

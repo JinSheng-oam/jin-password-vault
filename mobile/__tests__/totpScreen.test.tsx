@@ -101,6 +101,23 @@ describe('TotpScreen', () => {
     expect(onOpenAccount).toHaveBeenCalledWith(accounts[0]);
   });
 
+  it('publishes a slow result once and hides it when the period changes', async () => {
+    let finish!: (value: { code: string; remaining: number }) => void;
+    const slow = new Promise<{ code: string; remaining: number }>(resolve => { finish = resolve; });
+    mockedComputeTotp.mockReturnValueOnce(slow).mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => {
+      renderer = create(<TotpScreen accounts={accounts} bottomPadding={80} groupLabel={() => ''}
+        onOpenAccount={jest.fn()} onAddAccount={jest.fn()} />);
+    });
+    await act(async () => { jest.advanceTimersByTime(1100); });
+    await act(async () => { finish({ code: '123456', remaining: 19 }); });
+    const texts = () => renderer.root.findAllByType(Text).map(t => t.props.children);
+    expect(texts()).toContain('123 456');
+    expect(mockedComputeTotp).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(19000); });
+    expect(texts()).not.toContain('123 456');
+  });
+
   it('filters by query and shows empty action when no 2FA accounts exist', async () => {
     const onAddAccount = jest.fn();
     await act(async () => {

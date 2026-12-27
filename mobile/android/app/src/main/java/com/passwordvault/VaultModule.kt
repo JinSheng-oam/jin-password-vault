@@ -76,7 +76,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   private var fileContent: String? = null
   private val scanListener = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-      if (requestCode == 6401 || requestCode == 6402 || requestCode == 6403) {
+      if (requestCode == 6401 || requestCode == 6402 || requestCode == 6403 || requestCode == 6404) {
         val promise = filePromise ?: return
         val content = fileContent
         filePromise = null; fileContent = null
@@ -122,6 +122,19 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
                 tmpFile.delete()
                 throw e
               }
+            } else if (requestCode == 6404) {
+              val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
+              val buffer = java.io.ByteArrayOutputStream()
+              input.use {
+                val chunk = ByteArray(8192)
+                while (true) {
+                  val count = it.read(chunk)
+                  if (count < 0) break
+                  if (buffer.size().toLong() + count > 2L * 1024 * 1024) throw IllegalArgumentException("导入文件超过 2 MB")
+                  buffer.write(chunk, 0, count)
+                }
+              }
+              promise.resolve(buffer.toString("UTF-8").removePrefix("\uFEFF"))
             } else {
               val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("无法读取文件")
               val buffer = java.io.ByteArrayOutputStream()
@@ -152,7 +165,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       val content = result.contents
       if (mode == "totp") {
         if (content == null) promise.reject("TOTP_SCAN_CANCELLED", "已取消扫描")
-        else if (content.length > 4096) promise.reject("TOTP_INVALID", "二维码内容过长，请扫描网站两步验证二维码")
+        else if (content.length > 8192) promise.reject("TOTP_INVALID", "二维码内容过长，请扫描两步验证或迁移二维码")
         else promise.resolve(content)
       } else {
         if (content == null) promise.reject("PAIR_SCAN_CANCELLED", "已取消扫描，可手动填写连接")
@@ -207,6 +220,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       catch (_: javax.crypto.AEADBadTagException) { promise.reject("AUTH_FAILED", "密文认证失败：数据被修改或加密格式不兼容，请更新两端并重新下载") }
       catch (_: java.security.GeneralSecurityException) { promise.reject("SECURITY_STORE_FAILED", "设备安全存储或加密操作失败，请重试；仍失败时检查设备密钥状态") }
       catch (_: org.json.JSONException) { promise.reject("FORMAT_INVALID", "密码库或连接数据格式异常") }
+      catch (_: android.database.sqlite.SQLiteBlobTooBigException) { promise.reject("LOCAL_STORAGE_FAILED", "手机本地密码库数据过大，无法一次性读取，请更新应用后重试") }
       catch (_: android.database.sqlite.SQLiteException) { promise.reject("LOCAL_STORAGE_FAILED", "手机本地密码库读写失败，请检查应用存储空间后重试") }
       catch (_: IndexOutOfBoundsException) { promise.reject("FORMAT_INVALID", "密码库或加密字段格式异常，请在电脑端重新初始化手机同步") }
       catch (_: IllegalArgumentException) { promise.reject("FORMAT_INVALID", "密码库格式不兼容，请在电脑端重新初始化手机同步") }
@@ -218,6 +232,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     handler.removeCallbacks(expiryTask)
     handler.removeCallbacks(bgLockTask)
     pausedAt = 0L
+    VaultTotpBridge.clear()
     synchronized(this) {
       sessionKey?.fill(0); sessionKey = null; sessionHeader = null; expires = 0; sessionGeneration++
     }
@@ -263,7 +278,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     return storedConnection()
   }
   private fun storedConnection(): JSONObject {
-    val sealed = store.readableDatabase.rawQuery("SELECT envelope FROM vault WHERE id='connection'", null).use { if (it.moveToFirst()) it.getString(0) else throw VaultFailure("CONNECTION_MISSING", "请先配置 WebDAV 连接") }
+    val sealed = VaultDb.readEnvelope(store.readableDatabase, "connection") ?: throw VaultFailure("CONNECTION_MISSING", "请先配置 WebDAV 连接")
     val value = Base64.decode(sealed, Base64.NO_WRAP)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.DECRYPT_MODE, nativeKey("utpm-connection", false), GCMParameterSpec(128, value.copyOfRange(0, 12)))
@@ -321,8 +336,8 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   }
   @ReactMethod fun resumeConnection(promise: Promise) = task(promise) {
     val db = store.readableDatabase
-    val sealed = db.rawQuery("SELECT envelope FROM vault WHERE id='pending-connection'", null).use { if (it.moveToFirst()) it.getString(0) else null }
-    val envelope = db.rawQuery("SELECT envelope FROM vault WHERE id='pending-vault'", null).use { if (it.moveToFirst()) it.getString(0) else null }
+    val sealed = VaultDb.readEnvelope(db, "pending-connection")
+    val envelope = VaultDb.readEnvelope(db, "pending-vault")
     if (sealed == null || envelope == null) null else {
       val value = Base64.decode(sealed, Base64.NO_WRAP)
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -338,7 +353,7 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     true
   }
   @ReactMethod fun readLocal(promise: Promise) = task(promise) {
-    store.readableDatabase.rawQuery("SELECT envelope FROM vault WHERE id='local'", null).use { if (it.moveToFirst()) it.getString(0) else null }
+    VaultDb.readEnvelope(store.readableDatabase, "local")
   }
   @ReactMethod fun unlock(envelopeJson: String, password: String, promise: Promise) = task(promise) {
     openWithPassword(envelopeJson, password, true)
@@ -683,6 +698,98 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     key().fill(0)
     VaultCrypto.totp(secretText, System.currentTimeMillis() / 1000, algorithm, digits, period).toString()
   }
+  @ReactMethod fun pickTotpImportFile(promise: Promise) {
+    try {
+      val activity = ctx.currentActivity ?: throw IllegalStateException("应用未就绪")
+      if (filePromise != null) throw IllegalStateException("已有文件操作进行中")
+      filePromise = promise; fileContent = null
+      activity.runOnUiThread {
+        try {
+          activity.startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+              addCategory(Intent.CATEGORY_OPENABLE)
+              type = "*/*"
+            },
+            6404,
+          )
+        } catch (_: Exception) {
+          filePromise = null
+          fileContent = null
+          promise.reject("TOTP_FILE_FAILED", "无法打开系统文件选择器")
+        }
+      }
+    } catch (_: Exception) {
+      promise.reject("TOTP_FILE_FAILED", "无法选择导入文件，或已有文件操作进行中")
+    }
+  }
+  @ReactMethod fun totpSteam(secretText: String, promise: Promise) = task(promise) {
+    key().fill(0)
+    VaultCrypto.totp(secretText, System.currentTimeMillis() / 1000, "SHA1", 5, 30, "steam").toString()
+  }
+  @ReactMethod fun launchXposedTotpImport(source: String, promise: Promise) {
+    try {
+      key().fill(0)
+    } catch (_: Exception) {
+      promise.reject("LOCKED", "请先解锁密码库")
+      return
+    }
+    try {
+      VaultTotpBridge.setListener {
+        if (ctx.hasActiveReactInstance()) {
+          ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            .emit("VaultTotpBridgeReady", null)
+        }
+      }
+      val result = VaultTotpBridge.launchExport(ctx, source)
+      promise.resolve(result.toString())
+    } catch (e: Exception) {
+      promise.reject("XPOSED_LAUNCH_FAILED", e.message ?: "无法打开目标应用")
+    }
+  }
+  @ReactMethod fun takePendingXposedTotpImport(promise: Promise) {
+    try {
+      key().fill(0)
+    } catch (_: Exception) {
+      VaultTotpBridge.clear()
+      promise.resolve(null)
+      return
+    }
+    promise.resolve(VaultTotpBridge.takePending()?.toString())
+  }
+  @ReactMethod fun cancelXposedTotpImport(promise: Promise) {
+    VaultTotpBridge.clear()
+    promise.resolve(true)
+  }
+  @ReactMethod fun probeTotpImportSources(promise: Promise) {
+    try {
+      key().fill(0)
+    } catch (_: Exception) {
+      promise.reject("LOCKED", "请先解锁密码库")
+      return
+    }
+    Thread {
+      try {
+        promise.resolve(VaultTotpImport.probeSources().toString())
+      } catch (e: Exception) {
+        promise.reject("ROOT_PROBE_FAILED", e.message ?: "检测 Root 权限失败")
+      }
+    }.start()
+  }
+  @ReactMethod fun readRootTotpAccounts(source: String, promise: Promise) {
+    try {
+      key().fill(0)
+    } catch (_: Exception) {
+      promise.reject("LOCKED", "请先解锁密码库")
+      return
+    }
+    Thread {
+      try {
+        promise.resolve(VaultTotpImport.readSource(ctx, source).toString())
+      } catch (e: Exception) {
+        promise.reject("ROOT_IMPORT_FAILED", e.message ?: "读取本地验证器数据失败")
+      }
+    }.start()
+  }
   @ReactMethod fun copy(value: String, promise: Promise) {
     try {
       key().fill(0)
@@ -830,8 +937,12 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         val meta = if (enable) sessionHeader ?: throw IllegalStateException() else header(JSONObject(envelopeJson))
         if (enable) { wrappingKey = key(); cipher.init(Cipher.ENCRYPT_MODE, nativeKey("utpm-biometric", true)) }
         else {
-          require(prefs.getString("bio-header", "") == canonical(meta))
-          val wrapped = Base64.decode(prefs.getString("bio-key", null) ?: throw IllegalStateException(), Base64.NO_WRAP)
+          if (prefs.getString("bio-header", "") != canonical(meta)) {
+            throw VaultFailure("BIO_INVALID", "密码库已升级或变更，请先用主密码解锁后重新启用生物识别")
+          }
+          val encoded = prefs.getString("bio-key", null)
+            ?: throw VaultFailure("BIO_INVALID", "尚未启用生物识别或密钥已失效，请先用主密码解锁后重新启用")
+          val wrapped = Base64.decode(encoded, Base64.NO_WRAP)
           cipher.init(Cipher.DECRYPT_MODE, nativeKey("utpm-biometric", true), GCMParameterSpec(128, wrapped.copyOfRange(0, 12)))
         }
         biometricActive = true
@@ -859,6 +970,10 @@ class VaultModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         biometricPrompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(ctx), callback)
         val info = BiometricPrompt.PromptInfo.Builder().setTitle(if (enable) "启用密码库生物识别" else "解锁密码库").setSubtitle("使用设备认证保护密码库密钥").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("使用主密码").build()
         biometricPrompt!!.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+      } catch (error: VaultFailure) {
+        wrappingKey?.fill(0); biometricActive = false; promise.reject(error.code, error.message)
+      } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
+        wrappingKey?.fill(0); biometricActive = false; promise.reject("BIO_INVALID", "生物识别密钥已失效，请先用主密码解锁后重新启用生物识别")
       } catch (_: Exception) { wrappingKey?.fill(0); biometricActive = false; promise.reject("BIO_UNAVAILABLE", "设备不支持安全生物识别，请使用主密码") }
     }
   }

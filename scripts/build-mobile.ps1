@@ -3,7 +3,7 @@
 param(
     [ValidateSet('preview', 'release', 'debug')][string]$Variant = 'preview',
     [string]$SdkPath = '',
-    [string]$JdkPath = 'D:\DevTools\Java\jdk-21.0.8',
+    [string]$JdkPath = $env:JAVA_HOME,
     [ValidateSet('arm64-v8a', 'x86_64', 'armeabi-v7a')][string]$Architecture = 'arm64-v8a'
 )
 $ErrorActionPreference = 'Stop'
@@ -18,9 +18,29 @@ function Resolve-TaskToolPath([string]$LocalPath, [string]$CompatibilityPath) {
     }
     return $LocalPath
 }
-if (-not $SdkPath) {
-    $SdkPath = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'sdk') 'D:\DevTools\Android\Sdk'
+if (-not $JdkPath) {
+    $JdkPath = Join-Path $taskToolsRoot 'jdk'
+    if (-not (Test-Path -LiteralPath (Join-Path $JdkPath 'bin\javac.exe'))) {
+        $compiler = Get-Command javac.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($compiler) { $JdkPath = Split-Path -Parent (Split-Path -Parent $compiler.Source) }
+    }
 }
+if (-not $SdkPath) {
+    $SdkPath = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'sdk') "$env:USERPROFILE\.codex\android-sdk"
+    if (-not (Test-Path -LiteralPath (Join-Path $SdkPath 'platforms\android-37.0\android.jar'))) {
+        if ($env:ANDROID_HOME) { $SdkPath = $env:ANDROID_HOME }
+        elseif ($env:ANDROID_SDK_ROOT) { $SdkPath = $env:ANDROID_SDK_ROOT }
+    }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $JdkPath 'bin\java.exe') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $JdkPath 'bin\javac.exe') -PathType Leaf)) {
+    throw '未找到完整 JDK，请设置 JAVA_HOME 或用 -JdkPath 指定 JDK 17 或更高版本目录。'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $SdkPath 'platforms\android-37.0\android.jar') -PathType Leaf)) {
+    throw '缺少 Android SDK Platform 37.0，请设置 ANDROID_HOME 或用 -SdkPath 指定 SDK 目录。'
+}
+$JdkPath = (Resolve-Path -LiteralPath $JdkPath).Path
+$SdkPath = (Resolve-Path -LiteralPath $SdkPath).Path
+$taskJava = Join-Path $JdkPath 'bin\java.exe'
 $env:GRADLE_USER_HOME = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'gradle') "$env:USERPROFILE\.gradle"
 $env:ANDROID_USER_HOME = Join-Path $taskToolsRoot 'android-user'
 $env:npm_config_cache = Join-Path $taskToolsRoot 'npm-cache'
@@ -28,9 +48,6 @@ $env:TEMP = Resolve-TaskToolPath (Join-Path $taskToolsRoot 'temp') "$env:USERPRO
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Force -Path $env:TEMP, $env:ANDROID_USER_HOME | Out-Null
 $taskAndroid = Join-Path $taskProject 'mobile\android'
-$taskJava = Join-Path $JdkPath 'bin\java.exe'
-if (-not (Test-Path -LiteralPath $taskJava)) { throw '请用 -JdkPath 指定 JDK 17 或更高版本目录。' }
-if (-not (Test-Path -LiteralPath (Join-Path $SdkPath 'platforms\android-37.0\android.jar'))) { throw '缺少 Android SDK Platform 37.0，请先安装开发依赖。' }
 if ($Variant -eq 'release') {
     foreach ($taskName in @('UTPM_KEYSTORE', 'UTPM_STORE_PASSWORD', 'UTPM_KEY_ALIAS', 'UTPM_KEY_PASSWORD')) {
         if (-not [Environment]::GetEnvironmentVariable($taskName)) { throw "正式签名构建缺少环境变量 $taskName" }

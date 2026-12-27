@@ -79,10 +79,12 @@ uTools 插件端的同步状态和恢复日志保存在 uTools 用户数据目�
 **保存格式：UTF-8 with BOM | CRLF**（`scripts/build-mobile.ps1`）
 
 ```powershell
-& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview -JdkPath 'D:\DevTools\Java\jdk-21.0.8'
+pwsh -NoProfile -File .\scripts\build-mobile.ps1 -Variant preview
 ```
 
-该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包（`artifacts/password-vault-<版本>-preview-arm64-v8a.apk`，当前 `versionName=2.5.0`、`versionCode=25`），模拟器可传 `-Architecture x86_64`。测试签名预览包仅供个人验收；同版本重打包时需同时核对版本号、APK SHA-256 与安装状态。原生测试使用 `testDebugUnitTest` 任务，与正式包共用 Kotlin 源码。
+可通过 `-JdkPath` 和 `-SdkPath` 指定工具目录。未传参时，JDK 依次查找 `JAVA_HOME`、项目工具目录中的 `jdk` 和 PATH 中的 `javac.exe`。SDK 优先使用项目工具目录中的 `sdk`，找不到 Platform 37.0 时再读取 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT`。
+
+该脚本直接通过 Java 执行 Gradle Wrapper，不调用 CMD 或旧版 PowerShell。默认生成 ARM64 预览包（`artifacts/password-vault-<版本>-preview-arm64-v8a.apk`，版本取自 `mobile/android/app/build.gradle`），模拟器可传 `-Architecture x86_64`。测试签名预览包仅供个人验收；同版本重打包时需同时核对版本号、APK SHA-256 与安装状态。原生测试使用 `testDebugUnitTest` 任务，与正式包共用 Kotlin 源码。
 
 工具链和缓存默认存放在当前工作目录的 `tmp/android-toolchain/`：`sdk` 为 Android SDK/NDK，`gradle` 为 Gradle 及 Maven 依赖，`npm-cache` 为 npm 缓存，`android-user` 和 `temp` 为 Android 配置与临时目录。根工程和手机工程的 `.npmrc` 均使用项目缓存。这些目录不提交 Git，且属于仍在使用的构建依赖，不应当作普通会话残留清理。
 

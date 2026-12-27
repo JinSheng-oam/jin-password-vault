@@ -1,5 +1,6 @@
 const crypto = require('crypto')
 const bcrypt = require('bcryptjs')
+const { ENCRYPTED_SCALAR_FIELDS, PASSKEY_ENCRYPTED_FIELDS } = require('../public/entry-policy')
 
 const deriveKey = (password, salt) => {
   const first = crypto.createHash('md5').update(password).digest('hex')
@@ -31,18 +32,26 @@ async function decodeUtoolsBackup (backup, password) {
   const config = backup.docs.find(doc => doc && doc._id === 'system/crypto-config')
   if (config && config.version === 2 && !/^[0-9a-f]{32}$/i.test(config.salt || '')) throw new Error('uTools 备份加密盐值格式异常')
   const key = deriveKey(String(password || ''), config && config.salt)
+  const decodeFields = (item, fields) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('备份字段格式异常')
+    const next = { ...item }
+    for (const field of fields) {
+      if (next[field]) next[field] = decryptValue(key, next[field])
+    }
+    return next
+  }
+  const nested = { passwordHistory: ['value'], uris: ['uri'], customFields: ['name', 'value'], passkeys: PASSKEY_ENCRYPTED_FIELDS }
   const ids = new Set()
   const docs = backup.docs.filter(doc => doc && (String(doc._id).startsWith('group/') || String(doc._id).startsWith('account/'))).map(doc => {
     const id = String(doc._id)
     if (ids.has(id)) throw new Error('uTools 备份包含重复的记录标识')
     ids.add(id)
-    const next = { ...doc }
+    const next = decodeFields(doc, ENCRYPTED_SCALAR_FIELDS)
     delete next._rev
-    for (const field of ['title', 'username', 'password', 'remark', 'link', 'totp']) {
-      if (next[field]) next[field] = decryptValue(key, next[field])
-    }
-    if (Array.isArray(next.passwordHistory)) {
-      next.passwordHistory = next.passwordHistory.map(item => ({ ...item, value: decryptValue(key, item.value) }))
+    for (const [name, fields] of Object.entries(nested)) {
+      if (next[name] == null) continue
+      if (!Array.isArray(next[name])) throw new Error('备份列表格式异常')
+      next[name] = next[name].map(item => decodeFields(item, fields))
     }
     return next
   })

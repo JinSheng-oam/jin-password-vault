@@ -46,6 +46,10 @@ const typeLabel = doc => ({ login: '登录账号', card: '银行卡', note: '安
 const normalizeMatchMode = mode => (URI_MATCH_MODES.includes(mode) ? mode : 'domain')
 
 const normalizeTotpConfig = config => {
+  const encoder = String(config?.encoder || '').toLowerCase() === 'steam' ? 'steam' : 'totp'
+  if (encoder === 'steam') {
+    return { algorithm: 'SHA1', digits: 5, period: 30, encoder: 'steam' }
+  }
   const algorithm = TOTP_ALGORITHMS.includes(String(config?.algorithm || '').toUpperCase())
     ? String(config.algorithm).toUpperCase()
     : 'SHA1'

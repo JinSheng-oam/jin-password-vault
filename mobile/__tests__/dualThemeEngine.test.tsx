@@ -4,6 +4,7 @@
 import React from 'react';
 import { create, act, ReactTestRenderer } from 'react-test-renderer';
 import { KeyboardAvoidingView, Modal, Image, processColor, StyleSheet, TextInput } from 'react-native';
+import * as vaultApi from '../src/vault';
 import { AccountEditor } from '../src/screens/AccountEditor';
 import { AmbientBackdrop } from '../src/ui/AmbientBackdrop';
 import {
@@ -191,6 +192,33 @@ describe('UI 2.0 Phase 2: Dual Theme Engine Specification', () => {
       expect(password?.props.secureTextEntry).toBe(true);
     } finally {
       load.mockRestore();
+      await act(async () => renderer?.unmount());
+    }
+  });
+
+  it('removes the previous copy action when a replacement TOTP secret fails', async () => {
+    const compute = jest.spyOn(vaultApi, 'computeTotp')
+      .mockResolvedValueOnce({ code: '123456', remaining: 20 })
+      .mockRejectedValue(new Error('invalid fixture'));
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(async () => {
+        renderer = create(
+          <ThemeProvider>
+            <AccountEditor doc={{ _id: 'account/test', templateType: 'login', totp: 'JBSWY3DPEHPK3PXP' }}
+              docs={[]} close={jest.fn()} report={jest.fn()} />
+          </ThemeProvider>,
+        );
+      });
+      const modal = renderer!.root.findByType(Modal);
+      const copyButtons = () => modal.findAllByProps({ accessibilityLabel: '复制验证码' });
+      expect(copyButtons().length).toBeGreaterThan(0);
+      const field = modal.findAllByType(TextInput).find(input => input.props.accessibilityLabel === 'TOTP 密钥（或 otpauth 地址）');
+      await act(async () => { field!.props.onChangeText('invalid!'); });
+      expect(compute).toHaveBeenLastCalledWith('invalid!', undefined);
+      expect(copyButtons()).toHaveLength(0);
+    } finally {
+      compute.mockRestore();
       await act(async () => renderer?.unmount());
     }
   });

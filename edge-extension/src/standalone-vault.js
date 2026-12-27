@@ -496,7 +496,47 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       return { unlocked: false }
     }
   }
-  const createLocal = async password => {
+  const prepareUtoolsDocs = async (inputDocs, targetKey) => {
+    if (!Array.isArray(inputDocs) || inputDocs.length > 100000) throw new Error('uTools 备份文档格式异常')
+    const encode = value => encodeField(value, targetKey)
+    const docs = []
+    for (const input of inputDocs) {
+      if (!input || typeof input._id !== 'string') throw new Error('备份记录标识无效')
+      if (input._id.startsWith('group/')) {
+        docs.push({ _id: input._id, name: text(input.name, 100), parentId: text(input.parentId, 200), sort: Number(input.sort || 0) })
+      } else if (input._id.startsWith('account/')) {
+        const type = ENTRY_TYPES.includes(input.templateType) ? input.templateType : entryType(input)
+        const doc = { ...core.cleanDoc(input), templateType: type, groupId: text(input.groupId, 200), tags: entryTags(input), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
+        for (const field of core.FIELDS) {
+          if (input[field]) doc[field] = await encode(text(input[field], field === 'remark' || field === 'content' ? 20000 : 4096))
+        }
+        if (Array.isArray(input.uris)) {
+          const normalizedUris = normalizeUrisInput(input.uris, input.link)
+          doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encode(text(item.uri, 4096)), match: item.match })))
+        }
+        if (Array.isArray(input.customFields)) {
+          const normalizedFields = normalizeCustomFieldsInput(input.customFields)
+          doc.customFields = await Promise.all(normalizedFields.map(async item => ({ name: await encode(text(item.name, 200)), value: await encode(text(item.value, 4096)), hidden: item.hidden })))
+        }
+        if (Array.isArray(input.passkeys) && input.passkeys.length) {
+          if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
+          doc.passkeys = await encodePasskeys(input.passkeys, targetKey)
+        }
+        if (input.totpConfig) doc.totpConfig = normalizeTotpConfig(input.totpConfig)
+        if (Array.isArray(input.passwordHistory)) {
+          doc.passwordHistory = []
+          for (const item of input.passwordHistory.slice(-10)) {
+            if (item && item.value) doc.passwordHistory.push({ value: await encode(text(item.value)), updateAt: Number(item.updateAt || Date.now()) })
+          }
+        }
+        if (input.favorite === true) doc.favorite = true
+        docs.push(doc)
+      }
+    }
+    if (!docs.some(doc => doc._id === 'group/default') && !docs.some(doc => doc._id.startsWith('group/'))) docs.unshift({ _id: 'group/default', name: '默认分组', parentId: '' })
+    return docs
+  }
+  const createLocal = async (password, inputDocs) => {
     await pendingLogout
     if (!password || password.length > 4096) throw new Error('请输入主密码')
     if ((await storage.get('standaloneVault')).standaloneVault) throw new Error('本机密码库已经建立')
@@ -513,7 +553,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
       passwordHash: await bcrypt.hash(password, 10)
     }
     const deviceId = randomId()
-    const state = core.createState(nextHeader.vaultId, nextHeader.epoch, deviceId, [
+    const docs = inputDocs === undefined ? null : await prepareUtoolsDocs(inputDocs, nextKey)
+    if (generation !== revision) throw new Error('创建密码库已取消')
+    const state = core.createState(nextHeader.vaultId, nextHeader.epoch, deviceId, docs || [
       { _id: 'group/default', name: '默认分组', parentId: '' }
     ])
     key = nextKey
@@ -521,10 +563,16 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     header = nextHeader
     expiresAt = autoLockMode === 'time' ? Date.now() + idleTimeoutMs : 0
     assertKey(nextKey, revision)
-    await persist({ state, connection: null, writeMode: 'conditional', deviceId, pending: 0, lastSuccess: 0 }, nextKey, revision)
+    try {
+      await persist({ state, connection: null, writeMode: 'conditional', deviceId, pending: 0, lastSuccess: 0 }, nextKey, revision)
+    } catch (error) {
+      if (key === nextKey) await lock()
+      throw error
+    }
     await markSessionActive(true)
     await persistSessionState()
     if (revision !== generation || key !== nextKey) { await markSessionActive(false); throw new Error('创建密码库已取消') }
+    if (docs) return { imported: docs.filter(doc => doc._id.startsWith('account/')).length }
     return status()
   }
   const connect = async params => {
@@ -1620,44 +1668,9 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     }
     if (method === 'migration.importUtools') {
       const inputDocs = params.docs
-      if (!Array.isArray(inputDocs) || inputDocs.length > 100000) throw new Error('uTools 备份文档格式异常')
       const currentDocs = documents()
       if (currentDocs.some(doc => doc._id.startsWith('account/')) || currentDocs.some(doc => doc._id.startsWith('group/') && doc._id !== 'group/default')) throw new Error('只有新建后尚未录入数据的密码库才能导入')
-      const docs = []
-      for (const input of inputDocs) {
-        if (!input || typeof input._id !== 'string') continue
-        if (input._id.startsWith('group/')) {
-          docs.push({ _id: input._id, name: text(input.name, 100), parentId: text(input.parentId, 200), sort: Number(input.sort || 0) })
-        } else if (input._id.startsWith('account/')) {
-          const type = ENTRY_TYPES.includes(input.templateType) ? input.templateType : entryType(input)
-          const doc = { ...core.cleanDoc(input), templateType: type, groupId: text(input.groupId, 200), tags: entryTags(input), createAt: Number(input.createAt || Date.now()), updateAt: Number(input.updateAt || Date.now()) }
-          for (const field of core.FIELDS) {
-            if (input[field]) doc[field] = await encodeField(text(input[field], field === 'remark' || field === 'content' ? 20000 : 4096))
-          }
-          if (Array.isArray(input.uris)) {
-            const normalizedUris = normalizeUrisInput(input.uris, input.link)
-            doc.uris = await Promise.all(normalizedUris.map(async item => ({ uri: await encodeField(text(item.uri, 4096)), match: item.match })))
-          }
-          if (Array.isArray(input.customFields)) {
-            const normalizedFields = normalizeCustomFieldsInput(input.customFields)
-            doc.customFields = await Promise.all(normalizedFields.map(async item => ({ name: await encodeField(text(item.name, 200)), value: await encodeField(text(item.value, 4096)), hidden: item.hidden })))
-          }
-          if (Array.isArray(input.passkeys) && input.passkeys.length) {
-            if (!isLoginEntry(doc)) throw new Error('仅登录账号支持通行密钥')
-            doc.passkeys = await encodePasskeys(input.passkeys)
-          }
-          if (input.totpConfig) doc.totpConfig = normalizeTotpConfig(input.totpConfig)
-          if (Array.isArray(input.passwordHistory)) {
-            doc.passwordHistory = []
-            for (const item of input.passwordHistory.slice(-10)) {
-              if (item && item.value) doc.passwordHistory.push({ value: await encodeField(text(item.value)), updateAt: Number(item.updateAt || Date.now()) })
-            }
-          }
-          if (input.favorite === true) doc.favorite = true
-          docs.push(doc)
-        }
-      }
-      if (!docs.some(doc => doc._id === 'group/default') && !docs.some(doc => doc._id.startsWith('group/'))) docs.unshift({ _id: 'group/default', name: '默认分组', parentId: '' })
+      const docs = await prepareUtoolsDocs(inputDocs, assertKey())
       const state = core.createState(header.vaultId, header.epoch, local.deviceId, docs)
       await persist({ ...local, state, pending: local.connection ? local.pending + docs.length : 0 })
       schedule()
@@ -1764,6 +1777,7 @@ export function createStandaloneVault (storage, sessionStorage, requestFetch = f
     coordinator,
     connect: params => queue(() => connect(params)),
     createLocal: password => queue(() => createLocal(password)),
+    createFromUtools: (password, docs) => queue(() => createLocal(password, docs)),
     lock,
     lockOnImmediate,
     lockOnSystemLock,

@@ -49,12 +49,13 @@ export function AccountEditor({
   const update = (field: string, value: unknown) =>
     setDraft(current => ({ ...current, [field]: value }));
   useEffect(() => {
-    if (!draft.totp || draft.totp.startsWith('otpauth://')) {
-      setOtp({ code: '', remaining: 0 });
-      setOtpError('');
+    setOtp({ code: '', remaining: 0 });
+    setOtpError('');
+    if (!draft.totp || /^otpauth:\/\//i.test(draft.totp.trim())) {
       return;
     }
     let cancelled = false;
+    let computing = false;
     let lastSlot = -1;
     let currentCode = '';
     const cfg = normalizeTotpConfig(draft.totpConfig);
@@ -69,9 +70,12 @@ export function AccountEditor({
         }
         return;
       }
+      if (computing) return;
+      computing = true;
+      setOtp({ code: '', remaining: 0 });
       try {
         const next = await computeTotp(draft.totp || '', draft.totpConfig);
-        if (!cancelled) {
+        if (!cancelled && Math.floor(Date.now() / 1000 / period) === slot) {
           lastSlot = slot;
           currentCode = next.code;
           setOtp(prev =>
@@ -85,6 +89,8 @@ export function AccountEditor({
         if (!cancelled) {
           setOtpError('验证码密钥无效');
         }
+      } finally {
+        computing = false;
       }
     };
     tick();
@@ -539,7 +545,7 @@ export function AccountEditor({
               onPress={async () => {
                 try {
                   const scanned = await native.scanTotp!();
-                  await native.touch?.().catch(() => {});
+                  await native.touch?.();
                   const parsed = parseTotpInput(scanned, draft.totpConfig);
                   await computeTotp(parsed.secret, parsed.totpConfig);
                   setDraft(current => ({

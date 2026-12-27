@@ -128,10 +128,8 @@ class VaultFillActivity : FragmentActivity() {
       null,
       SQLiteDatabase.OPEN_READONLY
     ).use { db ->
-      db.rawQuery("SELECT envelope FROM vault WHERE id='local'", null).use { cursor ->
-        require(cursor.moveToFirst())
-        return JSONObject(cursor.getString(0))
-      }
+      val raw = VaultDb.readEnvelope(db, "local") ?: throw IllegalStateException("Local vault missing")
+      return JSONObject(raw)
     }
   }
 

@@ -1,6 +1,7 @@
 export type EntryTemplateType = 'login' | 'card' | 'note' | 'identity';
 export type UriMatchMode = 'domain' | 'host' | 'origin' | 'exact' | 'regex' | 'never';
 export type TotpAlgorithm = 'SHA1' | 'SHA256' | 'SHA512';
+export type TotpEncoder = 'totp' | 'steam';
 export type PasskeyAlgorithm = -7 | -8 | -257;
 
 export interface PasskeyEntry {
@@ -34,8 +35,9 @@ export interface CustomFieldEntry {
 
 export interface TotpConfig {
   algorithm: TotpAlgorithm;
-  digits: 6 | 8;
+  digits: 5 | 6 | 8;
   period: number;
+  encoder?: TotpEncoder;
 }
 
 export const ENTRY_TYPES: EntryTemplateType[];
